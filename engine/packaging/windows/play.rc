@@ -1,0 +1,4 @@
+1 ICON "../../launcher/mlb.ico"
+#define BB_FILE_DESCRIPTION "Play " BB_GAME_TITLE
+#define BB_ORIGINAL_NAME "Play " BB_GAME_TITLE ".exe"
+#include "version.rc"
