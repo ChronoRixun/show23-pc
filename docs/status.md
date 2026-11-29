@@ -69,7 +69,7 @@ In the table, "Seen in the game" marks play checks, most of them first made on t
 | Settings | Local player name, 720p or 1080p window, fullscreen at desktop size |
 | Import special cards | Works on the native engine. With the 1.21 update it usually takes a few minutes; without it, most pictures must be downloaded, so a first import can take about an hour. |
 | Updates | Stable and Beta list native releases. From 0.2.1 new engine and server files arrive through the in-app update (**Update engine and server**), keeping saves, progress, settings and imported cards. A 0.1.x launcher cannot update to 0.2.0 in place. |
-| Move to the show-pc launcher | 0.3.0-beta.1, Beta channel only: Home offers the move; both launchers then use the same install folder, and this launcher stays installed. |
+| Move to the show-pc launcher | Since 0.3.0-beta.1 (now 0.3.0-beta.2), Beta channel only: Home offers the move; both launchers then use the same install folder, and this launcher stays installed. |
 
 ## The show-pc launcher (`show-pc-launcher`)
 
