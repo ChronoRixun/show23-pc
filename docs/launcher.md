@@ -6,7 +6,7 @@ The Windows launcher in 0.2.0 sets up the game and starts the native engine and 
 
 The launcher is adapted from [Ultimate Legends](https://github.com/ChronoRixun/ultimate-legends), which descends from the [CB Servers Launcher](https://github.com/CBServers/cb-launcher) and the [XLabs Launcher](https://github.com/XLabsProject/launcher).
 
-The launcher lives in `show23-pc-launcher` under GPL-3.0. This repository's code stays MIT, and the [native engine](https://github.com/ChronoRixun/mlb_pc/tree/show23) is GPL-2.0-or-later.
+The launcher lives in `show23-pc-launcher` under GPL-3.0. This repository's code stays MIT, and the [native engine](../engine/README.md) in `engine/` is GPL-2.0-or-later.
 
 ## The parts and how each is versioned
 
@@ -15,7 +15,7 @@ A working install has four versioned parts. The native portable bundle supplies 
 | Part | Source | Changes when |
 |---|---|---|
 | Launcher | `show23-pc-launcher` | The launcher or builder changes |
-| Game engine | `mlb_pc`, branch `show23` | A rendering, performance or compatibility fix lands |
+| Game engine | this repository, [`engine/`](../engine/README.md) | A rendering, performance or compatibility fix lands |
 | Local server | this repository | Card-mode features and fixes |
 | Game profile | this repository | The checks for the supported game files change |
 

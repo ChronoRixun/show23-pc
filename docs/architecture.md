@@ -1,9 +1,9 @@
 # How the project is put together
 
-There are three main parts. This repository holds the local server and its tools. The launcher and the native game engine live in their own repositories.
+There are three main parts. This repository holds the native game engine (`engine/`), the local server (`server/`) and their tools. The launcher lives in its own repository.
 
 ```text
- your game files                         show23-pc-launcher                 mlb_pc (show23)
+ your game files                         show23-pc-launcher                 engine/ (this repository)
  ┌──────────────────┐  checks, prepares   ┌──────────────┐    starts      ┌────────────────┐
  │ base game  1.00  │ ──────────────────▶ │   builder /  │ ─────────────▶ │  native game   │
  │ update     1.21  │                     │   launcher   │                │     engine     │
@@ -32,9 +32,9 @@ A single Python program. The game signs in to it instead of the publisher's serv
 
 The wire format and the request names the server handles are summarised in [protocol.md](protocol.md).
 
-## Native game engine (`mlb_pc`, branch `show23`)
+## Native game engine (`engine/`)
 
-The [engine fork](https://github.com/ChronoRixun/mlb_pc/tree/show23) adapts [mlb_pc](https://github.com/victorgbd/mlb_pc) for Show 23 and is distributed under GPL-2.0-or-later. The prepared game files stay in the install. The engine keeps saves and settings under `data/profiles/default/engine/`. Session logs go to `data/logs/`.
+The [engine](../engine/README.md) adapts [mlb_pc](https://github.com/victorgbd/mlb_pc) for Show 23 and is distributed under GPL-2.0-or-later. Its source moved here from the `show23` branch of the fork [ChronoRixun/show24-pc](https://github.com/ChronoRixun/show24-pc) (formerly `ChronoRixun/mlb_pc`), whose tags `show23-0.2.0` and `show23-0.2.7` remain the source named by releases 0.2.0 to 0.2.8. The prepared game files stay in the install. The engine keeps saves and settings under `data/profiles/default/engine/`. Session logs go to `data/logs/`.
 
 The 0.1.x releases used a separate [build of the shadPS4 emulator](https://github.com/ChronoRixun/show23-pc-emulator/tree/release), with local sign-in support tied to the 1.00 game executable.
 

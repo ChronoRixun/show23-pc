@@ -1,35 +1,83 @@
-# MLB The Show 24 for Windows (PC port)
+# Native game engine for MLB The Show 23
 
-A native port of MLB The Show 24 (PS4, CUSA43942): the original game code runs directly on
-Windows 10 (1903+) and 11, 64-bit, with a Vulkan renderer for the PS4 GPU. No game files are
-included: players need their own decrypted dump (the folder with `eboot.bin`, `PS4\`,
-`sce_module\` and `sce_sys\`). The launcher's art comes from that folder at run time.
+This folder is the native game engine of show23-pc. It runs the PS4 game *MLB The Show 23*
+(`CUSA35521`, version 1.00) from the player's own copy directly on Windows, 64-bit, with a Vulkan
+renderer for the PS4 GPU. The launcher ships a build of it (`bb-probe.exe` and the preparation
+scripts from `scripts/`). It contains no game files.
 
-Players: see [packaging/windows/README-MLB.txt](packaging/windows/README-MLB.txt) (it ships as
-`README.txt` in the package). Port notes, fixes and known gaps: [docs/MLB_PORT.md](docs/MLB_PORT.md).
+The engine is distributed under the GNU General Public License, version 2 or (at your option) any
+later version: see [LICENSE](LICENSE). The rest of this repository has its own licences (see the
+[top-level README](../README.md)).
 
-## Disclaimer
+## Where it comes from
 
-This is an unofficial fan project. It is not affiliated with, endorsed by or sponsored by Sony
-Interactive Entertainment, San Diego Studio, Major League Baseball, the MLB Players Association
-or any of their partners. "MLB The Show", "MLB" and the related names and logos are trademarks
-of their owners; they appear here only to say which game this port works with.
+This engine is [mlb_pc](https://github.com/victorgbd/mlb_pc) by victorgbd and its contributors,
+a native port of MLB The Show 24, at its release 0.4.5 (commit
+[`a8d456f`](https://github.com/victorgbd/mlb_pc/commit/a8d456f9c872026471929161cbb7afde11e4ceac)),
+with the changes for MLB The Show 23 listed below. mlb_pc in turn builds on
+[bloodborne_pc](https://github.com/deadinside28/bloodborne_pc) and
+[shadPS4](https://github.com/shadps4-emu/shadPS4); the full list is under [Credits](#credits).
 
-- No game files are included in this repository or in its packages, and none will be.
-- You need your own legally obtained copy of the game. This project does not provide, link to
-  or explain how to obtain game files, decryption keys or tools that bypass copy protection;
-  requests for them, and links to them, will be removed.
-- Online features are not supported and the port does not connect to Sony's or MLB's servers.
-- The software is provided as is, without any warranty (see LICENSE).
+The upstream project's README, which documents the engine's settings, tools and the Show 24 port,
+is kept as [README-mlb_pc.md](README-mlb_pc.md). Its own launcher (`launcher/`) and packaging
+(`packaging/windows/package_mlb.sh`) are the Show 24 port's; show23-pc releases bundle the engine
+with their own launcher instead.
 
-*Proyecto no oficial, sin relación con Sony Interactive Entertainment, San Diego Studio, MLB ni
-la MLBPA. No incluye archivos del juego: necesitas tu propia copia legal. No se facilitan
-archivos del juego, claves ni herramientas para saltarse la protección anticopia.*
+Until it moved here, this source lived on branch `show23` of the fork
+[ChronoRixun/show24-pc](https://github.com/ChronoRixun/show24-pc) (formerly `ChronoRixun/mlb_pc`).
+The tags `show23-0.2.0` and `show23-0.2.7` there remain the source of the engine in releases 0.2.0
+to 0.2.8. This folder was imported without that history. It holds that branch's changes up to
+tag `show23-0.2.7` plus the last two items below (the names in the executables and
+repository-relative source paths), which were made afterwards and are only published here; the
+differences made by the import are noted at the end of the next section.
+
+## What this project changed
+
+All changes are for MLB The Show 23 and are off for other games unless stated.
+
+- **Local mode.** With `--show23-local-ca <ca.pem>` the engine checks that the game is version 1.00
+  (title metadata, main executable size and SHA-256, the boot image's preparation record) and
+  otherwise stops. It then replaces the game's embedded certificate trust record in memory with
+  the install's local certificate authority, resolves the game's service names to loopback,
+  confines its sockets to loopback and has the NP layer report a fixed local account, so the
+  game talks to the show23-pc server on the same PC. Nothing is written to disk.
+  (`gpu/bbnet/show23_local.cpp`, `gpu/shim/core/show23.h`, the network and NP libraries under
+  `gpu/shadps4/core/libraries/`, `src/probe.c`, `src/runtime_mlb.c`, `src/runtime_services.c`.)
+- **Graphics compatibility.** Shader recompiler and Vulkan renderer fixes for Show 23: texture
+  arrays deeper than the device allows, 1088-entry texture tables, and the position output of
+  vertex shaders. Each has a `BB_SHOW23_*` switch, all on for Show 23 only
+  (`gpu/shim/core/show23_gfx.h` and files under `gpu/shadps4/shader_recompiler/` and
+  `gpu/shadps4/video_core/`).
+- **Surface slot reservations.** Shader atomics and rasterizer handling for the surface slots the
+  game reserves (`emit_spirv_atomic.cpp`, `vk_rasterizer.cpp`, `show23_gfx.h`).
+- **Buffered log output.** Runtime logs redirected to a file are buffered, so logging costs the
+  game far less time (`src/probe.c`).
+- **Program pack previews.** For game version 1.00 the engine corrects one data query in a
+  private, in-memory copy of the game's front-end file after checking its size and SHA-256, so the
+  choice previews of program reward packs show the right items. The file on disk is not changed
+  (`src/runtime_file.c`, `src/runtime_show23_preview.c`, test `tests/test_show23_preview.c`).
+- **Names in the executables.** `BB_GAME` (default `show23` in `build.sh`) sets the product,
+  company and file descriptions in the version resource of `bb-probe.exe` and `bb-play.exe`;
+  `BB_GAME=show24` keeps the upstream names (`packaging/windows/*.rc`, `gpu/CMakeLists.txt`).
+- **Repository-relative source paths.** `BB_PREFIX_MAP` (on by default) records source file
+  names relative to this folder, so a release build carries no folders of the build machine.
+
+Differences from the source branch's tree, made when it was imported here:
+
+- the submodules are declared in the repository's top-level `.gitmodules` (same URLs, same pinned
+  commits) instead of `engine/.gitmodules`;
+- the ten Uncharted screenshots in `docs/screenshots/` are not copied (this repository carries no
+  pictures from a game); `docs/keyboard-prompts.md` links to them in mlb_pc;
+- a tool attribution line is dropped from the description in the header of
+  `gpu/patches/fsr-vulkan/0001-*.patch` (`git apply` does not read that part);
+- the upstream README is renamed `README-mlb_pc.md` and this file is new.
+
+None of these change what is built.
 
 ## Build
 
-Install [MSYS2](https://www.msys2.org) (`winget install MSYS2.MSYS2`), open the
-**MSYS2 CLANG64** shell and install the toolchain and libraries:
+Windows, in the **MSYS2 CLANG64** shell ([MSYS2](https://www.msys2.org), `winget install MSYS2.MSYS2`).
+Install the toolchain and libraries:
 
 ```bash
 pacman -S --needed git patch \
@@ -40,83 +88,20 @@ pacman -S --needed git patch \
   mingw-w64-clang-x86_64-{protobuf,openssl,zlib,miniupnpc,nlohmann-json}
 ```
 
-magic_enum, miniz, xbyak and the other libraries MSYS2 does not package are submodules. Then,
-in the repository:
+Then clone this repository with MSYS2's `git` (a Git for Windows clone converts the line endings
+of the shell scripts to CRLF unless `core.autocrlf` is `false`), fetch the submodules and build:
 
 ```bash
+git clone https://github.com/ChronoRixun/show23-pc.git
+cd show23-pc
 git submodule update --init --recursive
-bash build.sh                           # out/bb-probe.exe, out/bb-gpu-capabilities.exe, out/bb-play.exe
-BB_GAME_DIR=C:/path/to/CUSA43942 python run.py
-python launcher/mlb_launcher.py         # the launcher, from a python.org Python with Pillow
-bash packaging/windows/package_mlb.sh   # dist/mlb-windows/ and dist/mlb-windows.zip
+bash engine/build.sh        # engine/out/bb-probe.exe, bb-gpu-capabilities.exe, bb-play.exe
 ```
 
-`build.sh` records source file names relative to the repository (`./gpu/...`, `./src/...`), so a
-release build carries no paths of the build machine; `BB_PREFIX_MAP=OFF bash build.sh` keeps the
-absolute paths for local debugging.
-
-### Linux (experimental)
-
-The same `build.sh` builds the Linux binaries with GCC (`out/bb-probe`, `out/gpu/libbbgpu.so`,
-`out/bb-gpu-capabilities`). It compiles on Ubuntu 26.04; running the game on Linux is not tested yet.
-
-```bash
-sudo apt install build-essential cmake ninja-build pkg-config git rsync \
-  libvulkan-dev glslang-dev glslang-tools libvulkan-memory-allocator-dev \
-  spirv-headers spirv-cross libspirv-cross-c-shared-dev \
-  libsdl3-dev libfmt-dev libboost-dev robin-map-dev libxxhash-dev libzydis-dev libxbyak-dev \
-  libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev \
-  libprotobuf-dev protobuf-compiler nlohmann-json3-dev libssl-dev zlib1g-dev libminiupnpc-dev \
-  libx11-dev libxcb1-dev libwayland-dev python3-tk python3-pil python3-pil.imagetk
-git submodule update --init --recursive
-BB_PGO=off bash build.sh
-```
-
-`run.py` prepares the game (linked image, content profile, trophies) and starts `bb-probe.exe`;
-`BB_*` variables tune it (docs/MLB_PORT.md). The package freezes the launcher with PyInstaller
-(a private venv in `out/pyenv`) into `MLB The Show 24.exe`, which also runs `run.py` (`--run`),
-the preparation scripts (`--script`) and the game without the window (`--play`): players need
-no Python. `Play MLB The Show 24.exe` (`packaging/windows/play.c`) runs
-`MLB The Show 24.exe --play` from its folder and waits for it (shortcuts, Steam).
-
-### Versions and updates
-
-`VERSION` holds the release number (`MAJOR.MINOR.PATCH`). `build.sh` writes it into the native
-executables and `package_mlb.sh` into the launcher (Properties > Details); the packaging stops when
-they disagree. The game named in that resource (product, company and file descriptions) follows
-`BB_GAME`: `bash build.sh` on this branch uses `show23`; `BB_GAME=show24 bash build.sh` keeps the
-upstream Show 24 port's names. On start the launcher asks GitHub for the latest release of `victorgbd/mlb_pc` and,
-when its `v<VERSION>` tag is newer, shows an Update button. Updating downloads the release's `.zip`,
-closes the launcher, copies the new files over the installation (never `user/`, `art/`,
-`bbport.ini` or `input.ini`) and opens it again. Settings > Updates turns the check off.
-
-To release: change `VERSION`, run `bash build.sh` and `package_mlb.sh`, and publish a GitHub
-release tagged `v<VERSION>` with `dist/mlb-windows.zip` attached.
-
-## Tested on
-
-A gaming laptop, with game version 1.21 and the launcher's default settings (60 FPS display rate,
-Mailbox, 1920x1080 unless noted):
-
-| Part | |
-|---|---|
-| CPU | Intel Core i5-10300H (4 cores, 8 threads, 2.5 GHz) |
-| GPU | NVIDIA GeForce GTX 1650 4 GB (driver 32.0.16.2114) |
-| RAM | 16 GB DDR4-2933 (2 × 8 GB) |
-| OS | Windows 11 Home (build 26200) |
-
-| Where | FPS |
-|---|---|
-| Menus | 60 |
-| Match, 1920x1080 | 30-37 |
-| Match, render resolution 1280x720 (FSR 1) | about 38 |
-| Match, render resolution 960x540 (FSR 1) | about 41 |
-| Match, 21:9 (2176x928) | 37-41 |
-| Match, 32:9 (2688x760) | 35-40; drops to 10-25 while the stadium loads (4 GB of video memory is tight) |
-
-The game is limited by the CPU on this laptop (the thread that processes the GPU command lists
-uses most of a core while the GPU is half idle), so a lower render resolution gains little; a
-weaker graphics card gains more. The 4 GB card runs at the edge of its video memory in a match.
+`build.sh` applies this project's patches to FSR-Vulkan (`gpu/patches/fsr-vulkan/`) once and builds
+a RelWithDebInfo binary with link-time optimisation off. `BB_PREFIX_MAP=OFF bash engine/build.sh`
+keeps absolute source paths for local debugging. The version in the executables comes from
+[VERSION](VERSION) (the upstream release number, 0.4.5).
 
 ## Credits
 
@@ -151,7 +136,9 @@ This port stands on the work of these projects:
 - Launcher: Python, [Pillow](https://python-pillow.org), [tkinterdnd2](https://github.com/Eliav2/tkinterdnd2)
   and [PyInstaller](https://pyinstaller.org).
 
+
 ## Licence
 
-GPL-2.0-or-later (LICENSE). The renderer is built on shadPS4 (GPL-2.0-or-later); the licences
-of the bundled libraries are in `packaging/windows/licenses/` and ship in the package.
+GPL-2.0-or-later ([LICENSE](LICENSE)). The renderer is built on shadPS4 (GPL-2.0-or-later). The
+licences of the libraries the engine uses are in `packaging/windows/licenses/` and ship with the
+release package, which also names this source.

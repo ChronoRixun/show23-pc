@@ -2,9 +2,9 @@
 
 MLB The Show 23 on PC, with a local stand-in for the online card mode.
 
-This project runs your own copy of the PlayStation 4 game *MLB The Show 23* (`CUSA35521`) on a Windows PC through a native game engine based on [mlb_pc](https://github.com/victorgbd/mlb_pc). It also includes a small server that runs on your own machine and answers the game where the publisher's servers used to, so that Diamond Dynasty and its single-player modes keep working now those servers are gone.
+This project runs your own copy of the PlayStation 4 game *MLB The Show 23* (`CUSA35521`) on a Windows PC through a native game engine based on [mlb_pc](https://github.com/victorgbd/mlb_pc), whose source is in [`engine/`](engine/README.md). It also includes a small server that runs on your own machine and answers the game where the publisher's servers used to, so that Diamond Dynasty and its single-player modes keep working now those servers are gone.
 
-**Status: 0.2.0.** Download the Windows native portable ZIP from the [launcher repository](https://github.com/ChronoRixun/show23-pc-launcher/releases) and follow its [player guide](https://github.com/ChronoRixun/show23-pc-launcher#for-players). This repository holds the server, the developer tools and the design notes. See [docs/status.md](docs/status.md) for what has been seen working in the game and [docs/roadmap.md](docs/roadmap.md) for what comes next.
+**Status: 0.2.0.** Download the Windows native portable ZIP from the [launcher repository](https://github.com/ChronoRixun/show23-pc-launcher/releases) and follow its [player guide](https://github.com/ChronoRixun/show23-pc-launcher#for-players). This repository holds the native game engine's source, the server, the developer tools and the design notes. See [docs/status.md](docs/status.md) for what has been seen working in the game and [docs/roadmap.md](docs/roadmap.md) for what comes next.
 
 ## What you will need
 
@@ -21,7 +21,18 @@ This repository contains **no game files**: no executables, art, audio, rosters,
 | Launcher: checks your game, sets up the install, prepares game files and starts the engine and server | separate repository, [`show23-pc-launcher`](https://github.com/ChronoRixun/show23-pc-launcher) | GPL-3.0 |
 | Local server: plays the part of the game's online service on `127.0.0.1` | [`server/`](server/README.md) | MIT |
 | Developer tools: read-only utilities for packages and rosters | [`tools/`](tools/README.md) | MIT |
-| Native game engine and preparation scripts | [`mlb_pc` fork](https://github.com/ChronoRixun/mlb_pc/tree/show23), branch `show23` | GPL-2.0-or-later |
+| Native game engine and preparation scripts: runs the game's own code on Windows with a Vulkan renderer | [`engine/`](engine/README.md) | GPL-2.0-or-later |
+
+### Folders and licences
+
+| Folder | What it holds | Licence |
+|---|---|---|
+| [`engine/`](engine/README.md) | The native game engine: the source of the `bb-probe.exe` the launcher ships, its preparation scripts and build script. It is based on [mlb_pc](https://github.com/victorgbd/mlb_pc) and keeps that project's licence and credits. Third-party libraries it uses are git submodules or keep their own licence files. | GPL-2.0-or-later ([`engine/LICENSE`](engine/LICENSE)) |
+| [`server/`](server/README.md) | The local server and its authored content | MIT ([`LICENSE`](LICENSE)) |
+| [`tools/`](tools/README.md) | Read-only developer utilities | MIT ([`LICENSE`](LICENSE)) |
+| [`builder/`](builder/README.md), [`docs/`](docs/) | Notes on the Set up flow, the design and the rules for this repository | MIT ([`LICENSE`](LICENSE)) |
+
+The top-level [`LICENSE`](LICENSE) covers everything outside `engine/`.
 
 More detail is in [docs/architecture.md](docs/architecture.md). Updates, the Stable and Beta channels and mods are described in [docs/launcher.md](docs/launcher.md).
 
@@ -79,7 +90,7 @@ Problems with setup, Play or the card import: [launcher issues](https://github.c
 
 ## Credits
 
-- [mlb_pc](https://github.com/victorgbd/mlb_pc) and its contributors provided the basis for the native game engine. The Show 23 changes are in the [`show23` branch of the fork](https://github.com/ChronoRixun/mlb_pc/tree/show23).
+- [mlb_pc](https://github.com/victorgbd/mlb_pc) by victorgbd and its contributors is the basis of the native game engine in [`engine/`](engine/README.md), which lists the changes for Show 23 and the projects mlb_pc builds on. Releases up to 0.2.8 name the earlier home of that source, the `show23` branch and tags of the fork [ChronoRixun/show24-pc](https://github.com/ChronoRixun/show24-pc) (formerly `ChronoRixun/mlb_pc`).
 - [shadPS4](https://github.com/shadps4-emu/shadPS4) and its contributors: the native engine's renderer and shader recompiler are built on shadPS4 (through mlb_pc), and the 0.1.x releases ran the game on a shadPS4 build.
 - The launcher is adapted from [Ultimate Legends](https://github.com/ChronoRixun/ultimate-legends), which descends from the [CB Servers Launcher](https://github.com/CBServers/cb-launcher) and the [XLabs Launcher](https://github.com/XLabsProject/launcher).
 - [showdd.io](https://www.showdd.io/), a community card database, was a reference during research for which cards past Chase Packs and Diamond Duos featured. The server does not use it.
@@ -91,4 +102,4 @@ This is an unofficial fan project. It is not affiliated with, endorsed by or con
 
 You must own the game. Do not ask for, and do not post, game files, keys or accounts in this repository's issues or discussions. See [docs/publishing-rules.md](docs/publishing-rules.md) for what is never accepted into the source tree.
 
-The code in this repository is released under the [MIT licence](LICENSE). The launcher is GPL-3.0 and the native game engine is GPL-2.0-or-later.
+The code in this repository is released under the [MIT licence](LICENSE), except the native game engine in [`engine/`](engine/), which is GPL-2.0-or-later ([`engine/LICENSE`](engine/LICENSE)). The launcher is GPL-3.0.

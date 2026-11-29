@@ -14,7 +14,7 @@ These rules apply to every commit, issue, discussion and release download.
 
 - `.gitignore` blocks the file types and folders above.
 - Source files are copied in from the development tree by a script that carries an explicit list of files, then scans the result for personal details, workstation paths, key and certificate text, and oversized or binary files. A commit is only made from a clean scan.
-- Build release downloads outside working installs, using a clean launcher build, a staged copy of the server and the [native engine package](https://github.com/ChronoRixun/mlb_pc/tree/show23). The portable ZIP carries the third-party notices and the corresponding engine source link. See the [launcher packaging instructions](https://github.com/ChronoRixun/show23-pc-launcher#package-the-playable-release).
+- Build release downloads outside working installs, using a clean launcher build, a staged copy of the server and the native engine package built from [`engine/`](../engine/README.md). The portable ZIP carries the third-party notices and the corresponding engine source link. See the [launcher packaging instructions](https://github.com/ChronoRixun/show23-pc-launcher#package-the-playable-release).
 
 ## Reporting a problem
 

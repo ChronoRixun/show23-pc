@@ -11,7 +11,7 @@
 
 ## Done in 0.2.0
 
-- **Native game engine.** The [Show 23 branch of mlb_pc](https://github.com/ChronoRixun/mlb_pc/tree/show23) replaces the emulator. It raises in-game frame rates and fixes the distorted triangles on players in close-ups.
+- **Native game engine.** A Show 23 version of [mlb_pc](https://github.com/victorgbd/mlb_pc), now in [`engine/`](../engine/README.md), replaces the emulator. It raises in-game frame rates and fixes the distorted triangles on players in close-ups.
 - **Windows portable setup and play.** A fresh install stages the bundled engine and server. Both the launcher and Windows command-line Play prepare and start the engine.
 - **Progress protection.** The server retries a failed read and leaves existing progress intact if it still cannot read the file.
 - **Storylines message.** Opening the unavailable mode now shows a message instead of crashing.
