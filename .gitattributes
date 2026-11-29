@@ -1,0 +1,21 @@
+# Shell scripts, patches and the build inputs keep LF line endings in every clone,
+# including Windows clones with core.autocrlf=true: MSYS2 bash cannot run a script
+# with CR at the line ends, and git apply refuses a CRLF patch on LF sources.
+*.sh                     text eol=lf
+*.bash                   text eol=lf
+*.patch                  text eol=lf
+*.diff                   text eol=lf
+*.nix                    text eol=lf
+engine/VERSION           text eol=lf
+engine/**/CMakeLists.txt text eol=lf
+engine/**/*.cmake        text eol=lf
+engine/**/*.in           text eol=lf
+engine/**/Makefile       text eol=lf
+engine/**/*.py           text eol=lf
+engine/**/*.pl           text eol=lf
+engine/gpu/third_party/sirit/externals/SPIRV-Headers/tools/buildHeaders/bin/makeHeaders text eol=lf
+
+# Binary files in the engine (upstream icon, image and font).
+*.png                    binary
+*.ico                    binary
+*.ttf                    binary
