@@ -1512,7 +1512,7 @@
       },
       {
         "id": 739203,
-        "name": "Kaiju Showdown Challenge",
+        "name": "Kaiju Series Showdown",
         "goals": [
           {
             "mission_id": 739032,
@@ -2043,7 +2043,7 @@
       },
       {
         "id": 739214,
-        "name": "Career Tribute Showdown Challenge",
+        "name": "Career Tribute Showdown",
         "goals": [
           {
             "mission_id": 739062,
@@ -2510,6 +2510,16 @@
           {
             "mission_id": 738107,
             "points": 8
+          }
+        ]
+      },
+      {
+        "id": 739700,
+        "name": "Great Race of '98 Showdown",
+        "goals": [
+          {
+            "mission_id": 739700,
+            "points": 15
           }
         ]
       }

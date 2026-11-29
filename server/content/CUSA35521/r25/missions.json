@@ -3956,21 +3956,16 @@
   },
   {
     "id": 739032,
-    "name": "Take on the Kaiju",
-    "description": "Score 3 runs in one Diamond Dynasty game to earn the Kaiju Showdown points.",
-    "evaluator": "runs",
+    "name": "Defeat the Kaiju Series Showdown Final Boss",
+    "description": "Win the Final Showdown in Kaiju Series Showdown.",
+    "evaluator": "showdown_final",
     "target": 3,
     "cadence": "permanent",
     "shows_in": [
       "program"
     ],
-    "modes": [
-      3,
-      6,
-      8
-    ],
-    "xp": 0,
-    "single_game": true
+    "modes": [],
+    "xp": 0
   },
   {
     "id": 739033,
@@ -4513,21 +4508,16 @@
   },
   {
     "id": 739062,
-    "name": "Rally for the Career Tribute Showdown",
-    "description": "Score 3 runs in one Diamond Dynasty game to earn the Career Tribute Showdown points.",
-    "evaluator": "runs",
+    "name": "Defeat the Career Tribute Showdown Final Boss",
+    "description": "Win the Final Showdown in Career Tribute Showdown.",
+    "evaluator": "showdown_final",
     "target": 3,
     "cadence": "permanent",
     "shows_in": [
       "program"
     ],
-    "modes": [
-      3,
-      6,
-      8
-    ],
-    "xp": 0,
-    "single_game": true
+    "modes": [],
+    "xp": 0
   },
   {
     "id": 739063,
@@ -5108,21 +5098,16 @@
   },
   {
     "id": 739523,
-    "name": "Moonshot Showdown batting challenge",
-    "description": "Tally 2 home runs in one game.",
-    "evaluator": "home_runs",
+    "name": "Defeat the Moonshot Showdown Final Boss",
+    "description": "Win the Final Showdown in Moonshot Showdown.",
+    "evaluator": "showdown_final",
     "target": 2,
     "cadence": "permanent",
     "shows_in": [
       "program"
     ],
-    "modes": [
-      3,
-      6,
-      8
-    ],
-    "xp": 0,
-    "single_game": true
+    "modes": [],
+    "xp": 0
   },
   {
     "id": 739524,
@@ -6058,21 +6043,16 @@
   },
   {
     "id": 739591,
-    "name": "Charisma Series Showdown batting challenge",
-    "description": "Tally 3 runs in one game.",
-    "evaluator": "runs",
+    "name": "Defeat the Charisma Series Showdown Final Boss",
+    "description": "Win the Final Showdown in Charisma Series Showdown.",
+    "evaluator": "showdown_final",
     "target": 3,
     "cadence": "permanent",
     "shows_in": [
       "program"
     ],
-    "modes": [
-      3,
-      6,
-      8
-    ],
-    "xp": 0,
-    "single_game": true
+    "modes": [],
+    "xp": 0
   },
   {
     "id": 739600,
@@ -7260,21 +7240,16 @@
   },
   {
     "id": 739674,
-    "name": "Roberto Clemente Day Showdown batting challenge",
-    "description": "Tally 2 extra-base hits in one game.",
-    "evaluator": "extra_base_hits",
+    "name": "Defeat the Roberto Clemente Day Showdown Final Boss",
+    "description": "Win the Final Showdown in Roberto Clemente Day Showdown.",
+    "evaluator": "showdown_final",
     "target": 2,
     "cadence": "permanent",
     "shows_in": [
       "program"
     ],
-    "modes": [
-      3,
-      6,
-      8
-    ],
-    "xp": 0,
-    "single_game": true
+    "modes": [],
+    "xp": 0
   },
   {
     "id": 739675,
@@ -7291,6 +7266,19 @@
       6,
       8
     ],
+    "xp": 0
+  },
+  {
+    "id": 739700,
+    "name": "Defeat the Great Race of '98 Showdown Final Boss",
+    "description": "Win the Final Showdown in Great Race of '98 Showdown.",
+    "evaluator": "showdown_final",
+    "target": 1,
+    "cadence": "permanent",
+    "shows_in": [
+      "program"
+    ],
+    "modes": [],
     "xp": 0
   }
 ]

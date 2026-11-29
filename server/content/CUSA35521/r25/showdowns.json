@@ -1,0 +1,4481 @@
+[
+  {
+    "id": 7003,
+    "name": "World Baseball Classic Showdown",
+    "cover": "SHOWDOWN_WBC",
+    "description": "Draft a team, bank two runs in the rally, then take the lead in the final. A final win earns 10 points toward your next World Baseball Classic program objective.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "boss_roster_id": 19376,
+    "program_credit": {
+      "program_id": 732001,
+      "mission_ids": [
+        730101,
+        730102,
+        730103
+      ]
+    },
+    "moments": [
+      {
+        "identifier": 7201,
+        "kind": 3,
+        "name": "Opening WBC Rally",
+        "art": "MOM_BKG_WBC",
+        "opponent": 0,
+        "cpu_score": 0,
+        "outs": 3,
+        "banked_runs": 2,
+        "difficulty": "Rookie",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": 8
+      },
+      {
+        "identifier": 7202,
+        "kind": 4,
+        "name": "Doval Final",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 29,
+        "cpu_score": 3,
+        "outs": 9,
+        "banked_runs": 0,
+        "difficulty": "Rookie",
+        "ends_run_on_loss": true,
+        "stubs": 300,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null
+      }
+    ]
+  },
+  {
+    "id": 7004,
+    "name": "Pennant Chase Showdown",
+    "cover": "SHOWDOWN_PENNANTCHASE",
+    "description": "Draft a team, bank two runs against Cincinnati, then take the lead against New York. Win the final to earn 10 points toward your next Pennant Chase program objective.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "boss_roster_id": 3050,
+    "program_credit": {
+      "program_id": 732003,
+      "mission_ids": [
+        730301,
+        730302,
+        730303
+      ]
+    },
+    "moments": [
+      {
+        "identifier": 7211,
+        "kind": 3,
+        "name": "Pennant Rally",
+        "art": "MOM_PRO_PENNANTCHASE_BKG",
+        "opponent": 21,
+        "cpu_score": 0,
+        "outs": 3,
+        "banked_runs": 2,
+        "difficulty": "Rookie",
+        "ends_run_on_loss": true,
+        "stubs": 75,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": 8
+      },
+      {
+        "identifier": 7212,
+        "kind": 4,
+        "name": "Whitey Ford Final",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 2,
+        "cpu_score": 4,
+        "outs": 9,
+        "banked_runs": 0,
+        "difficulty": "Rookie",
+        "ends_run_on_loss": true,
+        "stubs": 350,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null
+      }
+    ]
+  },
+  {
+    "id": 7011,
+    "name": "The Show 23 Finest Showdown",
+    "cover": "PRO_FINEST",
+    "description": "Draft your squad and bank runs to take on Matt Brash in the Final Showdown. Win the Final to advance Finest.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 5,
+    "draft_pool": "Diamond",
+    "boss_roster_id": 19783,
+    "boss_series": "2023 Finest",
+    "program_credit": {
+      "program_id": 735007,
+      "mission_ids": [
+        730561,
+        730562,
+        730563
+      ]
+    },
+    "affinity_credit": null,
+    "moments": [
+      {
+        "identifier": 740110,
+        "kind": 3,
+        "name": "Showdown vs. Astros",
+        "art": "MOM_PRO_FINEST_BKG",
+        "opponent": 10,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740111,
+        "kind": 3,
+        "name": "Showdown vs. Braves",
+        "art": "MOM_PRO_FINEST_BKG",
+        "opponent": 15,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740112,
+        "kind": 3,
+        "name": "Showdown vs. Dodgers",
+        "art": "MOM_PRO_FINEST_BKG",
+        "opponent": 27,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740113,
+        "kind": 3,
+        "name": "Showdown vs. Orioles",
+        "art": "MOM_PRO_FINEST_BKG",
+        "opponent": 0,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740114,
+        "kind": 3,
+        "name": "Showdown vs. Giants",
+        "art": "MOM_PRO_FINEST_BKG",
+        "opponent": 29,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740115,
+        "kind": 4,
+        "name": "Matt Brash Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 13,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7151,
+    "name": "Team Affinity 5 National League Showdown",
+    "cover": "SHOWDOWN_TA5_NL",
+    "description": "Draft your squad and bank runs to take on the Dodgers in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20103,
+        20104,
+        20105
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741510,
+        "kind": 3,
+        "name": "Showdown vs. Braves",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 15,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741511,
+        "kind": 3,
+        "name": "Showdown vs. Mets",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 17,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741512,
+        "kind": 3,
+        "name": "Showdown vs. Cubs",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 20,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741513,
+        "kind": 3,
+        "name": "Showdown vs. Cardinals",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 24,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741514,
+        "kind": 3,
+        "name": "Showdown vs. Diamondbacks",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 25,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741515,
+        "kind": 4,
+        "name": "Dodgers Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 27,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7150,
+    "name": "Team Affinity 5 American League Showdown",
+    "cover": "SHOWDOWN_TA5_AL",
+    "description": "Draft your squad and bank runs to take on the Mariners in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20100,
+        20101,
+        20102
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741500,
+        "kind": 3,
+        "name": "Showdown vs. Orioles",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 0,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741501,
+        "kind": 3,
+        "name": "Showdown vs. Yankees",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 2,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741502,
+        "kind": 3,
+        "name": "Showdown vs. White Sox",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 5,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741503,
+        "kind": 3,
+        "name": "Showdown vs. Royals",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 8,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741504,
+        "kind": 3,
+        "name": "Showdown vs. Astros",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 10,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741505,
+        "kind": 4,
+        "name": "Mariners Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 13,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7010,
+    "name": "Career Tribute Showdown",
+    "cover": "SHOWDOWN_CAREERTRIBUTE",
+    "description": "Draft your squad and bank runs to take on Adam Wainwright in the Final Showdown. Win the Final to complete the Career Tribute Showdown task.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 5,
+    "draft_pool": "Diamond",
+    "boss_roster_id": 3706,
+    "boss_series": "Signature",
+    "program_credit": {
+      "program_id": 735005,
+      "mission_id": 739062
+    },
+    "affinity_credit": null,
+    "moments": [
+      {
+        "identifier": 740100,
+        "kind": 3,
+        "name": "Showdown vs. Cubs",
+        "art": "MOM_PRO_CAREERTRIBUTE_BKG",
+        "opponent": 20,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740101,
+        "kind": 3,
+        "name": "Showdown vs. Rays",
+        "art": "MOM_PRO_CAREERTRIBUTE_BKG",
+        "opponent": 3,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740102,
+        "kind": 3,
+        "name": "Showdown vs. Yankees",
+        "art": "MOM_PRO_CAREERTRIBUTE_BKG",
+        "opponent": 2,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740103,
+        "kind": 3,
+        "name": "Showdown vs. Dodgers",
+        "art": "MOM_PRO_CAREERTRIBUTE_BKG",
+        "opponent": 27,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740104,
+        "kind": 3,
+        "name": "Showdown vs. Angels",
+        "art": "MOM_PRO_CAREERTRIBUTE_BKG",
+        "opponent": 11,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740105,
+        "kind": 4,
+        "name": "Adam Wainwright Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 24,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7008,
+    "name": "Roberto Clemente Day Showdown",
+    "cover": "SHOWDOWN_ROBERTOCLEMENTEDAY",
+    "description": "Draft your squad and bank runs to take on Carlos Carrasco in the Final Showdown. Win the Final to complete the Roberto Clemente Day Showdown task.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 5,
+    "draft_pool": "Clemente Award",
+    "boss_roster_id": 8843,
+    "boss_series": "Awards",
+    "program_credit": {
+      "program_id": 736012,
+      "mission_id": 739674
+    },
+    "affinity_credit": null,
+    "moments": [
+      {
+        "identifier": 740080,
+        "kind": 3,
+        "name": "Showdown vs. Pirates",
+        "art": "MOM_PRO_ROBERTOCLEMENTEDAY_BKG",
+        "opponent": 23,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Pirates"
+      },
+      {
+        "identifier": 740081,
+        "kind": 3,
+        "name": "Showdown vs. Cubs",
+        "art": "MOM_PRO_ROBERTOCLEMENTEDAY_BKG",
+        "opponent": 20,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Program or Event"
+      },
+      {
+        "identifier": 740082,
+        "kind": 3,
+        "name": "Showdown vs. Cardinals",
+        "art": "MOM_PRO_ROBERTOCLEMENTEDAY_BKG",
+        "opponent": 24,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Program or Event"
+      },
+      {
+        "identifier": 740083,
+        "kind": 3,
+        "name": "Showdown vs. Giants",
+        "art": "MOM_PRO_ROBERTOCLEMENTEDAY_BKG",
+        "opponent": 29,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Program or Event"
+      },
+      {
+        "identifier": 740084,
+        "kind": 3,
+        "name": "Showdown vs. Dodgers",
+        "art": "MOM_PRO_ROBERTOCLEMENTEDAY_BKG",
+        "opponent": 27,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 150,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Program or Event"
+      },
+      {
+        "identifier": 740085,
+        "kind": 3,
+        "name": "Showdown vs. Mets",
+        "art": "MOM_PRO_ROBERTOCLEMENTEDAY_BKG",
+        "opponent": 17,
+        "cpu_score": 3,
+        "outs": 15,
+        "banked_runs": 11,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 150,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740086,
+        "kind": 4,
+        "name": "Carlos Carrasco Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 6,
+        "cpu_score": 37,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7005,
+    "name": "Great Race of '98 Showdown",
+    "cover": "SHOWDOWN_GREATRACEOF98",
+    "description": "Draft your squad and bank runs to take on Kerry Wood in the Final Showdown. Win the Final to complete the Great Race of '98 Showdown task.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 5,
+    "draft_pool": "Diamond",
+    "boss_roster_id": 997,
+    "boss_series": "Great Race of '98",
+    "program_credit": {
+      "program_id": 735006,
+      "mission_id": 739700
+    },
+    "affinity_credit": null,
+    "moments": [
+      {
+        "identifier": 740050,
+        "kind": 3,
+        "name": "Showdown vs. Cardinals",
+        "art": "MOM_PRO_GREATRACEOF98_BKG",
+        "opponent": 24,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740051,
+        "kind": 3,
+        "name": "Showdown vs. Dodgers",
+        "art": "MOM_PRO_GREATRACEOF98_BKG",
+        "opponent": 27,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740052,
+        "kind": 3,
+        "name": "Showdown vs. Nationals",
+        "art": "MOM_PRO_GREATRACEOF98_BKG",
+        "opponent": 19,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740053,
+        "kind": 3,
+        "name": "Showdown vs. Reds",
+        "art": "MOM_PRO_GREATRACEOF98_BKG",
+        "opponent": 21,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740054,
+        "kind": 3,
+        "name": "Showdown vs. Mariners",
+        "art": "MOM_PRO_GREATRACEOF98_BKG",
+        "opponent": 13,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740055,
+        "kind": 4,
+        "name": "Kerry Wood Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 20,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7140,
+    "name": "Team Affinity 4 East Showdown",
+    "cover": "SHOWDOWN_TA4_EAST",
+    "description": "Draft your squad and bank runs to take on the Phillies in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20106,
+        20109
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741400,
+        "kind": 3,
+        "name": "Showdown vs. Rays",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 3,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741401,
+        "kind": 3,
+        "name": "Showdown vs. Blue Jays",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 4,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741402,
+        "kind": 3,
+        "name": "Showdown vs. Braves",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 15,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741403,
+        "kind": 3,
+        "name": "Showdown vs. Marlins",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 16,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741404,
+        "kind": 3,
+        "name": "Showdown vs. Mets",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 17,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741405,
+        "kind": 4,
+        "name": "Phillies Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 18,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7141,
+    "name": "Team Affinity 4 Central Showdown",
+    "cover": "SHOWDOWN_TA4_CENTRAL",
+    "description": "Draft your squad and bank runs to take on the Cardinals in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20107,
+        20110
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741410,
+        "kind": 3,
+        "name": "Showdown vs. Royals",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 8,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741411,
+        "kind": 3,
+        "name": "Showdown vs. Twins",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 9,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741412,
+        "kind": 3,
+        "name": "Showdown vs. Cubs",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 20,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741413,
+        "kind": 3,
+        "name": "Showdown vs. Reds",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 21,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741414,
+        "kind": 3,
+        "name": "Showdown vs. Brewers",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 22,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741415,
+        "kind": 4,
+        "name": "Cardinals Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 24,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7142,
+    "name": "Team Affinity 4 West Showdown",
+    "cover": "SHOWDOWN_TA4_WEST",
+    "description": "Draft your squad and bank runs to take on the Dodgers in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20108,
+        20111
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741420,
+        "kind": 3,
+        "name": "Showdown vs. Mariners",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 13,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741421,
+        "kind": 3,
+        "name": "Showdown vs. Rangers",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 14,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741422,
+        "kind": 3,
+        "name": "Showdown vs. Diamondbacks",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 25,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741423,
+        "kind": 3,
+        "name": "Showdown vs. Rockies",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 26,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741424,
+        "kind": 3,
+        "name": "Showdown vs. Padres",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 28,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741425,
+        "kind": 4,
+        "name": "Dodgers Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 27,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7006,
+    "name": "Moonshot Showdown",
+    "cover": "SHOWDOWN_MOONSHOT",
+    "description": "Draft your squad and bank runs to take on Grayson Rodriguez in the Final Showdown. Win the Final to complete the Moonshot Showdown task.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 5,
+    "draft_pool": "Diamond",
+    "boss_roster_id": 18866,
+    "boss_series": "Future Stars",
+    "program_credit": {
+      "program_id": 736008,
+      "mission_id": 739523
+    },
+    "affinity_credit": null,
+    "moments": [
+      {
+        "identifier": 740060,
+        "kind": 3,
+        "name": "Showdown vs. Royals",
+        "art": "MOM_PRO_MOONSHOT_BKG",
+        "opponent": 8,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Moonshot"
+      },
+      {
+        "identifier": 740061,
+        "kind": 3,
+        "name": "Showdown vs. Athletics",
+        "art": "MOM_PRO_MOONSHOT_BKG",
+        "opponent": 12,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Moonshot"
+      },
+      {
+        "identifier": 740062,
+        "kind": 3,
+        "name": "Showdown vs. Diamondbacks",
+        "art": "MOM_PRO_MOONSHOT_BKG",
+        "opponent": 25,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Moonshot"
+      },
+      {
+        "identifier": 740063,
+        "kind": 3,
+        "name": "Showdown vs. Rockies",
+        "art": "MOM_PRO_MOONSHOT_BKG",
+        "opponent": 26,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "99 OVR"
+      },
+      {
+        "identifier": 740064,
+        "kind": 3,
+        "name": "Showdown vs. Braves",
+        "art": "MOM_PRO_MOONSHOT_BKG",
+        "opponent": 15,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "99 OVR"
+      },
+      {
+        "identifier": 740065,
+        "kind": 4,
+        "name": "Grayson Rodriguez Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 0,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7130,
+    "name": "Team Affinity 3 East Showdown",
+    "cover": "SHOWDOWN_TA3_EAST",
+    "description": "Draft your squad and bank runs to take on the Phillies in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20112,
+        20115
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741300,
+        "kind": 3,
+        "name": "Showdown vs. Yankees",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 2,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741301,
+        "kind": 3,
+        "name": "Showdown vs. Rays",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 3,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741302,
+        "kind": 3,
+        "name": "Showdown vs. Blue Jays",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 4,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741303,
+        "kind": 3,
+        "name": "Showdown vs. Braves",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 15,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741304,
+        "kind": 3,
+        "name": "Showdown vs. Marlins",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 16,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741305,
+        "kind": 4,
+        "name": "Phillies Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 18,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7131,
+    "name": "Team Affinity 3 Central Showdown",
+    "cover": "SHOWDOWN_TA3_CENTRAL",
+    "description": "Draft your squad and bank runs to take on Max Scherzer in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": 8866,
+    "boss_series": "All-Star Game",
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20113,
+        20116
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741310,
+        "kind": 3,
+        "name": "Showdown vs. Royals",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 8,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741311,
+        "kind": 3,
+        "name": "Showdown vs. Twins",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 9,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741312,
+        "kind": 3,
+        "name": "Showdown vs. Cubs",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 20,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741313,
+        "kind": 3,
+        "name": "Showdown vs. Reds",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 21,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741314,
+        "kind": 3,
+        "name": "Showdown vs. Brewers",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 22,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741315,
+        "kind": 4,
+        "name": "Max Scherzer Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 7,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7132,
+    "name": "Team Affinity 3 West Showdown",
+    "cover": "SHOWDOWN_TA3_WEST",
+    "description": "Draft your squad and bank runs to take on the Dodgers in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20114,
+        20117
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741320,
+        "kind": 3,
+        "name": "Showdown vs. Athletics",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 12,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741321,
+        "kind": 3,
+        "name": "Showdown vs. Mariners",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 13,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741322,
+        "kind": 3,
+        "name": "Showdown vs. Rangers",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 14,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741323,
+        "kind": 3,
+        "name": "Showdown vs. Diamondbacks",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 25,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741324,
+        "kind": 3,
+        "name": "Showdown vs. Rockies",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 26,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741325,
+        "kind": 4,
+        "name": "Dodgers Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 27,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7012,
+    "name": "Future Stars Showdown",
+    "cover": "SHOWDOWN_FUTURESTARS",
+    "description": "Draft your squad and bank runs to take on Kyle Harrison in the Final Showdown. Win the Final to advance Future Stars.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 5,
+    "draft_pool": "Diamond",
+    "boss_roster_id": 19421,
+    "boss_series": "Future Stars",
+    "program_credit": {
+      "program_id": 735003,
+      "mission_ids": [
+        730521,
+        730522,
+        730523
+      ]
+    },
+    "affinity_credit": null,
+    "moments": [
+      {
+        "identifier": 740120,
+        "kind": 3,
+        "name": "Showdown vs. Orioles",
+        "art": "MOM_PRO_FUTURESTARS_BKG",
+        "opponent": 0,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740121,
+        "kind": 3,
+        "name": "Showdown vs. Diamondbacks",
+        "art": "MOM_PRO_FUTURESTARS_BKG",
+        "opponent": 25,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740122,
+        "kind": 3,
+        "name": "Showdown vs. Dodgers",
+        "art": "MOM_PRO_FUTURESTARS_BKG",
+        "opponent": 27,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740123,
+        "kind": 3,
+        "name": "Showdown vs. Reds",
+        "art": "MOM_PRO_FUTURESTARS_BKG",
+        "opponent": 21,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740124,
+        "kind": 3,
+        "name": "Showdown vs. Pirates",
+        "art": "MOM_PRO_FUTURESTARS_BKG",
+        "opponent": 23,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740125,
+        "kind": 4,
+        "name": "Kyle Harrison Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 29,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7013,
+    "name": "Incognito Series Showdown",
+    "cover": "SHOWDOWN_INCOGNITO",
+    "description": "Draft your squad and bank runs to take on Miles Mikolas in the Final Showdown. Win the Final to advance Incognito.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 5,
+    "draft_pool": "Diamond",
+    "boss_roster_id": 14908,
+    "boss_series": "Live",
+    "program_credit": {
+      "program_id": 735004,
+      "mission_ids": [
+        730531,
+        730532,
+        730533
+      ]
+    },
+    "affinity_credit": null,
+    "moments": [
+      {
+        "identifier": 740130,
+        "kind": 3,
+        "name": "Showdown vs. White Sox",
+        "art": "MOM_INCOGNITO_BKG",
+        "opponent": 5,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740131,
+        "kind": 3,
+        "name": "Showdown vs. Dodgers",
+        "art": "MOM_INCOGNITO_BKG",
+        "opponent": 27,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740132,
+        "kind": 3,
+        "name": "Showdown vs. Phillies",
+        "art": "MOM_INCOGNITO_BKG",
+        "opponent": 18,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740133,
+        "kind": 3,
+        "name": "Showdown vs. Rockies",
+        "art": "MOM_INCOGNITO_BKG",
+        "opponent": 26,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740134,
+        "kind": 3,
+        "name": "Showdown vs. Cardinals",
+        "art": "MOM_INCOGNITO_BKG",
+        "opponent": 24,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740135,
+        "kind": 4,
+        "name": "Miles Mikolas Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 24,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7120,
+    "name": "Team Affinity 2 East Showdown",
+    "cover": "SHOWDOWN_TA2_EAST",
+    "description": "Draft your squad and bank runs to take on the Phillies in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20118,
+        20121
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741200,
+        "kind": 3,
+        "name": "Showdown vs. Red Sox",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 1,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741201,
+        "kind": 3,
+        "name": "Showdown vs. Yankees",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 2,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741202,
+        "kind": 3,
+        "name": "Showdown vs. Rays",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 3,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741203,
+        "kind": 3,
+        "name": "Showdown vs. Blue Jays",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 4,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741204,
+        "kind": 3,
+        "name": "Showdown vs. Braves",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 15,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741205,
+        "kind": 4,
+        "name": "Phillies Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 18,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7121,
+    "name": "Team Affinity 2 Central Showdown",
+    "cover": "SHOWDOWN_TA2_CENTRAL",
+    "description": "Draft your squad and bank runs to take on the Cardinals in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20119,
+        20122
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741210,
+        "kind": 3,
+        "name": "Showdown vs. Guardians",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 6,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741211,
+        "kind": 3,
+        "name": "Showdown vs. Tigers",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 7,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741212,
+        "kind": 3,
+        "name": "Showdown vs. Royals",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 8,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741213,
+        "kind": 3,
+        "name": "Showdown vs. Twins",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 9,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741214,
+        "kind": 3,
+        "name": "Showdown vs. Cubs",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 20,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741215,
+        "kind": 4,
+        "name": "Cardinals Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 24,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7122,
+    "name": "Team Affinity 2 West Showdown",
+    "cover": "SHOWDOWN_TA2_WEST",
+    "description": "Draft your squad and bank runs to take on the Dodgers in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20120,
+        20123
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741220,
+        "kind": 3,
+        "name": "Showdown vs. Angels",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 11,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741221,
+        "kind": 3,
+        "name": "Showdown vs. Athletics",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 12,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741222,
+        "kind": 3,
+        "name": "Showdown vs. Mariners",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 13,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741223,
+        "kind": 3,
+        "name": "Showdown vs. Rangers",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 14,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741224,
+        "kind": 3,
+        "name": "Showdown vs. Diamondbacks",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 25,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741225,
+        "kind": 4,
+        "name": "Dodgers Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 27,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7009,
+    "name": "Kaiju Series Showdown",
+    "cover": "SHOWDOWN_KAIJU",
+    "description": "Draft your squad and bank runs to take on Stephen Strasburg in the Final Showdown. Win the Final to complete the Kaiju Series Showdown task.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 3,
+    "draft_pool": "Kaiju",
+    "boss_roster_id": 14287,
+    "boss_series": "Kaiju",
+    "program_credit": {
+      "program_id": 735002,
+      "mission_id": 739032
+    },
+    "affinity_credit": null,
+    "moments": [
+      {
+        "identifier": 740090,
+        "kind": 3,
+        "name": "Showdown vs. Dodgers",
+        "art": "MOM_KAIJU_BKG",
+        "opponent": 27,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740091,
+        "kind": 3,
+        "name": "Showdown vs. Yankees",
+        "art": "MOM_KAIJU_BKG",
+        "opponent": 2,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740092,
+        "kind": 3,
+        "name": "Showdown vs. Angels",
+        "art": "MOM_KAIJU_BKG",
+        "opponent": 11,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740093,
+        "kind": 3,
+        "name": "Showdown vs. Cubs",
+        "art": "MOM_KAIJU_BKG",
+        "opponent": 20,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740094,
+        "kind": 3,
+        "name": "Showdown vs. Mets",
+        "art": "MOM_KAIJU_BKG",
+        "opponent": 17,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 740095,
+        "kind": 4,
+        "name": "Stephen Strasburg Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 19,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7007,
+    "name": "Charisma Series Showdown",
+    "cover": "SHOWDOWN_CHARISMA",
+    "description": "Draft your squad and bank runs to take on Luis Castillo in the Final Showdown. Win the Final to complete the Charisma Series Showdown task.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 3,
+    "draft_pool": "Charisma",
+    "boss_roster_id": 16430,
+    "boss_series": "Charisma",
+    "program_credit": {
+      "program_id": 736010,
+      "mission_id": 739591
+    },
+    "affinity_credit": null,
+    "moments": [
+      {
+        "identifier": 740070,
+        "kind": 3,
+        "name": "Showdown vs. Guardians",
+        "art": "MOM_PRO_CHARISMA_BKG",
+        "opponent": 6,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Charisma"
+      },
+      {
+        "identifier": 740071,
+        "kind": 3,
+        "name": "Showdown vs. Marlins",
+        "art": "MOM_PRO_CHARISMA_BKG",
+        "opponent": 16,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Charisma"
+      },
+      {
+        "identifier": 740072,
+        "kind": 3,
+        "name": "Showdown vs. Braves",
+        "art": "MOM_PRO_CHARISMA_BKG",
+        "opponent": 15,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 200,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Charisma"
+      },
+      {
+        "identifier": 740073,
+        "kind": 3,
+        "name": "Showdown vs. Mets",
+        "art": "MOM_PRO_CHARISMA_BKG",
+        "opponent": 17,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 300,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Charisma"
+      },
+      {
+        "identifier": 740074,
+        "kind": 3,
+        "name": "Showdown vs. Padres",
+        "art": "MOM_PRO_CHARISMA_BKG",
+        "opponent": 28,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 300,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Charisma"
+      },
+      {
+        "identifier": 740075,
+        "kind": 4,
+        "name": "Luis Castillo Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 13,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 700,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7110,
+    "name": "Team Affinity 1 East Showdown",
+    "cover": "SHOWDOWN_TA1_EAST",
+    "description": "Draft your squad and bank runs to take on the Phillies in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20124,
+        20127
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741100,
+        "kind": 3,
+        "name": "Showdown vs. Orioles",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 0,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741101,
+        "kind": 3,
+        "name": "Showdown vs. Red Sox",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 1,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741102,
+        "kind": 3,
+        "name": "Showdown vs. Yankees",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 2,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741103,
+        "kind": 3,
+        "name": "Showdown vs. Rays",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 3,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741104,
+        "kind": 3,
+        "name": "Showdown vs. Blue Jays",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 4,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741105,
+        "kind": 4,
+        "name": "Phillies Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 18,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7111,
+    "name": "Team Affinity 1 Central Showdown",
+    "cover": "SHOWDOWN_TA1_CENTRAL",
+    "description": "Draft your squad and bank runs to take on the Cardinals in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20125,
+        20128
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741110,
+        "kind": 3,
+        "name": "Showdown vs. White Sox",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 5,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741111,
+        "kind": 3,
+        "name": "Showdown vs. Guardians",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 6,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741112,
+        "kind": 3,
+        "name": "Showdown vs. Tigers",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 7,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741113,
+        "kind": 3,
+        "name": "Showdown vs. Royals",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 8,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741114,
+        "kind": 3,
+        "name": "Showdown vs. Twins",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 9,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741115,
+        "kind": 4,
+        "name": "Cardinals Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 24,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  },
+  {
+    "id": 7112,
+    "name": "Team Affinity 1 West Showdown",
+    "cover": "SHOWDOWN_TA1_WEST",
+    "description": "Draft your squad and bank runs to take on the Dodgers in the Final Showdown. Win the Final to earn 20,000 TA in the linked programs.",
+    "rounds": [
+      [
+        "lineup",
+        [
+          "C"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "SS"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "CF"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "1B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "2B"
+        ]
+      ],
+      [
+        "lineup",
+        [
+          "RF"
+        ]
+      ],
+      [
+        "starters",
+        [
+          "SP"
+        ]
+      ],
+      [
+        "relief",
+        [
+          "RP",
+          "CP"
+        ]
+      ],
+      [
+        "perk",
+        []
+      ],
+      [
+        "perk",
+        []
+      ]
+    ],
+    "entry_fee": 500,
+    "draft_batters": 4,
+    "draft_pool": "Diamond",
+    "boss_roster_id": null,
+    "boss_series": null,
+    "program_credit": null,
+    "affinity_credit": {
+      "program_ids": [
+        20126,
+        20129
+      ],
+      "points": 20000
+    },
+    "moments": [
+      {
+        "identifier": 741120,
+        "kind": 3,
+        "name": "Showdown vs. Astros",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 10,
+        "cpu_score": 0,
+        "outs": 10,
+        "banked_runs": 1,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741121,
+        "kind": 3,
+        "name": "Showdown vs. Angels",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 11,
+        "cpu_score": 1,
+        "outs": 8,
+        "banked_runs": 3,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 50,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Gold",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741122,
+        "kind": 3,
+        "name": "Showdown vs. Athletics",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 12,
+        "cpu_score": 2,
+        "outs": 9,
+        "banked_runs": 5,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741123,
+        "kind": 3,
+        "name": "Showdown vs. Mariners",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 13,
+        "cpu_score": 2,
+        "outs": 12,
+        "banked_runs": 7,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741124,
+        "kind": 3,
+        "name": "Showdown vs. Rangers",
+        "art": "MOM_STARTERPROGRAM_BKG",
+        "opponent": 14,
+        "cpu_score": 3,
+        "outs": 13,
+        "banked_runs": 9,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 100,
+        "xp": 0,
+        "batter_upgrade": true,
+        "perk_rarity": "Diamond",
+        "second_base": null,
+        "batter_pool": "Diamond"
+      },
+      {
+        "identifier": 741125,
+        "kind": 4,
+        "name": "Dodgers Final Showdown",
+        "art": "BKG_SHOWDOWN_BOSS",
+        "opponent": 27,
+        "cpu_score": 26,
+        "outs": 25,
+        "banked_runs": 0,
+        "difficulty": "Veteran",
+        "ends_run_on_loss": true,
+        "stubs": 500,
+        "xp": 0,
+        "batter_upgrade": false,
+        "perk_rarity": null,
+        "second_base": null,
+        "batter_pool": null
+      }
+    ]
+  }
+]

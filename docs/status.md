@@ -1,6 +1,6 @@
 # Status
 
-This page covers release 0.2.8, the latest show23-pc release. The show-pc launcher 1.0.0 bundles the same server. The Diamond Dynasty table also records earlier play checks from the emulator build.
+This page covers release 0.2.10, the latest show23-pc release. The show-pc launcher 1.0.0 bundles runtime 0.2.9 (the 0.2.8 server with a rebuilt engine) and installs 0.2.10 from Settings > Updates. The Diamond Dynasty table also records earlier play checks from the emulator build.
 
 ## The game itself
 
@@ -33,6 +33,7 @@ In the table, "Seen in the game" marks play checks, most of them first made on t
 | Showdown, starter entry: free entry, ten-round draft, a moment, defeat | Seen in the game |
 | Showdown: winning a moment, upgrade picks, rallies that start with a runner on second | Built |
 | Showdown: World Baseball Classic (final against Camilo Doval) and Pennant Chase (final against Whitey Ford) | Works since 0.2.2, each with its own draft. A final win counts toward the matching program. |
+| Showdown: program and Team Affinity boards | Works since 0.2.10: 23 boards from the real game's Showdown hub, each 500 Stubs to enter, with elimination tiles that bank runs toward a Final, hitter and perk picks after each win, and program or Team Affinity credit for a Final win. Stubs, picks and Finals follow the real game where it was recorded; the tile situations are local. |
 | Showdown: moments that can be retried after a loss | Not built. Losing a rally ends the run, as in the Starter Showdown. |
 | Pack shop: buying with Stubs, opening, the card reveal | Seen in the game. 138 offers since 0.2.4; since 0.2.6 pack odds and bundles follow the real game. |
 | Special cards from the optional import, with their designed art | Seen in the game, on the emulator build and on the native engine |
@@ -41,11 +42,12 @@ In the table, "Seen in the game" marks play checks, most of them first made on t
 | Captain cards | Works since 0.2.4: each tier shows the qualifying players you have against the target and ticks the tiers reached; the rating boosts apply in games. |
 | Storylines | Unavailable on the local server |
 | XP reward path | Seen in the game. Since 0.2.4: 40 tiers of Stubs, packs and named player cards, then a bonus every 25,000 XP. Since 0.2.7 tiers show the real card and pack pictures. Player cards on the path come from the optional import; without it those tiers pay a substitute. |
-| Daily Missions | Works since 0.2.2: ten repeatable missions that pay Stubs, and XP since 0.2.3. The Starter Missions panel on Diamond Dynasty Home stays empty; the same missions are under Programs > Season 1 XP Reward Path > Daily Missions. |
-| Team Affinity | Works since 0.2.6: Seasons 1 to 5, all 30 division programs open at once. Since 0.2.8 every season's track matches the real game stop for stop, with its choice packs and its Captain, series and Boss missions. |
+| Daily Missions | Works since 0.2.2: ten repeatable missions that pay Stubs, and XP since 0.2.3. They are under Programs > Season 1 XP Reward Path > Daily Missions. |
+| Diamond Dynasty Home | Since 0.2.10 Home shows your team name and squad ratings, as the real game does after its first-time tutorial. |
+| Team Affinity | Works since 0.2.6: Seasons 1 to 5, all 30 division programs open at once. Since 0.2.8 every season's track matches the real game stop for stop, with its choice packs and its Captain, series and Boss missions. 0.2.10 corrects stops from new recordings (Season 1 and 4 rewards, NL West Season 2, City Connect packs) and moves earlier progress to them. |
 | Other Programs | Works since 0.2.2. 24 programs in 0.2.8, from World Baseball Classic, Monthly Awards and Pennant Chase to Moonshot, Father's Day, Charisma Series, Postseason: World Series and Roberto Clemente Day. Every goal works in Play vs. CPU and Mini Seasons, and every program repeats. |
 | Moments | Works since 0.2.2, inside programs (for example WBC Walk-Off and Pennant Clincher); they can be replayed |
-| Parallels | Works since 0.2.3 for hitters' parallel XP, with levels 0 to 5 since 0.2.5. Since 0.2.6 pitchers earn parallel XP too and each level adds +1 to the card's ratings in games. |
+| Parallels | Works since 0.2.3 for hitters' parallel XP, with levels 0 to 5 since 0.2.5. Since 0.2.6 pitchers earn parallel XP too and each level adds +1 to the card's ratings in games. Since 0.2.10 quality starts and holds earn pitchers parallel XP. |
 | Collections | Works since 0.2.7: lock cards into Live Series, Sets 1 to 5 and Core, Team Affinity, Finders Keepers, Uniforms and Equipment collections to earn their reward tiers. Since 0.2.8 Set Collections 1 to 5 hold every card of their set in the real game's order. |
 | My Inventory: cards, stadiums, equipment, sponsorships, unlockables, perks | Seen in the game (viewing) |
 | Team Equipment: bats and socks | Seen in the game (pictures, equipping a bat); whether the bat shows on the field is unchecked |
@@ -75,7 +77,8 @@ In the table, "Seen in the game" marks play checks, most of them first made on t
 |---|---|
 | 1.0.0 | One launcher with a tile per game, starting with MLB The Show 23: Setup, Play, Diamond Dynasty against the bundled local server, the optional special-card import, mods and engine and server updates. It bundles this repository's server (tag v0.2.8) and an engine built from [`engine/`](../engine/README.md). |
 | Coming from show23-pc | **Settings > Import from show23-pc** brings the settings across and uses the existing install where it is, so saves and Diamond Dynasty progress stay as they are. |
-| Import special cards | Shows the card pages, then the pictures with how many are left and about how long. With the 1.21 update it usually takes a few minutes; without it, a first import can take about an hour. Cancel keeps what is done, and later imports fetch only what is new. |
+| Engine and server updates | Settings > Updates offers newer engine and server sets of this repository (`set-v` releases); 0.2.10 is the first. **Restore previous engine and server** goes back until the newer server has written progress. |
+| Import special cards | Shows the card pages, then the pictures with how many are left and about how long. Since server 0.2.10 the count comes from the importer, and pictures from an earlier import day are reused instead of downloaded again. With the 1.21 update it usually takes a few minutes; without it, a first import can take about an hour. Cancel keeps what is done, and later imports fetch only what is new. |
 
 ## Where the cards come from
 

@@ -672,6 +672,66 @@ def convert_cached_pictures(art):
     return converted
 
 
+PICTURE_EXTENSIONS = ('.webp', '.png', '.jpg')
+
+
+def earlier_picture_folders(root, folder):
+    """The picture folders of the other import days, newest first."""
+    try:
+        return [other / 'art' / 'img' for other in sorted(Path(root).iterdir(), reverse=True)
+                if other != folder and DATE.fullmatch(other.name) and (other / 'art' / 'img').is_dir()]
+    except OSError:
+        return []
+
+
+def reuse_picture(art, uuid, earlier):
+    """Take a card's pictures from an earlier import day (a hard link, else a copy) instead of downloading."""
+    for source in earlier:
+        taken = False
+        for extension in PICTURE_EXTENSIONS:
+            path = source / (uuid + extension)
+            try:
+                if not path.is_file() or path.is_symlink() or path.stat().st_size > 2 * 1024 * 1024:
+                    continue
+                data = path.read_bytes()
+            except OSError:
+                continue
+            if picture_suffix(data) != extension:
+                continue
+            target = art / (uuid + extension)
+            try:
+                os.link(path, target)
+            except OSError:
+                atomic_write(target, data)
+            taken = True
+        if taken:
+            return True
+    return False
+
+
+def missing_pictures(art, cards, base, update, earlier=()):
+    """The (uuid, url) of each picture to download: not a Live card, not in the game files, from the
+    publisher's site, and neither in this import's folder nor taken from an earlier import's."""
+    on_disc = disc_pictures(base, update)
+    ids = card_ids(cards)
+    wanted = []
+    reused = 0
+    for card in cards:
+        uuid = card['uuid']
+        url = card.get('img')
+        if is_live(card) or ids.get(uuid) in on_disc or not isinstance(url, str):
+            continue
+        if not allowed_image_url(url):
+            continue
+        if any((art / (uuid + ext)).is_file() for ext in PICTURE_EXTENSIONS):
+            continue
+        if reuse_picture(art, uuid, earlier):
+            reused += 1
+            continue
+        wanted.append((uuid, url))
+    return wanted, reused
+
+
 def import_day(root):
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     if root.is_dir():
@@ -713,21 +773,19 @@ def import_catalogue(root, base, update, pictures=False, *, fetch=None, output=p
     if pictures:
         art = folder / 'art' / 'img'
         art.mkdir(parents=True, exist_ok=True)
-        on_disc = disc_pictures(base, update)
-        ids = card_ids(cards.values())
-        for card in cards.values():
-            uuid = card['uuid']
-            url = card.get('img')
-            if is_live(card) or ids.get(uuid) in on_disc or not isinstance(url, str):
-                continue
-            if not allowed_image_url(url):
-                continue
-            if any((art / (uuid + ext)).is_file() for ext in ('.webp', '.png', '.jpg')):
-                continue
+        wanted, reused = missing_pictures(art, cards.values(), base, update, earlier_picture_folders(root, folder))
+        if reused:
+            output(f'import: reused {reused} pictures from an earlier import')
+        # "import: pictures N/M" counts the downloads; launchers that predate it ignore the line.
+        fetched = 0
+        output(f'import: pictures 0/{len(wanted)} 0 bytes')
+        for done, (uuid, url) in enumerate(wanted, 1):
             data = fetch(url, picture=True)
             extension = picture_suffix(data)
             if extension:
                 atomic_write(art / (uuid + extension), data)
+                fetched += len(data)
+            output(f'import: pictures {done}/{len(wanted)} {fetched} bytes')
         convert_cached_pictures(art)
     write_json(folder / 'items-mlb_card.json', list(cards.values()))
     write_json(folder / 'manifest.json', {

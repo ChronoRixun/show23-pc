@@ -36,6 +36,13 @@
 - **The bridge, show23-pc-launcher 0.3.0-beta.1.** On the Beta channel, Home offers the move to the show-pc launcher. The engine and server are unchanged from 0.2.8.
 - **Engine source in this repository.** The native engine's source moved into [`engine/`](../engine/README.md); the show-pc launcher 1.0.0 bundles an engine built from it.
 
+## Done in 0.2.10
+
+- **Showdowns (0.2.10).** 23 program and Team Affinity Showdowns from the real game's hub, with elimination tiles, picks per win and a Final that credits its program.
+- **Team Affinity corrections (0.2.10).** Seasons 1 to 4 stops and City Connect packs from new recordings; earlier progress moves to the corrected tracks.
+- **Home team summary and pitcher parallel XP (0.2.10).** Diamond Dynasty Home shows the team name and squad ratings; quality starts and holds earn pitchers parallel XP.
+- **Card import (0.2.10).** The importer counts the pictures it downloads and reuses pictures from an earlier import day.
+
 ## Next
 
 - **Head-to-head play started from the game's own menus.** In development; not in a release yet.

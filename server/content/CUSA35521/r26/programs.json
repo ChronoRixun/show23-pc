@@ -1,0 +1,5475 @@
+[
+  {
+    "id": 736009,
+    "list_groups": [
+      10005
+    ],
+    "name": "Forever Wonders",
+    "subtitle": "Earn points through Diamond Dynasty stat and Parallel XP missions.",
+    "texture_name": "PACK_CHASE_SEASON5",
+    "texture_name_bkg": "",
+    "repeat": "next_game",
+    "stages": [
+      {
+        "id": 738201,
+        "name": "Hit Missions",
+        "goals": [
+          {
+            "mission_id": 738001,
+            "points": 1
+          },
+          {
+            "mission_id": 738002,
+            "points": 1
+          },
+          {
+            "mission_id": 738003,
+            "points": 1
+          },
+          {
+            "mission_id": 738004,
+            "points": 1
+          },
+          {
+            "mission_id": 738005,
+            "points": 2
+          },
+          {
+            "mission_id": 738006,
+            "points": 3
+          },
+          {
+            "mission_id": 738007,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738202,
+        "name": "XBH Missions",
+        "goals": [
+          {
+            "mission_id": 738008,
+            "points": 1
+          },
+          {
+            "mission_id": 738009,
+            "points": 1
+          },
+          {
+            "mission_id": 738010,
+            "points": 1
+          },
+          {
+            "mission_id": 738011,
+            "points": 1
+          },
+          {
+            "mission_id": 738012,
+            "points": 2
+          },
+          {
+            "mission_id": 738013,
+            "points": 3
+          },
+          {
+            "mission_id": 738014,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738203,
+        "name": "K Missions",
+        "goals": [
+          {
+            "mission_id": 738015,
+            "points": 1
+          },
+          {
+            "mission_id": 738016,
+            "points": 1
+          },
+          {
+            "mission_id": 738017,
+            "points": 1
+          },
+          {
+            "mission_id": 738018,
+            "points": 1
+          },
+          {
+            "mission_id": 738019,
+            "points": 2
+          },
+          {
+            "mission_id": 738020,
+            "points": 3
+          },
+          {
+            "mission_id": 738021,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738204,
+        "name": "IP Missions",
+        "goals": [
+          {
+            "mission_id": 738022,
+            "points": 1
+          },
+          {
+            "mission_id": 738023,
+            "points": 1
+          },
+          {
+            "mission_id": 738024,
+            "points": 1
+          },
+          {
+            "mission_id": 738025,
+            "points": 1
+          },
+          {
+            "mission_id": 738026,
+            "points": 2
+          },
+          {
+            "mission_id": 738027,
+            "points": 3
+          },
+          {
+            "mission_id": 738028,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738205,
+        "name": "RBI Missions",
+        "goals": [
+          {
+            "mission_id": 738029,
+            "points": 1
+          },
+          {
+            "mission_id": 738030,
+            "points": 1
+          },
+          {
+            "mission_id": 738031,
+            "points": 1
+          },
+          {
+            "mission_id": 738032,
+            "points": 1
+          },
+          {
+            "mission_id": 738033,
+            "points": 2
+          },
+          {
+            "mission_id": 738034,
+            "points": 3
+          },
+          {
+            "mission_id": 738035,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738206,
+        "name": "TB Missions",
+        "goals": [
+          {
+            "mission_id": 738036,
+            "points": 1
+          },
+          {
+            "mission_id": 738037,
+            "points": 1
+          },
+          {
+            "mission_id": 738038,
+            "points": 1
+          },
+          {
+            "mission_id": 738039,
+            "points": 1
+          },
+          {
+            "mission_id": 738040,
+            "points": 2
+          },
+          {
+            "mission_id": 738041,
+            "points": 3
+          },
+          {
+            "mission_id": 738042,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738207,
+        "name": "Runs Missions",
+        "goals": [
+          {
+            "mission_id": 738043,
+            "points": 1
+          },
+          {
+            "mission_id": 738044,
+            "points": 1
+          },
+          {
+            "mission_id": 738045,
+            "points": 1
+          },
+          {
+            "mission_id": 738046,
+            "points": 1
+          },
+          {
+            "mission_id": 738047,
+            "points": 2
+          },
+          {
+            "mission_id": 738048,
+            "points": 3
+          },
+          {
+            "mission_id": 738049,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738208,
+        "name": "SB Missions",
+        "goals": [
+          {
+            "mission_id": 738050,
+            "points": 1
+          },
+          {
+            "mission_id": 738051,
+            "points": 1
+          },
+          {
+            "mission_id": 738052,
+            "points": 1
+          },
+          {
+            "mission_id": 738053,
+            "points": 1
+          },
+          {
+            "mission_id": 738054,
+            "points": 2
+          },
+          {
+            "mission_id": 738055,
+            "points": 3
+          },
+          {
+            "mission_id": 738056,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738209,
+        "name": "HR Missions",
+        "goals": [
+          {
+            "mission_id": 738057,
+            "points": 1
+          },
+          {
+            "mission_id": 738058,
+            "points": 1
+          },
+          {
+            "mission_id": 738059,
+            "points": 1
+          },
+          {
+            "mission_id": 738060,
+            "points": 1
+          },
+          {
+            "mission_id": 738061,
+            "points": 2
+          },
+          {
+            "mission_id": 738062,
+            "points": 3
+          },
+          {
+            "mission_id": 738063,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738210,
+        "name": "Save Missions",
+        "goals": [
+          {
+            "mission_id": 738064,
+            "points": 1
+          },
+          {
+            "mission_id": 738065,
+            "points": 1
+          },
+          {
+            "mission_id": 738066,
+            "points": 1
+          },
+          {
+            "mission_id": 738067,
+            "points": 1
+          },
+          {
+            "mission_id": 738068,
+            "points": 2
+          },
+          {
+            "mission_id": 738069,
+            "points": 3
+          },
+          {
+            "mission_id": 738070,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738211,
+        "name": "PXP Missions",
+        "goals": [
+          {
+            "mission_id": 738071,
+            "points": 2
+          },
+          {
+            "mission_id": 738072,
+            "points": 2
+          },
+          {
+            "mission_id": 738073,
+            "points": 2
+          },
+          {
+            "mission_id": 738074,
+            "points": 2
+          },
+          {
+            "mission_id": 738075,
+            "points": 2
+          },
+          {
+            "mission_id": 738076,
+            "points": 2
+          },
+          {
+            "mission_id": 738077,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738212,
+        "name": "Innings Missions",
+        "goals": [
+          {
+            "mission_id": 738078,
+            "points": 2
+          },
+          {
+            "mission_id": 738079,
+            "points": 2
+          },
+          {
+            "mission_id": 738080,
+            "points": 2
+          },
+          {
+            "mission_id": 738081,
+            "points": 2
+          },
+          {
+            "mission_id": 738082,
+            "points": 2
+          },
+          {
+            "mission_id": 738083,
+            "points": 2
+          },
+          {
+            "mission_id": 738084,
+            "points": 5
+          }
+        ]
+      }
+    ],
+    "total_points": 150,
+    "parallel_goals": true,
+    "tiers": [
+      {
+        "threshold": 1,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ],
+          "quantity": 5,
+          "name": "The Show 5 Pack Box",
+          "texture": "BOX05_THESHOW"
+        }
+      },
+      {
+        "threshold": 2,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512001,
+            512002,
+            512003,
+            512004,
+            512005,
+            512006,
+            512007,
+            512008,
+            512009,
+            512010,
+            512011,
+            512012,
+            512013,
+            512014,
+            512015,
+            512016,
+            512017,
+            512018,
+            512019,
+            512020,
+            512021,
+            512022,
+            512023,
+            512024,
+            512025,
+            512026,
+            512027,
+            512028,
+            512029,
+            512030,
+            512031,
+            512032,
+            512033,
+            512034,
+            512035,
+            512036,
+            512037,
+            512038,
+            512039,
+            512040
+          ],
+          "quantity": 3,
+          "name": "Diamond Duos Random Pack",
+          "texture": "PACK_DUOS_RANDOM"
+        }
+      },
+      {
+        "threshold": 3,
+        "reward": {
+          "kind": "currency",
+          "xp": 5000
+        }
+      },
+      {
+        "threshold": 4,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            513003
+          ],
+          "quantity": 3
+        }
+      },
+      {
+        "threshold": 5,
+        "reward": {
+          "kind": "currency",
+          "xp": 5000
+        }
+      },
+      {
+        "threshold": 6,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510005
+          ],
+          "quantity": 5,
+          "name": "Ballin' is a Habit 5 Pack Box",
+          "texture": "BOX5_BALLINHABIT"
+        }
+      },
+      {
+        "threshold": 7,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            513005
+          ],
+          "quantity": 3
+        }
+      },
+      {
+        "threshold": 8,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510051
+          ]
+        }
+      },
+      {
+        "threshold": 9,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512001,
+            512002,
+            512003,
+            512004,
+            512005,
+            512006,
+            512007,
+            512008,
+            512009,
+            512010,
+            512011,
+            512012,
+            512013,
+            512014,
+            512015,
+            512016,
+            512017,
+            512018,
+            512019,
+            512020,
+            512021,
+            512022,
+            512023,
+            512024,
+            512025,
+            512026,
+            512027,
+            512028,
+            512029,
+            512030,
+            512031,
+            512032,
+            512033,
+            512034,
+            512035,
+            512036,
+            512037,
+            512038,
+            512039,
+            512040
+          ],
+          "quantity": 3,
+          "name": "Diamond Duos Random Pack",
+          "texture": "PACK_DUOS_RANDOM"
+        }
+      },
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "currency",
+          "xp": 10000
+        }
+      },
+      {
+        "threshold": 15,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514014
+          ]
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            519001
+          ]
+        }
+      },
+      {
+        "threshold": 25,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514101,
+            514102,
+            514103,
+            514104,
+            514105,
+            514106,
+            514107,
+            514108,
+            514109,
+            514110,
+            514111,
+            514112,
+            514113,
+            514114,
+            514115,
+            514117,
+            514118,
+            514119,
+            514120,
+            514123,
+            514124,
+            514125,
+            514126,
+            514127,
+            514128,
+            514129,
+            514130,
+            514131,
+            514132,
+            514133,
+            514134,
+            514135,
+            514136,
+            514137,
+            514138,
+            514139,
+            514140
+          ],
+          "quantity": 2,
+          "name": "Diamond Duos 2 Choice Pack Box",
+          "texture": "BOX_DUOS_RANDOM_2"
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "currency",
+          "xp": 10000
+        }
+      },
+      {
+        "threshold": 35,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            519002
+          ]
+        }
+      },
+      {
+        "threshold": 40,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514011
+          ]
+        }
+      },
+      {
+        "threshold": 45,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514101,
+            514102,
+            514103,
+            514104,
+            514105,
+            514106,
+            514107,
+            514108,
+            514109,
+            514110,
+            514111,
+            514112,
+            514113,
+            514114,
+            514115,
+            514117,
+            514118,
+            514119,
+            514120,
+            514123,
+            514124,
+            514125,
+            514126,
+            514127,
+            514128,
+            514129,
+            514130,
+            514131,
+            514132,
+            514133,
+            514134,
+            514135,
+            514136,
+            514137,
+            514138,
+            514139,
+            514140
+          ],
+          "quantity": 2,
+          "name": "Diamond Duos 2 Choice Pack Box",
+          "texture": "BOX_DUOS_RANDOM_2"
+        }
+      },
+      {
+        "threshold": 50,
+        "reward": {
+          "kind": "currency",
+          "xp": 10000
+        }
+      },
+      {
+        "threshold": 55,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514015
+          ]
+        }
+      },
+      {
+        "threshold": 60,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514012
+          ]
+        }
+      },
+      {
+        "threshold": 65,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510052
+          ]
+        }
+      },
+      {
+        "threshold": 70,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            519003
+          ]
+        }
+      },
+      {
+        "threshold": 75,
+        "reward": {
+          "kind": "currency",
+          "xp": 10000
+        }
+      },
+      {
+        "threshold": 80,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514017
+          ]
+        }
+      },
+      {
+        "threshold": 85,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514101,
+            514102,
+            514103,
+            514104,
+            514105,
+            514106,
+            514107,
+            514108,
+            514109,
+            514110,
+            514111,
+            514112,
+            514113,
+            514114,
+            514115,
+            514117,
+            514118,
+            514119,
+            514120,
+            514123,
+            514124,
+            514125,
+            514126,
+            514127,
+            514128,
+            514129,
+            514130,
+            514131,
+            514132,
+            514133,
+            514134,
+            514135,
+            514136,
+            514137,
+            514138,
+            514139,
+            514140
+          ],
+          "quantity": 2,
+          "name": "Diamond Duos 2 Choice Pack Box",
+          "texture": "BOX_DUOS_RANDOM_2"
+        }
+      },
+      {
+        "threshold": 90,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510052
+          ]
+        }
+      },
+      {
+        "threshold": 95,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510005
+          ],
+          "quantity": 5,
+          "name": "Ballin' is a Habit 5 Pack Box",
+          "texture": "BOX5_BALLINHABIT"
+        }
+      },
+      {
+        "threshold": 100,
+        "reward": {
+          "kind": "currency",
+          "xp": 25000
+        }
+      },
+      {
+        "threshold": 105,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514018
+          ]
+        }
+      },
+      {
+        "threshold": 110,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514101,
+            514102,
+            514103,
+            514104,
+            514105,
+            514106,
+            514107,
+            514108,
+            514109,
+            514110,
+            514111,
+            514112,
+            514113,
+            514114,
+            514115,
+            514117,
+            514118,
+            514119,
+            514120,
+            514123,
+            514124,
+            514125,
+            514126,
+            514127,
+            514128,
+            514129,
+            514130,
+            514131,
+            514132,
+            514133,
+            514134,
+            514135,
+            514136,
+            514137,
+            514138,
+            514139,
+            514140
+          ],
+          "quantity": 2,
+          "name": "Diamond Duos 2 Choice Pack Box",
+          "texture": "BOX_DUOS_RANDOM_2"
+        }
+      },
+      {
+        "threshold": 115,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            513003
+          ],
+          "quantity": 5
+        }
+      },
+      {
+        "threshold": 120,
+        "reward": {
+          "kind": "currency",
+          "xp": 25000
+        }
+      },
+      {
+        "threshold": 125,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514019
+          ]
+        }
+      },
+      {
+        "threshold": 130,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512001,
+            512002,
+            512003,
+            512004,
+            512005,
+            512006,
+            512007,
+            512008,
+            512009,
+            512010,
+            512011,
+            512012,
+            512013,
+            512014,
+            512015,
+            512016,
+            512017,
+            512018,
+            512019,
+            512020,
+            512021,
+            512022,
+            512023,
+            512024,
+            512025,
+            512026,
+            512027,
+            512028,
+            512029,
+            512030,
+            512031,
+            512032,
+            512033,
+            512034,
+            512035,
+            512036,
+            512037,
+            512038,
+            512039,
+            512040
+          ],
+          "quantity": 5,
+          "name": "Diamond Duos Random Pack",
+          "texture": "PACK_DUOS_RANDOM"
+        }
+      },
+      {
+        "threshold": 135,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            513005
+          ],
+          "quantity": 5
+        }
+      },
+      {
+        "threshold": 140,
+        "reward": {
+          "kind": "currency",
+          "xp": 25000
+        }
+      },
+      {
+        "threshold": 145,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510053
+          ]
+        }
+      },
+      {
+        "threshold": 150,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            511105
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": 732001,
+    "list_groups": [
+      10005
+    ],
+    "name": "World Baseball Classic",
+    "subtitle": "Repeatable Play vs. CPU and Mini Seasons reward path",
+    "texture_name": "PRO_WBC",
+    "texture_name_bkg": "PRO_WBC_BKG",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 732010,
+        "name": "Pool Play",
+        "goals": [
+          {
+            "mission_id": 730101,
+            "points": 10
+          }
+        ],
+        "moment_goal": {
+          "group_id": 733020,
+          "moment_id": 733001,
+          "credit_mission_id": 730101
+        }
+      },
+      {
+        "id": 732020,
+        "name": "Championship Round",
+        "goals": [
+          {
+            "mission_id": 730102,
+            "points": 10
+          },
+          {
+            "mission_id": 730103,
+            "points": 10
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 100
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 515001,
+          "replaces": 510001
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 515002,
+          "replaces": 510002
+        }
+      }
+    ]
+  },
+  {
+    "id": 732002,
+    "list_groups": [
+      10005
+    ],
+    "name": "Monthly Awards",
+    "subtitle": "Repeatable Play vs. CPU stat goals",
+    "texture_name": "PRO_MONTHLYAWARDS",
+    "texture_name_bkg": "PRO_MONTHLYAWARDS_BKG",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 732110,
+        "name": "Opening Series",
+        "goals": [
+          {
+            "mission_id": 730201,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 732120,
+        "name": "Monthly Leaders",
+        "goals": [
+          {
+            "mission_id": 730202,
+            "points": 10
+          },
+          {
+            "mission_id": 730203,
+            "points": 10
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 100
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 515004,
+          "replaces": 510001
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 515005,
+          "replaces": 510005
+        }
+      }
+    ]
+  },
+  {
+    "id": 732003,
+    "list_groups": [
+      10005
+    ],
+    "name": "Pennant Chase",
+    "subtitle": "Play vs. CPU, Mini Seasons, and a clinching Moment.",
+    "texture_name": "PRO_PENNANTCHASE",
+    "texture_name_bkg": "MOM_PRO_PENNANTCHASE_BKG",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 732210,
+        "name": "Pennant Race",
+        "goals": [
+          {
+            "mission_id": 730301,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 732220,
+        "name": "Clinch the Pennant",
+        "goals": [
+          {
+            "mission_id": 730302,
+            "points": 10
+          },
+          {
+            "mission_id": 730303,
+            "points": 10
+          }
+        ],
+        "moment_goal": {
+          "group_id": 733040,
+          "moment_id": 733004,
+          "credit_mission_id": 730303
+        }
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 100
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 510001
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 515003,
+          "replaces": 513003
+        }
+      }
+    ]
+  },
+  {
+    "id": 732004,
+    "list_groups": [
+      10005
+    ],
+    "name": "Charisma",
+    "subtitle": "Play CPU games or win a walk-off Moment to earn Charisma cards.",
+    "texture_name": "PRO_CHARISMA",
+    "texture_name_bkg": "",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 732310,
+        "name": "First Impressions",
+        "goals": [
+          {
+            "mission_id": 730401,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 732320,
+        "name": "Showtime",
+        "goals": [
+          {
+            "mission_id": 730402,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 732330,
+        "name": "Charisma Closer",
+        "goals": [
+          {
+            "mission_id": 730403,
+            "points": 10
+          }
+        ],
+        "moment_goal": {
+          "group_id": 733055,
+          "moment_id": 733005,
+          "credit_mission_id": 730403
+        }
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 100
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "stubs",
+          "amount": 150
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 515006
+        }
+      }
+    ]
+  },
+  {
+    "id": 735001,
+    "list_groups": [
+      10005
+    ],
+    "name": "Topps Now",
+    "subtitle": "Finish games and put doubles and runs on the back page.",
+    "texture_name": "PRO_TOPPSNOW",
+    "texture_name_bkg": "",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 735111,
+        "name": "First Edition",
+        "goals": [
+          {
+            "mission_id": 730501,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735112,
+        "name": "Back Page",
+        "goals": [
+          {
+            "mission_id": 730502,
+            "points": 10
+          },
+          {
+            "mission_id": 730503,
+            "points": 10
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 75
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 510001
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 516001
+        }
+      }
+    ]
+  },
+  {
+    "id": 735002,
+    "list_groups": [
+      10005
+    ],
+    "name": "Kaiju Series",
+    "subtitle": "Earn Kaiju Series rewards through offline stat and Parallel XP missions.",
+    "texture_name": "PRO_KAIJU",
+    "texture_name_bkg": "",
+    "repeat": "next_game",
+    "total_points": 100,
+    "stages": [
+      {
+        "id": 739201,
+        "name": "Missions",
+        "goals": [
+          {
+            "mission_id": 739001,
+            "points": 5
+          },
+          {
+            "mission_id": 739002,
+            "points": 3
+          },
+          {
+            "mission_id": 739003,
+            "points": 3
+          },
+          {
+            "mission_id": 739004,
+            "points": 3
+          },
+          {
+            "mission_id": 739005,
+            "points": 3
+          },
+          {
+            "mission_id": 739006,
+            "points": 3
+          },
+          {
+            "mission_id": 739007,
+            "points": 3
+          },
+          {
+            "mission_id": 739008,
+            "points": 3
+          },
+          {
+            "mission_id": 739009,
+            "points": 3
+          },
+          {
+            "mission_id": 739010,
+            "points": 3
+          },
+          {
+            "mission_id": 739011,
+            "points": 3
+          },
+          {
+            "mission_id": 739012,
+            "points": 3
+          },
+          {
+            "mission_id": 739013,
+            "points": 3
+          },
+          {
+            "mission_id": 739014,
+            "points": 3
+          },
+          {
+            "mission_id": 739015,
+            "points": 3
+          },
+          {
+            "mission_id": 739016,
+            "points": 3
+          }
+        ]
+      },
+      {
+        "id": 739202,
+        "name": "Moments",
+        "goals": [
+          {
+            "mission_id": 739020,
+            "points": 2
+          },
+          {
+            "mission_id": 739021,
+            "points": 2
+          },
+          {
+            "mission_id": 739022,
+            "points": 2
+          },
+          {
+            "mission_id": 739023,
+            "points": 2
+          },
+          {
+            "mission_id": 739024,
+            "points": 2
+          },
+          {
+            "mission_id": 739025,
+            "points": 2
+          },
+          {
+            "mission_id": 739026,
+            "points": 2
+          },
+          {
+            "mission_id": 739027,
+            "points": 2
+          },
+          {
+            "mission_id": 739028,
+            "points": 2
+          },
+          {
+            "mission_id": 739029,
+            "points": 2
+          },
+          {
+            "mission_id": 739030,
+            "points": 2
+          },
+          {
+            "mission_id": 739031,
+            "points": 2
+          }
+        ]
+      },
+      {
+        "id": 739203,
+        "name": "Kaiju Series Showdown",
+        "goals": [
+          {
+            "mission_id": 739032,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 739204,
+        "name": "Offline Milestones",
+        "goals": [
+          {
+            "mission_id": 739033,
+            "points": 10
+          },
+          {
+            "mission_id": 739034,
+            "points": 10
+          },
+          {
+            "mission_id": 739035,
+            "points": 10
+          },
+          {
+            "mission_id": 739036,
+            "points": 10
+          },
+          {
+            "mission_id": 739037,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735121,
+        "name": "A Giant Appears",
+        "goals": [
+          {
+            "mission_id": 730511,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735122,
+        "name": "Monsters on the Mound",
+        "goals": [
+          {
+            "mission_id": 730512,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735123,
+        "name": "City Takeover",
+        "goals": [
+          {
+            "mission_id": 730513,
+            "points": 10
+          }
+        ],
+        "moment_goal": {
+          "group_id": 733062,
+          "moment_id": 733006,
+          "credit_mission_id": 730513
+        }
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 1,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ]
+        }
+      },
+      {
+        "threshold": 3,
+        "reward": {
+          "kind": "card",
+          "item_id": 57743,
+          "uuid": "74ad87cc7aafa51f309b8aa1d833c2b0"
+        }
+      },
+      {
+        "threshold": 5,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "a3c88bf05d1323e0dee573219bd879ef"
+        }
+      },
+      {
+        "threshold": 8,
+        "reward": {
+          "kind": "card",
+          "item_id": 57809,
+          "uuid": "044d0627f0e530a984ee8daa5c482e4a"
+        }
+      },
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ]
+        }
+      },
+      {
+        "threshold": 13,
+        "reward": {
+          "kind": "card",
+          "item_id": 57745,
+          "uuid": "a4ad4c62b6a12892242bd6786d83f9aa"
+        }
+      },
+      {
+        "threshold": 15,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "2cc727ff16150b1c8fbeb0266b5fae75"
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "card",
+          "item_id": 57747,
+          "uuid": "35f6e50ae1b299f6efdf99b6490b712c"
+        }
+      },
+      {
+        "threshold": 25,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ]
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "card",
+          "item_id": 57746,
+          "uuid": "ac3ac6ddf48d1f46cb1795922175738a"
+        }
+      },
+      {
+        "threshold": 35,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "4b5d3a2835660b72d416ca0c4debeb80"
+        }
+      },
+      {
+        "threshold": 40,
+        "reward": {
+          "kind": "card",
+          "item_id": 57750,
+          "uuid": "89d831d0d9d4ef160196bd5d25ebc16c",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 45,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ]
+        }
+      },
+      {
+        "threshold": 50,
+        "reward": {
+          "kind": "card",
+          "item_id": 57749,
+          "uuid": "ebc600e378cc8eeb290c35d95c60f223"
+        }
+      },
+      {
+        "threshold": 55,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "ebfbe4ec25030dd143c51cf4f807b0a7",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 60,
+        "reward": {
+          "kind": "card",
+          "item_id": 57748,
+          "uuid": "9aeeadc118ff7a6797e7b28f39e8d4d1"
+        }
+      },
+      {
+        "threshold": 65,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "8b6423ead4ccb91e1011faa9db5ee4c1",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 70,
+        "reward": {
+          "kind": "card",
+          "item_id": 57707,
+          "uuid": "6bd053f788ee8b059b4db65da4038c92",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 75,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "0cfbf0e4c879fff26ee9f6c2bf21e438",
+          "stubs": 1500
+        }
+      },
+      {
+        "threshold": 80,
+        "reward": {
+          "kind": "card",
+          "item_id": 57708,
+          "uuid": "9f6f07fa40ae63dfac4770152dff8ef4",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 85,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ]
+        }
+      },
+      {
+        "threshold": 90,
+        "reward": {
+          "kind": "card",
+          "item_id": 57744,
+          "uuid": "c60e7d24e22cb7c59788e690275ff4df"
+        }
+      },
+      {
+        "threshold": 95,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514114
+          ]
+        }
+      },
+      {
+        "threshold": 100,
+        "reward": {
+          "kind": "card",
+          "item_id": 57751,
+          "uuid": "2e41a00ea3b1e23f1578874f98b253ef",
+          "xp": 7500
+        }
+      }
+    ],
+    "parallel_goals": true,
+    "legacy_thresholds": [
+      10,
+      20,
+      30
+    ]
+  },
+  {
+    "id": 735003,
+    "list_groups": [
+      10005
+    ],
+    "name": "Future Stars",
+    "subtitle": "Turn a first impression into wins on the field and the basepaths.",
+    "texture_name": "PRO_FUTURESTARS",
+    "texture_name_bkg": "",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 735131,
+        "name": "Opening Audition",
+        "goals": [
+          {
+            "mission_id": 730521,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735132,
+        "name": "The Show",
+        "goals": [
+          {
+            "mission_id": 730522,
+            "points": 10
+          },
+          {
+            "mission_id": 730523,
+            "points": 10
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 75
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 510001
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 516003
+        }
+      }
+    ]
+  },
+  {
+    "id": 735004,
+    "list_groups": [
+      10005
+    ],
+    "name": "Incognito",
+    "subtitle": "Drive in runs, draw walks, and keep the opponent off the scoreboard.",
+    "texture_name": "PRO_INCOGNITO",
+    "texture_name_bkg": "",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 735141,
+        "name": "Alias Activated",
+        "goals": [
+          {
+            "mission_id": 730531,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735142,
+        "name": "Under Cover",
+        "goals": [
+          {
+            "mission_id": 730532,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735143,
+        "name": "Leave No Trace",
+        "goals": [
+          {
+            "mission_id": 730533,
+            "points": 10
+          }
+        ],
+        "moment_goal": {
+          "group_id": 733065,
+          "moment_id": 733007,
+          "credit_mission_id": 730533
+        }
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 75
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 510005
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 516004
+        }
+      }
+    ]
+  },
+  {
+    "id": 735005,
+    "list_groups": [
+      10005
+    ],
+    "name": "Career Tribute",
+    "subtitle": "Celebrate baseball careers through offline stat and Parallel XP missions.",
+    "texture_name": "PRO_CAREERTRIBUTE",
+    "texture_name_bkg": "",
+    "repeat": "next_game",
+    "total_points": 115,
+    "stages": [
+      {
+        "id": 739211,
+        "name": "Moments",
+        "goals": [
+          {
+            "mission_id": 739040,
+            "points": 1
+          },
+          {
+            "mission_id": 739041,
+            "points": 1
+          },
+          {
+            "mission_id": 739042,
+            "points": 1
+          },
+          {
+            "mission_id": 739043,
+            "points": 1
+          },
+          {
+            "mission_id": 739044,
+            "points": 1
+          },
+          {
+            "mission_id": 739045,
+            "points": 1
+          },
+          {
+            "mission_id": 739046,
+            "points": 1
+          },
+          {
+            "mission_id": 739047,
+            "points": 1
+          },
+          {
+            "mission_id": 739048,
+            "points": 1
+          },
+          {
+            "mission_id": 739049,
+            "points": 1
+          },
+          {
+            "mission_id": 739050,
+            "points": 1
+          }
+        ]
+      },
+      {
+        "id": 739212,
+        "name": "PXP Missions",
+        "goals": [
+          {
+            "mission_id": 739051,
+            "points": 5
+          },
+          {
+            "mission_id": 739052,
+            "points": 5
+          },
+          {
+            "mission_id": 739053,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 739213,
+        "name": "Single Player Stat Missions",
+        "goals": [
+          {
+            "mission_id": 739054,
+            "points": 5
+          },
+          {
+            "mission_id": 739055,
+            "points": 5
+          },
+          {
+            "mission_id": 739056,
+            "points": 5
+          },
+          {
+            "mission_id": 739057,
+            "points": 5
+          },
+          {
+            "mission_id": 739058,
+            "points": 5
+          },
+          {
+            "mission_id": 739059,
+            "points": 5
+          },
+          {
+            "mission_id": 739060,
+            "points": 5
+          },
+          {
+            "mission_id": 739061,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 739214,
+        "name": "Career Tribute Showdown",
+        "goals": [
+          {
+            "mission_id": 739062,
+            "points": 15
+          }
+        ]
+      },
+      {
+        "id": 739215,
+        "name": "Offline Milestones",
+        "goals": [
+          {
+            "mission_id": 739063,
+            "points": 10
+          },
+          {
+            "mission_id": 739064,
+            "points": 10
+          },
+          {
+            "mission_id": 739065,
+            "points": 10
+          },
+          {
+            "mission_id": 739066,
+            "points": 10
+          },
+          {
+            "mission_id": 739067,
+            "points": 10
+          },
+          {
+            "mission_id": 739068,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735151,
+        "name": "Put In the Work",
+        "goals": [
+          {
+            "mission_id": 730541,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735152,
+        "name": "Career Milestones",
+        "goals": [
+          {
+            "mission_id": 730542,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735153,
+        "name": "Curtain Call",
+        "goals": [
+          {
+            "mission_id": 730543,
+            "points": 10
+          }
+        ],
+        "moment_goal": {
+          "group_id": 733068,
+          "moment_id": 733008,
+          "credit_mission_id": 730543
+        }
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 1,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "827a1fd7a77a96b4c3a3cd36b431f878",
+          "stubs": 500
+        }
+      },
+      {
+        "threshold": 3,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "0f450383747ea83cd6e0ad50cbbdc356"
+        }
+      },
+      {
+        "threshold": 5,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            513005
+          ]
+        }
+      },
+      {
+        "threshold": 7,
+        "reward": {
+          "kind": "Equipment",
+          "uuid": "9744d4f003ffdce5eaa7fa9586087114",
+          "stubs": 500
+        }
+      },
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "card",
+          "item_id": 60181,
+          "uuid": "b8923b6bd6f03ac5e92fcb17ffd6d300",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 15,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            513005
+          ]
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "card",
+          "item_id": 60178,
+          "uuid": "7d96f7c2ee9fa8a185d5aaa3bb4f362b",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 25,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512038
+          ]
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "card",
+          "item_id": 60182,
+          "uuid": "4b6eb53cfbc8d2214d4b00d51a40929a",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 35,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            513005
+          ],
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 40,
+        "reward": {
+          "kind": "card",
+          "item_id": 60179,
+          "uuid": "1ba44f862155cb3a16549817de6efb35",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 45,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510005
+          ]
+        }
+      },
+      {
+        "threshold": 50,
+        "reward": {
+          "kind": "card",
+          "item_id": 60180,
+          "uuid": "7fd3e49001505e6d3c7fb707f3cb990d",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 55,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            513005
+          ]
+        }
+      },
+      {
+        "threshold": 60,
+        "reward": {
+          "kind": "card",
+          "item_id": 60183,
+          "uuid": "6ea09e4d5e7cc58675c0d31224f3f839",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 65,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514138
+          ]
+        }
+      },
+      {
+        "threshold": 70,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            513005
+          ],
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 75,
+        "reward": {
+          "kind": "card",
+          "item_id": 39300,
+          "uuid": "4c32ad344b09ff872f942b6d2196e720",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 80,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            513005
+          ],
+          "quantity": 2
+        }
+      },
+      {
+        "threshold": 85,
+        "reward": {
+          "kind": "card",
+          "item_id": 39324,
+          "uuid": "1db2d761017113fbfd4246f0402ac4e0",
+          "xp": 5000
+        }
+      },
+      {
+        "threshold": 90,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510044
+          ]
+        }
+      },
+      {
+        "threshold": 95,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            513005
+          ]
+        }
+      },
+      {
+        "threshold": 100,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            516005
+          ],
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 105,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514018
+          ]
+        }
+      },
+      {
+        "threshold": 110,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            513005
+          ],
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 115,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            516005
+          ],
+          "xp": 5000
+        }
+      }
+    ],
+    "parallel_goals": true,
+    "legacy_thresholds": [
+      10,
+      20,
+      30
+    ]
+  },
+  {
+    "id": 735006,
+    "list_groups": [
+      10005
+    ],
+    "name": "Great Race of '98",
+    "subtitle": "Revisit the home run race with power and run support.",
+    "texture_name": "PRO_GREATRACEOF98",
+    "texture_name_bkg": "",
+    "repeat": "next_game",
+    "total_points": 150,
+    "stages": [
+      {
+        "id": 735161,
+        "name": "The Home Run Race",
+        "goals": [
+          {
+            "mission_id": 730551,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735162,
+        "name": "Race to the Finish",
+        "goals": [
+          {
+            "mission_id": 730552,
+            "points": 10
+          },
+          {
+            "mission_id": 730553,
+            "points": 10
+          }
+        ],
+        "moment_goal": {
+          "group_id": 733071,
+          "moment_id": 733009,
+          "credit_mission_id": 730553
+        }
+      },
+      {
+        "id": 738213,
+        "name": "Great Race of '98 Missions",
+        "goals": [
+          {
+            "mission_id": 738085,
+            "points": 2
+          },
+          {
+            "mission_id": 738086,
+            "points": 3
+          },
+          {
+            "mission_id": 738087,
+            "points": 3
+          },
+          {
+            "mission_id": 738088,
+            "points": 3
+          },
+          {
+            "mission_id": 738089,
+            "points": 4
+          },
+          {
+            "mission_id": 738090,
+            "points": 4
+          },
+          {
+            "mission_id": 738091,
+            "points": 5
+          },
+          {
+            "mission_id": 738092,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738214,
+        "name": "PXP and Stat Missions",
+        "goals": [
+          {
+            "mission_id": 738093,
+            "points": 5
+          },
+          {
+            "mission_id": 738094,
+            "points": 5
+          },
+          {
+            "mission_id": 738095,
+            "points": 4
+          },
+          {
+            "mission_id": 738096,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 738215,
+        "name": "Offline Milestones",
+        "goals": [
+          {
+            "mission_id": 738097,
+            "points": 5
+          },
+          {
+            "mission_id": 738098,
+            "points": 8
+          },
+          {
+            "mission_id": 738099,
+            "points": 12
+          },
+          {
+            "mission_id": 738100,
+            "points": 5
+          },
+          {
+            "mission_id": 738101,
+            "points": 8
+          },
+          {
+            "mission_id": 738102,
+            "points": 12
+          },
+          {
+            "mission_id": 738103,
+            "points": 5
+          },
+          {
+            "mission_id": 738104,
+            "points": 8
+          },
+          {
+            "mission_id": 738105,
+            "points": 12
+          },
+          {
+            "mission_id": 738106,
+            "points": 8
+          },
+          {
+            "mission_id": 738107,
+            "points": 8
+          }
+        ]
+      },
+      {
+        "id": 739700,
+        "name": "Great Race of '98 Showdown",
+        "goals": [
+          {
+            "mission_id": 739700,
+            "points": 15
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 1,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "d79b5c2f0375f87503706a142964d7d5",
+          "stubs": 500
+        }
+      },
+      {
+        "threshold": 3,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "350f3873e8ca13e48c7a659a7b484187"
+        }
+      },
+      {
+        "threshold": 5,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510005
+          ],
+          "name": "Ballin' is a Habit Pack"
+        }
+      },
+      {
+        "threshold": 7,
+        "reward": {
+          "kind": "Equipment",
+          "uuid": "6d032cab06e301672432cf212948c829",
+          "stubs": 500
+        }
+      },
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "card",
+          "item_id": 59910,
+          "uuid": "7ad349fb654f5a10ee436cd9f06dab93",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 15,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512035
+          ]
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "card",
+          "item_id": 59906,
+          "uuid": "dc0dc766db0c00c16549ad56d594d247",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 25,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510005
+          ],
+          "name": "Ballin' is a Habit Pack"
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "card",
+          "item_id": 59904,
+          "uuid": "5086b6fa413c494fe31d20853ab82e22",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 35,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512001,
+            512002,
+            512003,
+            512004,
+            512005,
+            512006,
+            512007,
+            512008,
+            512009,
+            512010,
+            512011,
+            512012,
+            512013,
+            512014,
+            512015,
+            512016,
+            512017,
+            512018,
+            512019,
+            512020,
+            512021,
+            512022,
+            512023,
+            512024,
+            512025,
+            512026,
+            512027,
+            512028,
+            512029,
+            512030,
+            512031,
+            512032,
+            512033,
+            512034,
+            512035,
+            512036,
+            512037,
+            512038,
+            512039,
+            512040
+          ],
+          "quantity": 1,
+          "name": "Diamond Duos Random Pack",
+          "texture": "PACK_DUOS_RANDOM"
+        }
+      },
+      {
+        "threshold": 40,
+        "reward": {
+          "kind": "card",
+          "item_id": 59907,
+          "uuid": "4c1fa59f590e4843ca4a3cfa781dc06c",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 45,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ],
+          "quantity": 5,
+          "name": "The Show 5 Pack Box",
+          "texture": "BOX05_THESHOW"
+        }
+      },
+      {
+        "threshold": 50,
+        "reward": {
+          "kind": "card",
+          "item_id": 59909,
+          "uuid": "6ccf19e371d8e23d846ecfb4313d5a13",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 55,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514135
+          ]
+        }
+      },
+      {
+        "threshold": 60,
+        "reward": {
+          "kind": "card",
+          "item_id": 59905,
+          "uuid": "793be74175d275055388ef960c1abf02",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 65,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510051
+          ]
+        }
+      },
+      {
+        "threshold": 70,
+        "reward": {
+          "kind": "card",
+          "item_id": 59908,
+          "uuid": "65501f00d595995b73f43f8c5ec2866c",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 75,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512001,
+            512002,
+            512003,
+            512004,
+            512005,
+            512006,
+            512007,
+            512008,
+            512009,
+            512010,
+            512011,
+            512012,
+            512013,
+            512014,
+            512015,
+            512016,
+            512017,
+            512018,
+            512019,
+            512020,
+            512021,
+            512022,
+            512023,
+            512024,
+            512025,
+            512026,
+            512027,
+            512028,
+            512029,
+            512030,
+            512031,
+            512032,
+            512033,
+            512034,
+            512035,
+            512036,
+            512037,
+            512038,
+            512039,
+            512040
+          ],
+          "quantity": 1,
+          "name": "Diamond Duos Random Pack",
+          "texture": "PACK_DUOS_RANDOM"
+        }
+      },
+      {
+        "threshold": 80,
+        "reward": {
+          "kind": "card",
+          "item_id": 59903,
+          "uuid": "b9482913700397b26eaab44b64b87e38",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 85,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514017
+          ]
+        }
+      },
+      {
+        "threshold": 90,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510044
+          ]
+        }
+      },
+      {
+        "threshold": 95,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510005
+          ],
+          "quantity": 5,
+          "name": "Ballin' is a Habit 5 Pack Box",
+          "texture": "BOX5_BALLINHABIT"
+        }
+      },
+      {
+        "threshold": 100,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514018
+          ],
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 110,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512001,
+            512002,
+            512003,
+            512004,
+            512005,
+            512006,
+            512007,
+            512008,
+            512009,
+            512010,
+            512011,
+            512012,
+            512013,
+            512014,
+            512015,
+            512016,
+            512017,
+            512018,
+            512019,
+            512020,
+            512021,
+            512022,
+            512023,
+            512024,
+            512025,
+            512026,
+            512027,
+            512028,
+            512029,
+            512030,
+            512031,
+            512032,
+            512033,
+            512034,
+            512035,
+            512036,
+            512037,
+            512038,
+            512039,
+            512040
+          ],
+          "quantity": 3,
+          "name": "Diamond Duos Random Pack",
+          "texture": "PACK_DUOS_RANDOM"
+        }
+      },
+      {
+        "threshold": 120,
+        "reward": {
+          "kind": "card",
+          "item_id": 59901,
+          "uuid": "0c9a7a46a04210d64c0971381397d165",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 130,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510052
+          ]
+        }
+      },
+      {
+        "threshold": 140,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510005
+          ],
+          "quantity": 5,
+          "name": "Ballin' is a Habit 5 Pack Box",
+          "texture": "BOX5_BALLINHABIT"
+        }
+      },
+      {
+        "threshold": 150,
+        "reward": {
+          "kind": "card",
+          "item_id": 59900,
+          "uuid": "bf09e894923f07692435e793d24d6fb9",
+          "xp": 5000
+        }
+      }
+    ],
+    "parallel_goals": true,
+    "legacy_thresholds": [
+      10,
+      20,
+      30
+    ]
+  },
+  {
+    "id": 735007,
+    "list_groups": [
+      10005
+    ],
+    "name": "Finest",
+    "subtitle": "Build a margin, work the count, and finish with strikeouts.",
+    "texture_name": "PRO_FINEST",
+    "texture_name_bkg": "",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 735171,
+        "name": "Build a Margin",
+        "goals": [
+          {
+            "mission_id": 730561,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735172,
+        "name": "Control the Count",
+        "goals": [
+          {
+            "mission_id": 730562,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 735173,
+        "name": "Finish Through the Zone",
+        "goals": [
+          {
+            "mission_id": 730563,
+            "points": 10
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 100
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 510001
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 516007
+        }
+      }
+    ]
+  },
+  {
+    "id": 736001,
+    "list_groups": [
+      10005
+    ],
+    "name": "June Monthly Awards",
+    "subtitle": "Work the count, protect a lead, and hit for extra bases.",
+    "texture_name": "PRO_MONTHLYAWARDS",
+    "texture_name_bkg": "MOM_MONTHLYAWARDS_JUNE_BKG",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 7360011,
+        "name": "Set the Table",
+        "goals": [
+          {
+            "mission_id": 730611,
+            "points": 5
+          },
+          {
+            "mission_id": 730612,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 7360012,
+        "name": "Protect the Lead",
+        "goals": [
+          {
+            "mission_id": 730613,
+            "points": 10
+          }
+        ],
+        "moment_goal": {
+          "group_id": 733111,
+          "moment_id": 733101,
+          "credit_mission_id": 730613
+        }
+      },
+      {
+        "id": 7360013,
+        "name": "Find the Gaps",
+        "goals": [
+          {
+            "mission_id": 730614,
+            "points": 10
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 150
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 510004
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 517001
+        }
+      }
+    ]
+  },
+  {
+    "id": 736002,
+    "list_groups": [
+      10005
+    ],
+    "name": "July Monthly Awards",
+    "subtitle": "Put pressure on the defense with speed and timely hitting.",
+    "texture_name": "PRO_MONTHLYAWARDS",
+    "texture_name_bkg": "MOM_MONTHLYAWARDS_JULY_BKG",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 7360021,
+        "name": "Take the Extra Base",
+        "goals": [
+          {
+            "mission_id": 730621,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 7360022,
+        "name": "Cash In",
+        "goals": [
+          {
+            "mission_id": 730622,
+            "points": 10
+          },
+          {
+            "mission_id": 730623,
+            "points": 10
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 125
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 510001
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 517002
+        }
+      }
+    ]
+  },
+  {
+    "id": 736003,
+    "list_groups": [
+      10005
+    ],
+    "name": "August Monthly Awards",
+    "subtitle": "Play a game, find the alleys, and finish with a balanced box score.",
+    "texture_name": "PRO_MONTHLYAWARDS",
+    "texture_name_bkg": "MOM_MONTHLYAWARDS_AUGUST_BKG",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 7360031,
+        "name": "Take the Field",
+        "goals": [
+          {
+            "mission_id": 730631,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 7360032,
+        "name": "Hit the Gaps",
+        "goals": [
+          {
+            "mission_id": 730632,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 7360033,
+        "name": "Both Sides of the Ball",
+        "goals": [
+          {
+            "mission_id": 730633,
+            "points": 5
+          },
+          {
+            "mission_id": 730634,
+            "points": 5
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 150
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 510004
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 517003
+        }
+      }
+    ]
+  },
+  {
+    "id": 736004,
+    "list_groups": [
+      10005
+    ],
+    "name": "September Monthly Awards",
+    "subtitle": "Find extra bases and give your pitchers room to finish.",
+    "texture_name": "PRO_MONTHLYAWARDS",
+    "texture_name_bkg": "MOM_MONTHLYAWARDS_SEPTEMBER_BKG",
+    "repeat": "next_game",
+    "total_points": 100,
+    "stages": [
+      {
+        "id": 7360041,
+        "name": "September Swings",
+        "goals": [
+          {
+            "mission_id": 730641,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 7360042,
+        "name": "Finish Strong",
+        "goals": [
+          {
+            "mission_id": 730642,
+            "points": 10
+          },
+          {
+            "mission_id": 730643,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 738216,
+        "name": "September PXP Missions",
+        "goals": [
+          {
+            "mission_id": 738108,
+            "points": 15
+          }
+        ]
+      },
+      {
+        "id": 738217,
+        "name": "September Stat Missions",
+        "goals": [
+          {
+            "mission_id": 738109,
+            "points": 5
+          },
+          {
+            "mission_id": 738110,
+            "points": 5
+          },
+          {
+            "mission_id": 738111,
+            "points": 5
+          },
+          {
+            "mission_id": 738112,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 738218,
+        "name": "Offline Milestones",
+        "goals": [
+          {
+            "mission_id": 738113,
+            "points": 10
+          },
+          {
+            "mission_id": 738114,
+            "points": 10
+          },
+          {
+            "mission_id": 738115,
+            "points": 10
+          },
+          {
+            "mission_id": 738116,
+            "points": 10
+          },
+          {
+            "mission_id": 738117,
+            "points": 10
+          },
+          {
+            "mission_id": 738118,
+            "points": 10
+          },
+          {
+            "mission_id": 738119,
+            "points": 10
+          },
+          {
+            "mission_id": 738120,
+            "points": 10
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 2,
+        "reward": {
+          "kind": "card",
+          "item_id": 60478,
+          "uuid": "3ddc2f0cb4fec67c8ba5bcf524eb2339"
+        }
+      },
+      {
+        "threshold": 4,
+        "reward": {
+          "kind": "card",
+          "item_id": 60477,
+          "uuid": "1d31b563298e17a5a8164711bd7cf144"
+        }
+      },
+      {
+        "threshold": 6,
+        "reward": {
+          "kind": "card",
+          "item_id": 60492,
+          "uuid": "1c81cd5f8d0000f67ee440c0c7a4007d",
+          "xp": 3000
+        }
+      },
+      {
+        "threshold": 8,
+        "reward": {
+          "kind": "card",
+          "item_id": 60493,
+          "uuid": "130706ee3e7a27d96e3b885d2647558a"
+        }
+      },
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "card",
+          "item_id": 60494,
+          "uuid": "ff7c31265609253a51857adce2560dc2"
+        }
+      },
+      {
+        "threshold": 15,
+        "reward": {
+          "kind": "card",
+          "item_id": 60495,
+          "uuid": "052bac03910575988c8d1841ea2626b2"
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "card",
+          "item_id": 60496,
+          "uuid": "711f847d33812ecfe772d196a83d5c6a",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 25,
+        "reward": {
+          "kind": "card",
+          "item_id": 60497,
+          "uuid": "8a346a0aeadf6f6177a5ba483d03d4c3"
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "card",
+          "item_id": 60498,
+          "uuid": "4bb002277e112ee65d0d086c8ff39385",
+          "xp": 3000
+        }
+      },
+      {
+        "threshold": 35,
+        "reward": {
+          "kind": "card",
+          "item_id": 60499,
+          "uuid": "4c2d53038c2d3d49748bfd621c11ed82"
+        }
+      },
+      {
+        "threshold": 40,
+        "reward": {
+          "kind": "card",
+          "item_id": 60500,
+          "uuid": "9edbcfae7bd170867bf31635211f19ab"
+        }
+      },
+      {
+        "threshold": 45,
+        "reward": {
+          "kind": "card",
+          "item_id": 60501,
+          "uuid": "efd10d5c8ce2f86a357909f8d6223b9f",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 50,
+        "reward": {
+          "kind": "card",
+          "item_id": 60502,
+          "uuid": "88c9fa3fe1d45256fa6514834cda55ad"
+        }
+      },
+      {
+        "threshold": 55,
+        "reward": {
+          "kind": "card",
+          "item_id": 60503,
+          "uuid": "8449e61bc25fa929b08fd3b7dc1a3ea4"
+        }
+      },
+      {
+        "threshold": 60,
+        "reward": {
+          "kind": "card",
+          "item_id": 60504,
+          "uuid": "5ee16ecd6db16cbbc98db1a82b09fa59"
+        }
+      },
+      {
+        "threshold": 65,
+        "reward": {
+          "kind": "card",
+          "item_id": 60505,
+          "uuid": "f8dc3073b73dfb018693b7a1dbfcef43",
+          "xp": 3000
+        }
+      },
+      {
+        "threshold": 70,
+        "reward": {
+          "kind": "card",
+          "item_id": 60506,
+          "uuid": "277d82c75d38a71b0ac0603cce61f0f6",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 75,
+        "reward": {
+          "kind": "card",
+          "item_id": 60509,
+          "uuid": "fa480a1c6ccae48bf050a03d9d7be134"
+        }
+      },
+      {
+        "threshold": 80,
+        "reward": {
+          "kind": "card",
+          "item_id": 60507,
+          "uuid": "5aed5b45bb4b272a2b7041ddac572899"
+        }
+      },
+      {
+        "threshold": 85,
+        "reward": {
+          "kind": "card",
+          "item_id": 60508,
+          "uuid": "bddaeb4c4b3fd89cb57d80d1365c33fd"
+        }
+      },
+      {
+        "threshold": 90,
+        "reward": {
+          "kind": "card",
+          "item_id": 60510,
+          "uuid": "8e3d05b3a02cebcb45d304a5224a6113"
+        }
+      },
+      {
+        "threshold": 95,
+        "reward": {
+          "kind": "Equipment",
+          "uuid": "2552a7b886c1710f36be92ac29b1362d",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 100,
+        "reward": {
+          "kind": "card",
+          "item_id": 60450,
+          "uuid": "6bc20d7515692e4b705d331accf89bea",
+          "xp": 3000
+        }
+      }
+    ],
+    "parallel_goals": true,
+    "legacy_thresholds": [
+      10,
+      20,
+      30
+    ]
+  },
+  {
+    "id": 736005,
+    "list_groups": [
+      10005
+    ],
+    "name": "Mexico City Series",
+    "subtitle": "Build a big inning and win a game in this Padres and Giants tribute.",
+    "texture_name": "PRO_MEXICOSERIES",
+    "texture_name_bkg": "MOM_PRO_MEXICOSERIES_BKG",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 7360051,
+        "name": "Get the Offense Going",
+        "goals": [
+          {
+            "mission_id": 730651,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 7360052,
+        "name": "Keep the Line Moving",
+        "goals": [
+          {
+            "mission_id": 730652,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 7360053,
+        "name": "Finish the Rally",
+        "goals": [
+          {
+            "mission_id": 730653,
+            "points": 10
+          }
+        ],
+        "moment_goal": {
+          "group_id": 733112,
+          "moment_id": 733102,
+          "credit_mission_id": 730653
+        }
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 125
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 510002
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 517005
+        }
+      }
+    ]
+  },
+  {
+    "id": 736006,
+    "list_groups": [
+      10005
+    ],
+    "name": "All-Star Game",
+    "subtitle": "Put together an all-around performance for a 2023 All-Star choice.",
+    "texture_name": "PRO_ALLSTARGAME",
+    "texture_name_bkg": "PRO_ALLSTARGAME_BKG",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 7360061,
+        "name": "Take Your Swings",
+        "goals": [
+          {
+            "mission_id": 730661,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 7360062,
+        "name": "Miss Some Bats",
+        "goals": [
+          {
+            "mission_id": 730662,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 7360063,
+        "name": "Win with Room to Spare",
+        "goals": [
+          {
+            "mission_id": 730663,
+            "points": 10
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 175
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 510001
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 517006
+        }
+      }
+    ]
+  },
+  {
+    "id": 736007,
+    "list_groups": [
+      10005
+    ],
+    "name": "Milestone",
+    "subtitle": "String together extra-base hits, drive in runs, and finish with a clean sheet.",
+    "texture_name": "PRO_MILESTONE",
+    "texture_name_bkg": "",
+    "repeat": "next_game",
+    "total_points": 30,
+    "stages": [
+      {
+        "id": 7360071,
+        "name": "Start a Streak",
+        "goals": [
+          {
+            "mission_id": 730671,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 7360072,
+        "name": "Pile Up the Runs",
+        "goals": [
+          {
+            "mission_id": 730672,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 7360073,
+        "name": "Close the Book",
+        "goals": [
+          {
+            "mission_id": 730673,
+            "points": 10
+          }
+        ],
+        "moment_goal": {
+          "group_id": 733113,
+          "moment_id": 733103,
+          "credit_mission_id": 730673
+        }
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "stubs",
+          "amount": 200
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "product_id": 510002
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "product_id": 517007
+        }
+      }
+    ]
+  },
+  {
+    "id": 736008,
+    "list_groups": [
+      10005
+    ],
+    "name": "Moonshot",
+    "subtitle": "Hit home runs and collect Home Run Derby players.",
+    "texture_name": "PRO_MOONSHOT",
+    "texture_name_bkg": "MOM_PRO_MOONSHOT_BKG",
+    "repeat": "next_game",
+    "total_points": 100,
+    "parallel_goals": true,
+    "legacy_thresholds": [
+      10,
+      20,
+      30
+    ],
+    "stages": [
+      {
+        "id": 7360083,
+        "name": "Moments",
+        "goals": [
+          {
+            "mission_id": 739500,
+            "points": 2
+          },
+          {
+            "mission_id": 739501,
+            "points": 2
+          },
+          {
+            "mission_id": 739502,
+            "points": 2
+          },
+          {
+            "mission_id": 739503,
+            "points": 2
+          },
+          {
+            "mission_id": 739504,
+            "points": 2
+          },
+          {
+            "mission_id": 739505,
+            "points": 2
+          },
+          {
+            "mission_id": 739506,
+            "points": 2
+          },
+          {
+            "mission_id": 739507,
+            "points": 2
+          },
+          {
+            "mission_id": 739508,
+            "points": 2
+          },
+          {
+            "mission_id": 739509,
+            "points": 2
+          }
+        ]
+      },
+      {
+        "id": 7360084,
+        "name": "Missions",
+        "goals": [
+          {
+            "mission_id": 739510,
+            "points": 5
+          },
+          {
+            "mission_id": 739511,
+            "points": 5
+          },
+          {
+            "mission_id": 739512,
+            "points": 5
+          },
+          {
+            "mission_id": 739513,
+            "points": 5
+          },
+          {
+            "mission_id": 739514,
+            "points": 5
+          },
+          {
+            "mission_id": 739515,
+            "points": 5
+          },
+          {
+            "mission_id": 739516,
+            "points": 5
+          },
+          {
+            "mission_id": 739517,
+            "points": 5
+          },
+          {
+            "mission_id": 739518,
+            "points": 5
+          },
+          {
+            "mission_id": 739519,
+            "points": 5
+          },
+          {
+            "mission_id": 739520,
+            "points": 5
+          },
+          {
+            "mission_id": 739521,
+            "points": 5
+          },
+          {
+            "mission_id": 739522,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 7360085,
+        "name": "Moonshot Showdown",
+        "goals": [
+          {
+            "mission_id": 739523,
+            "points": 15
+          }
+        ]
+      },
+      {
+        "id": 7360086,
+        "name": "Moonshot Conquest",
+        "goals": [
+          {
+            "mission_id": 739524,
+            "points": 20
+          }
+        ]
+      },
+      {
+        "id": 7360081,
+        "name": "Find the Barrel",
+        "goals": [
+          {
+            "mission_id": 730681,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 7360082,
+        "name": "Go Deep",
+        "goals": [
+          {
+            "mission_id": 730682,
+            "points": 10
+          },
+          {
+            "mission_id": 730683,
+            "points": 10
+          }
+        ],
+        "moment_goal": {
+          "group_id": 733114,
+          "moment_id": 733104,
+          "credit_mission_id": 730683
+        }
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 1,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "2926a056ab7387e08459497d7e416017"
+        }
+      },
+      {
+        "threshold": 3,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "884c4ee37b41108cd277f475cf775b4a"
+        }
+      },
+      {
+        "threshold": 5,
+        "reward": {
+          "kind": "currency",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "card",
+          "item_id": 59783,
+          "uuid": "6b175bb0e4c9635bddddedfbeb4f8c38",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 15,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ],
+          "quantity": 5,
+          "name": "The Show 5-Pack Box"
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510005
+          ],
+          "name": "Ballin' is a Habit Pack"
+        }
+      },
+      {
+        "threshold": 25,
+        "reward": {
+          "kind": "card",
+          "item_id": 59784,
+          "uuid": "7ef23fd1ad0dc25fcf0f9a0e0da93655",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512001,
+            512002,
+            512003,
+            512004,
+            512005,
+            512006,
+            512007,
+            512008,
+            512009,
+            512010,
+            512011,
+            512012,
+            512013,
+            512014,
+            512015,
+            512016,
+            512017,
+            512018,
+            512019,
+            512020,
+            512021,
+            512022,
+            512023,
+            512024,
+            512025,
+            512026,
+            512027,
+            512028,
+            512029,
+            512030,
+            512031,
+            512032,
+            512033,
+            512034,
+            512035,
+            512036,
+            512037,
+            512038,
+            512039,
+            512040
+          ],
+          "name": "Random Diamond Duos Pack"
+        }
+      },
+      {
+        "threshold": 35,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ],
+          "quantity": 5,
+          "name": "The Show 5-Pack Box"
+        }
+      },
+      {
+        "threshold": 40,
+        "reward": {
+          "kind": "card",
+          "item_id": 59785,
+          "uuid": "9034146523cfa1359cca6c36b80151fb",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 45,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512031
+          ]
+        }
+      },
+      {
+        "threshold": 50,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "f44ea3289d6cc6b6870fbd84a0f1b2d9"
+        }
+      },
+      {
+        "threshold": 55,
+        "reward": {
+          "kind": "card",
+          "item_id": 59788,
+          "uuid": "df9906c4b2ac52948b61693a66ac63de",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 60,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512032
+          ]
+        }
+      },
+      {
+        "threshold": 65,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            517006
+          ]
+        }
+      },
+      {
+        "threshold": 70,
+        "reward": {
+          "kind": "card",
+          "item_id": 59786,
+          "uuid": "9673ed352d35974c9920242edac18fa3",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 75,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512001,
+            512002,
+            512003,
+            512004,
+            512005,
+            512006,
+            512007,
+            512008,
+            512009,
+            512010,
+            512011,
+            512012,
+            512013,
+            512014,
+            512015,
+            512016,
+            512017,
+            512018,
+            512019,
+            512020,
+            512021,
+            512022,
+            512023,
+            512024,
+            512025,
+            512026,
+            512027,
+            512028,
+            512029,
+            512030,
+            512031,
+            512032,
+            512033,
+            512034,
+            512035,
+            512036,
+            512037,
+            512038,
+            512039,
+            512040
+          ],
+          "name": "Random Diamond Duos Pack"
+        }
+      },
+      {
+        "threshold": 80,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            517008
+          ]
+        }
+      },
+      {
+        "threshold": 85,
+        "reward": {
+          "kind": "card",
+          "item_id": 59787,
+          "uuid": "fe8fe4dbc59e7d3cf3741fc2d85e3590",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 90,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510044
+          ],
+          "name": "The Jumbo Show Pack"
+        }
+      },
+      {
+        "threshold": 95,
+        "reward": {
+          "kind": "Equipment",
+          "uuid": "505a3a2a32575c1ae4f592fce92e7ba3"
+        }
+      },
+      {
+        "threshold": 100,
+        "reward": {
+          "kind": "card",
+          "item_id": 59789,
+          "uuid": "e27b52177233258bf2d28a36319e6466",
+          "xp": 5000
+        }
+      }
+    ]
+  },
+  {
+    "id": 736013,
+    "list_groups": [
+      10005
+    ],
+    "name": "Father's Day",
+    "subtitle": "Celebrate baseball families with batting and Parallel XP goals.",
+    "texture_name": "PRO_FATHERSDAY",
+    "texture_name_bkg": "MOM_PRO_FATHERSDAY_BKG",
+    "repeat": "next_game",
+    "total_points": 70,
+    "parallel_goals": true,
+    "stages": [
+      {
+        "id": 7360131,
+        "name": "Missions",
+        "goals": [
+          {
+            "mission_id": 739540,
+            "points": 7
+          },
+          {
+            "mission_id": 739541,
+            "points": 3
+          },
+          {
+            "mission_id": 739542,
+            "points": 3
+          },
+          {
+            "mission_id": 739543,
+            "points": 3
+          },
+          {
+            "mission_id": 739544,
+            "points": 3
+          },
+          {
+            "mission_id": 739545,
+            "points": 3
+          },
+          {
+            "mission_id": 739546,
+            "points": 3
+          },
+          {
+            "mission_id": 739547,
+            "points": 3
+          },
+          {
+            "mission_id": 739548,
+            "points": 3
+          },
+          {
+            "mission_id": 739549,
+            "points": 3
+          },
+          {
+            "mission_id": 739550,
+            "points": 3
+          },
+          {
+            "mission_id": 739551,
+            "points": 3
+          }
+        ]
+      },
+      {
+        "id": 7360132,
+        "name": "Moments",
+        "goals": [
+          {
+            "mission_id": 739552,
+            "points": 2
+          },
+          {
+            "mission_id": 739553,
+            "points": 2
+          },
+          {
+            "mission_id": 739554,
+            "points": 2
+          },
+          {
+            "mission_id": 739555,
+            "points": 2
+          },
+          {
+            "mission_id": 739556,
+            "points": 2
+          },
+          {
+            "mission_id": 739557,
+            "points": 2
+          },
+          {
+            "mission_id": 739558,
+            "points": 2
+          },
+          {
+            "mission_id": 739559,
+            "points": 2
+          },
+          {
+            "mission_id": 739560,
+            "points": 2
+          },
+          {
+            "mission_id": 739561,
+            "points": 2
+          }
+        ]
+      },
+      {
+        "id": 7360133,
+        "name": "Father's Day Conquest",
+        "goals": [
+          {
+            "mission_id": 739562,
+            "points": 10
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 1,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "ab1a40d752a0a40d2ecbec2965acfe3d"
+        }
+      },
+      {
+        "threshold": 3,
+        "reward": {
+          "kind": "card",
+          "item_id": 58301,
+          "uuid": "2b93226186a26399f98c5370a523b91b"
+        }
+      },
+      {
+        "threshold": 5,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "5a628fa66251ccace84659b5a1128f97"
+        }
+      },
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "card",
+          "item_id": 58302,
+          "uuid": "8ee614c45c942ee01df45850ab77ee31",
+          "stubs": 1500
+        }
+      },
+      {
+        "threshold": 15,
+        "reward": {
+          "kind": "Equipment",
+          "uuid": "092dff5b934f87c1176766e1cddd6327"
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "card",
+          "item_id": 58304,
+          "uuid": "4cac3d8380cd8c357716f88e94e32c67",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 25,
+        "reward": {
+          "kind": "Equipment",
+          "uuid": "489372f0439ac55b19292faf48ae2784"
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "card",
+          "item_id": 58303,
+          "uuid": "03d95b3e995a531f3fbfeaa827cb7efd"
+        }
+      },
+      {
+        "threshold": 35,
+        "reward": {
+          "kind": "Equipment",
+          "uuid": "7012bb2fc19d52536cc90552cdbc080e",
+          "stubs": 1500
+        }
+      },
+      {
+        "threshold": 40,
+        "reward": {
+          "kind": "card",
+          "item_id": 58299,
+          "uuid": "2910f32041330002e2a1c04319be235c"
+        }
+      },
+      {
+        "threshold": 45,
+        "reward": {
+          "kind": "currency",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 50,
+        "reward": {
+          "kind": "card",
+          "item_id": 58300,
+          "uuid": "870e58651fc32e55b11a2743d685b505"
+        }
+      },
+      {
+        "threshold": 55,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510005
+          ],
+          "stubs": 1500,
+          "name": "Ballin' is a Habit Pack"
+        }
+      },
+      {
+        "threshold": 60,
+        "reward": {
+          "kind": "card",
+          "item_id": 58297,
+          "uuid": "182a44d6a3e1d6a41fa520d4f3721479"
+        }
+      },
+      {
+        "threshold": 65,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            520022
+          ]
+        }
+      },
+      {
+        "threshold": 70,
+        "reward": {
+          "kind": "card",
+          "item_id": 58298,
+          "uuid": "d0004880712e8b0cd245ceb629bb4a4d",
+          "xp": 5000
+        }
+      }
+    ]
+  },
+  {
+    "id": 736010,
+    "list_groups": [
+      10005
+    ],
+    "name": "Charisma Series",
+    "subtitle": "Earn Set 1 Charisma Series player rewards.",
+    "texture_name": "PRO_CHARISMA",
+    "texture_name_bkg": "MOM_PRO_CHARISMA_BKG",
+    "repeat": "next_game",
+    "total_points": 100,
+    "parallel_goals": true,
+    "stages": [
+      {
+        "id": 7360101,
+        "name": "Missions",
+        "goals": [
+          {
+            "mission_id": 739570,
+            "points": 10
+          },
+          {
+            "mission_id": 739571,
+            "points": 4
+          },
+          {
+            "mission_id": 739572,
+            "points": 4
+          },
+          {
+            "mission_id": 739573,
+            "points": 4
+          },
+          {
+            "mission_id": 739574,
+            "points": 4
+          },
+          {
+            "mission_id": 739575,
+            "points": 4
+          },
+          {
+            "mission_id": 739576,
+            "points": 4
+          },
+          {
+            "mission_id": 739577,
+            "points": 4
+          },
+          {
+            "mission_id": 739578,
+            "points": 4
+          },
+          {
+            "mission_id": 739579,
+            "points": 4
+          },
+          {
+            "mission_id": 739580,
+            "points": 4
+          }
+        ]
+      },
+      {
+        "id": 7360102,
+        "name": "Moments",
+        "goals": [
+          {
+            "mission_id": 739581,
+            "points": 3
+          },
+          {
+            "mission_id": 739582,
+            "points": 3
+          },
+          {
+            "mission_id": 739583,
+            "points": 3
+          },
+          {
+            "mission_id": 739584,
+            "points": 3
+          },
+          {
+            "mission_id": 739585,
+            "points": 3
+          },
+          {
+            "mission_id": 739586,
+            "points": 3
+          },
+          {
+            "mission_id": 739587,
+            "points": 3
+          },
+          {
+            "mission_id": 739588,
+            "points": 3
+          },
+          {
+            "mission_id": 739589,
+            "points": 3
+          },
+          {
+            "mission_id": 739590,
+            "points": 3
+          }
+        ]
+      },
+      {
+        "id": 7360103,
+        "name": "Charisma Series Showdown",
+        "goals": [
+          {
+            "mission_id": 739591,
+            "points": 30
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 5,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ],
+          "name": "The Show Pack"
+        }
+      },
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "card",
+          "item_id": 56945,
+          "uuid": "2e7d5d661198a9ad9bbecafe542ba61f"
+        }
+      },
+      {
+        "threshold": 15,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ],
+          "quantity": 3,
+          "name": "The Show 3-Pack Box"
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "card",
+          "item_id": 56954,
+          "uuid": "831e681259c01a1dff3ebd47b86ed57f"
+        }
+      },
+      {
+        "threshold": 25,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512002
+          ]
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "card",
+          "item_id": 56953,
+          "uuid": "f9824361cad00166c0fa68104184d253"
+        }
+      },
+      {
+        "threshold": 35,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512003
+          ]
+        }
+      },
+      {
+        "threshold": 40,
+        "reward": {
+          "kind": "card",
+          "item_id": 56946,
+          "uuid": "2ea667a5830b59ba21bcd2315ddc2014"
+        }
+      },
+      {
+        "threshold": 45,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512004
+          ]
+        }
+      },
+      {
+        "threshold": 50,
+        "reward": {
+          "kind": "card",
+          "item_id": 56947,
+          "uuid": "66768e0e15536977dee85c79af296f69",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 55,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512005
+          ]
+        }
+      },
+      {
+        "threshold": 60,
+        "reward": {
+          "kind": "card",
+          "item_id": 56950,
+          "uuid": "a51d72b873f07fa2316c1da1c3b47ce1",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 65,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512006
+          ]
+        }
+      },
+      {
+        "threshold": 70,
+        "reward": {
+          "kind": "card",
+          "item_id": 56948,
+          "uuid": "b40109b3b20950d3626ee3455217fead"
+        }
+      },
+      {
+        "threshold": 75,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512007
+          ]
+        }
+      },
+      {
+        "threshold": 80,
+        "reward": {
+          "kind": "card",
+          "item_id": 56951,
+          "uuid": "c15195a2b05a7c71389302876168bc05",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 85,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512008
+          ],
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 90,
+        "reward": {
+          "kind": "card",
+          "item_id": 56949,
+          "uuid": "b7aa273257d5c1f8fd232f709ba63a0b",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 95,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512009
+          ],
+          "stubs": 1500
+        }
+      },
+      {
+        "threshold": 100,
+        "reward": {
+          "kind": "card",
+          "item_id": 56952,
+          "uuid": "bfbd6bf20e9b1e2429ee021f958e23a2",
+          "xp": 7500
+        }
+      }
+    ]
+  },
+  {
+    "id": 736011,
+    "list_groups": [
+      10005
+    ],
+    "name": "Postseason: World Series",
+    "subtitle": "Replay World Series feats and earn Postseason editions.",
+    "texture_name": "PRO_POSTSEASON",
+    "texture_name_bkg": "MOM_PRO_POSTSEASONWORLDSERIES_BKG",
+    "repeat": "next_game",
+    "total_points": 100,
+    "parallel_goals": true,
+    "stages": [
+      {
+        "id": 7360111,
+        "name": "Moments",
+        "goals": [
+          {
+            "mission_id": 739600,
+            "points": 2
+          },
+          {
+            "mission_id": 739601,
+            "points": 2
+          },
+          {
+            "mission_id": 739602,
+            "points": 2
+          },
+          {
+            "mission_id": 739603,
+            "points": 2
+          },
+          {
+            "mission_id": 739604,
+            "points": 2
+          },
+          {
+            "mission_id": 739605,
+            "points": 2
+          },
+          {
+            "mission_id": 739606,
+            "points": 2
+          },
+          {
+            "mission_id": 739607,
+            "points": 2
+          },
+          {
+            "mission_id": 739608,
+            "points": 2
+          },
+          {
+            "mission_id": 739609,
+            "points": 2
+          },
+          {
+            "mission_id": 739610,
+            "points": 2
+          }
+        ]
+      },
+      {
+        "id": 7360112,
+        "name": "[PXP] Missions",
+        "goals": [
+          {
+            "mission_id": 739611,
+            "points": 5
+          },
+          {
+            "mission_id": 739612,
+            "points": 5
+          },
+          {
+            "mission_id": 739613,
+            "points": 5
+          },
+          {
+            "mission_id": 739614,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 7360113,
+        "name": "Single Player Stat Missions",
+        "goals": [
+          {
+            "mission_id": 739615,
+            "points": 5
+          },
+          {
+            "mission_id": 739616,
+            "points": 5
+          },
+          {
+            "mission_id": 739617,
+            "points": 5
+          },
+          {
+            "mission_id": 739618,
+            "points": 5
+          },
+          {
+            "mission_id": 739619,
+            "points": 5
+          },
+          {
+            "mission_id": 739620,
+            "points": 5
+          },
+          {
+            "mission_id": 739621,
+            "points": 5
+          },
+          {
+            "mission_id": 739622,
+            "points": 5
+          },
+          {
+            "mission_id": 739623,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 7360114,
+        "name": "Postseason Series Stat Missions",
+        "goals": [
+          {
+            "mission_id": 739624,
+            "points": 5
+          },
+          {
+            "mission_id": 739625,
+            "points": 5
+          },
+          {
+            "mission_id": 739626,
+            "points": 5
+          },
+          {
+            "mission_id": 739627,
+            "points": 5
+          },
+          {
+            "mission_id": 739628,
+            "points": 5
+          },
+          {
+            "mission_id": 739629,
+            "points": 5
+          },
+          {
+            "mission_id": 739630,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 7360115,
+        "name": "Mini Seasons 2023 Postseason Voucher Exchange",
+        "goals": [
+          {
+            "mission_id": 739631,
+            "points": 3
+          }
+        ]
+      },
+      {
+        "id": 7360116,
+        "name": "World Series Conquest",
+        "goals": [
+          {
+            "mission_id": 739632,
+            "points": 15
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 1,
+        "reward": {
+          "kind": "currency",
+          "stubs": 300
+        }
+      },
+      {
+        "threshold": 2,
+        "reward": {
+          "kind": "Equipment",
+          "uuid": "8843fd390986d3bb3917f6f2916053f3"
+        }
+      },
+      {
+        "threshold": 3,
+        "reward": {
+          "kind": "currency",
+          "stubs": 300
+        }
+      },
+      {
+        "threshold": 5,
+        "reward": {
+          "kind": "card",
+          "item_id": 60767,
+          "uuid": "b6c2c3e5f0cd2fc39c03b7ecccb98af0"
+        }
+      },
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "card",
+          "item_id": 60769,
+          "uuid": "197a0b64d684496573f15540d8647b9c",
+          "xp": 3000
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "card",
+          "item_id": 60764,
+          "uuid": "09b529f6658b0309f8d28297612670f4"
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "card",
+          "item_id": 60770,
+          "uuid": "da7c080888249aca83dab19e7484cf89",
+          "xp": 3000
+        }
+      },
+      {
+        "threshold": 40,
+        "reward": {
+          "kind": "card",
+          "item_id": 60765,
+          "uuid": "bb32d67faa3b1d750edc26f11d9959d9"
+        }
+      },
+      {
+        "threshold": 50,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510005
+          ],
+          "quantity": 5,
+          "name": "Ballin' is a Habit 5-Pack Box"
+        }
+      },
+      {
+        "threshold": 60,
+        "reward": {
+          "kind": "card",
+          "item_id": 60759,
+          "uuid": "59acde6971d98aae75f793722db098a2",
+          "xp": 3000
+        }
+      },
+      {
+        "threshold": 70,
+        "reward": {
+          "kind": "card",
+          "item_id": 60768,
+          "uuid": "f7dd249151308eb026199ff3457dee88"
+        }
+      },
+      {
+        "threshold": 80,
+        "reward": {
+          "kind": "card",
+          "item_id": 60762,
+          "uuid": "d7d5dde44ecb79dba84f409e6fe8f58a"
+        }
+      },
+      {
+        "threshold": 90,
+        "reward": {
+          "kind": "card",
+          "item_id": 60782,
+          "uuid": "28011f4919fe6a160af6dc06f4961e95"
+        }
+      },
+      {
+        "threshold": 95,
+        "reward": {
+          "kind": "Equipment",
+          "uuid": "0dc6f051811680f413d297f331ed7857"
+        }
+      },
+      {
+        "threshold": 100,
+        "reward": {
+          "kind": "card",
+          "item_id": 60760,
+          "uuid": "88eb513f8f12239c82ae075d08404578",
+          "xp": 5000
+        }
+      }
+    ]
+  },
+  {
+    "id": 736012,
+    "list_groups": [
+      10005
+    ],
+    "name": "Roberto Clemente Day",
+    "subtitle": "Honor Roberto Clemente and collect his program cards.",
+    "texture_name": "PRO_ROBERTOCLEMENTEDAY",
+    "texture_name_bkg": "MOM_PRO_ROBERTOCLEMENTEDAY_BKG",
+    "repeat": "next_game",
+    "total_points": 100,
+    "parallel_goals": true,
+    "stages": [
+      {
+        "id": 7360121,
+        "name": "Moments",
+        "goals": [
+          {
+            "mission_id": 739650,
+            "points": 1
+          },
+          {
+            "mission_id": 739651,
+            "points": 1
+          },
+          {
+            "mission_id": 739652,
+            "points": 1
+          },
+          {
+            "mission_id": 739653,
+            "points": 1
+          },
+          {
+            "mission_id": 739654,
+            "points": 1
+          },
+          {
+            "mission_id": 739655,
+            "points": 1
+          },
+          {
+            "mission_id": 739656,
+            "points": 1
+          },
+          {
+            "mission_id": 739657,
+            "points": 1
+          },
+          {
+            "mission_id": 739658,
+            "points": 1
+          },
+          {
+            "mission_id": 739659,
+            "points": 1
+          },
+          {
+            "mission_id": 739660,
+            "points": 1
+          },
+          {
+            "mission_id": 739661,
+            "points": 1
+          },
+          {
+            "mission_id": 739662,
+            "points": 1
+          },
+          {
+            "mission_id": 739663,
+            "points": 1
+          },
+          {
+            "mission_id": 739664,
+            "points": 10
+          }
+        ]
+      },
+      {
+        "id": 7360122,
+        "name": "Missions",
+        "goals": [
+          {
+            "mission_id": 739665,
+            "points": 5
+          },
+          {
+            "mission_id": 739666,
+            "points": 5
+          },
+          {
+            "mission_id": 739667,
+            "points": 5
+          },
+          {
+            "mission_id": 739668,
+            "points": 5
+          },
+          {
+            "mission_id": 739669,
+            "points": 5
+          },
+          {
+            "mission_id": 739670,
+            "points": 7
+          },
+          {
+            "mission_id": 739671,
+            "points": 7
+          },
+          {
+            "mission_id": 739672,
+            "points": 7
+          },
+          {
+            "mission_id": 739673,
+            "points": 5
+          }
+        ]
+      },
+      {
+        "id": 7360123,
+        "name": "Roberto Clemente Day Showdown",
+        "goals": [
+          {
+            "mission_id": 739674,
+            "points": 15
+          }
+        ]
+      },
+      {
+        "id": 7360124,
+        "name": "Roberto Clemente Day Conquest",
+        "goals": [
+          {
+            "mission_id": 739675,
+            "points": 20
+          }
+        ]
+      }
+    ],
+    "tiers": [
+      {
+        "threshold": 1,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "39e492b84d4ffcb5bb0fd3552851953f",
+          "stubs": 500
+        }
+      },
+      {
+        "threshold": 3,
+        "reward": {
+          "kind": "Unlockable",
+          "uuid": "6c51a282e7638cb68990e1fa61f90f6a"
+        }
+      },
+      {
+        "threshold": 5,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ],
+          "quantity": 5,
+          "name": "The Show 5-Pack Box"
+        }
+      },
+      {
+        "threshold": 7,
+        "reward": {
+          "kind": "Equipment",
+          "uuid": "907cd7a980711f95864de7e532cf1cec",
+          "stubs": 500
+        }
+      },
+      {
+        "threshold": 10,
+        "reward": {
+          "kind": "card",
+          "item_id": 59995,
+          "uuid": "ac585c754b9b6425008aadccdecbad73",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 14,
+        "reward": {
+          "kind": "card",
+          "item_id": 59996,
+          "uuid": "023fcbb6cc093f6f06e0cfcb02565a48",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 20,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512036
+          ]
+        }
+      },
+      {
+        "threshold": 25,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510005
+          ],
+          "name": "Ballin' is a Habit Pack"
+        }
+      },
+      {
+        "threshold": 30,
+        "reward": {
+          "kind": "card",
+          "item_id": 60001,
+          "uuid": "8ecdbbf4ca2a3715337c02cb8d2ea4cc",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 35,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512001,
+            512002,
+            512003,
+            512004,
+            512005,
+            512006,
+            512007,
+            512008,
+            512009,
+            512010,
+            512011,
+            512012,
+            512013,
+            512014,
+            512015,
+            512016,
+            512017,
+            512018,
+            512019,
+            512020,
+            512021,
+            512022,
+            512023,
+            512024,
+            512025,
+            512026,
+            512027,
+            512028,
+            512029,
+            512030,
+            512031,
+            512032,
+            512033,
+            512034,
+            512035,
+            512036,
+            512037,
+            512038,
+            512039,
+            512040
+          ],
+          "name": "Random Diamond Duos Pack"
+        }
+      },
+      {
+        "threshold": 40,
+        "reward": {
+          "kind": "card",
+          "item_id": 60002,
+          "uuid": "cac029e0ca8add40d4d2aebd45308572",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 45,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510001
+          ],
+          "quantity": 10,
+          "name": "The Show 10-Pack Box"
+        }
+      },
+      {
+        "threshold": 50,
+        "reward": {
+          "kind": "card",
+          "item_id": 59998,
+          "uuid": "1e599c79cf57016dbbb270df25ce85b3",
+          "stubs": 1000
+        }
+      },
+      {
+        "threshold": 55,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514136
+          ]
+        }
+      },
+      {
+        "threshold": 60,
+        "reward": {
+          "kind": "card",
+          "item_id": 60003,
+          "uuid": "c0e66e73942528d716318d371f451d65",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 65,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510044
+          ],
+          "name": "The Jumbo Show Pack"
+        }
+      },
+      {
+        "threshold": 70,
+        "reward": {
+          "kind": "card",
+          "item_id": 60000,
+          "uuid": "2b4226dd7ed6eb2d419b881f3ae9c97c",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 75,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            512001,
+            512002,
+            512003,
+            512004,
+            512005,
+            512006,
+            512007,
+            512008,
+            512009,
+            512010,
+            512011,
+            512012,
+            512013,
+            512014,
+            512015,
+            512016,
+            512017,
+            512018,
+            512019,
+            512020,
+            512021,
+            512022,
+            512023,
+            512024,
+            512025,
+            512026,
+            512027,
+            512028,
+            512029,
+            512030,
+            512031,
+            512032,
+            512033,
+            512034,
+            512035,
+            512036,
+            512037,
+            512038,
+            512039,
+            512040
+          ],
+          "name": "Random Diamond Duos Pack"
+        }
+      },
+      {
+        "threshold": 80,
+        "reward": {
+          "kind": "card",
+          "item_id": 60005,
+          "uuid": "64d5353fd192c4b2546f10881e832cb9",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 85,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            514018
+          ]
+        }
+      },
+      {
+        "threshold": 90,
+        "reward": {
+          "kind": "card",
+          "item_id": 60004,
+          "uuid": "0f575f79f610cfa057a51cd284e4b827",
+          "xp": 2500
+        }
+      },
+      {
+        "threshold": 95,
+        "reward": {
+          "kind": "pack",
+          "products": [
+            510005
+          ],
+          "quantity": 5,
+          "name": "Ballin' is a Habit 5-Pack Box"
+        }
+      },
+      {
+        "threshold": 99,
+        "reward": {
+          "kind": "Equipment",
+          "uuid": "5f93dde11e9b74fe5e943eb74bb1d480"
+        }
+      },
+      {
+        "threshold": 100,
+        "reward": {
+          "kind": "card",
+          "item_id": 60007,
+          "uuid": "1feab119ba02cd171a68bd67a746da39",
+          "xp": 5000
+        }
+      }
+    ]
+  }
+]
