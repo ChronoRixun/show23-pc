@@ -1,6 +1,6 @@
 # Launcher, updates and mods
 
-The Windows launcher in 0.2.0 sets up the game and starts the native engine and local server. See the [launcher player guide](https://github.com/ChronoRixun/show23-pc-launcher#for-players) for the portable download and setup instructions.
+The Windows launchers set up the game and start the native engine and local server. The recommended one is the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher#for-players), one launcher with a tile per game; the older [show23-pc launcher](https://github.com/ChronoRixun/show23-pc-launcher#for-players) is still updated. Their player guides have the portable download and setup instructions. This page describes the show23-pc launcher.
 
 ## What the launcher is built from
 
@@ -27,7 +27,7 @@ The manifests record versions, channels, file checksums and compatibility rules.
 
 In **Settings > Updates**, Stable selects final native releases and Beta also includes native pre-releases. The page lists the launcher, game engine, server and profile.
 
-0.2.0 requires a fresh ZIP extraction and install folder. Older launchers cannot update to it in place. Later portable launcher updates can replace the launcher version while keeping the active runtime. Download-based installation of separate runtime parts is pending.
+Coming from 0.1.x, 0.2.0 and later need a fresh ZIP extraction and install folder once; 0.1.x launchers cannot update to them in place. From 0.2.0 on, launcher updates arrive in place, and a new game engine and server arrive with them: stop Play and choose **Update engine and server** on Home or in **Settings > Updates**. Saves, Diamond Dynasty progress, settings and imported cards stay where they are. **Restore previous engine and server** goes back while the retained version is compatible with your progress.
 
 ## The builder inside the launcher
 
