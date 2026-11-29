@@ -4,7 +4,7 @@ MLB The Show 23 on PC, with a local stand-in for the online card mode.
 
 This project runs your own copy of the PlayStation 4 game *MLB The Show 23* (`CUSA35521`) on a Windows PC through a native game engine based on [mlb_pc](https://github.com/victorgbd/mlb_pc), whose source is in [`engine/`](engine/README.md). It also includes a small server that runs on your own machine and answers the game where the publisher's servers used to, so that Diamond Dynasty and its single-player modes keep working now those servers are gone.
 
-**Status: 0.2.0.** Download the Windows native portable ZIP from the [launcher repository](https://github.com/ChronoRixun/show23-pc-launcher/releases) and follow its [player guide](https://github.com/ChronoRixun/show23-pc-launcher#for-players). This repository holds the native game engine's source, the server, the developer tools and the design notes. See [docs/status.md](docs/status.md) for what has been seen working in the game and [docs/roadmap.md](docs/roadmap.md) for what comes next.
+**Status: 0.2.8.** The recommended way to play is the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher) 1.0.0, one launcher with a tile per game. Download its Windows native portable ZIP from its [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases) and follow its [player guide](https://github.com/ChronoRixun/show-pc-launcher#for-players). It bundles this repository's server and the native game engine built from [`engine/`](engine/README.md). The older [show23-pc launcher](https://github.com/ChronoRixun/show23-pc-launcher/releases) is still updated: 0.2.8 on the Stable channel, and 0.3.0-beta.1 on the Beta channel offers the move to the show-pc launcher. This repository holds the native game engine's source, the server, the developer tools and the design notes. See [docs/status.md](docs/status.md) for what has been seen working in the game and [docs/roadmap.md](docs/roadmap.md) for what comes next.
 
 ## What you will need
 
@@ -18,7 +18,7 @@ This repository contains **no game files**: no executables, art, audio, rosters,
 
 | Part | Where | Licence |
 |---|---|---|
-| Launcher: checks your game, sets up the install, prepares game files and starts the engine and server | separate repository, [`show23-pc-launcher`](https://github.com/ChronoRixun/show23-pc-launcher) | GPL-3.0 |
+| Launcher: checks your game, sets up the install, prepares game files and starts the engine and server | separate repositories: [`show-pc-launcher`](https://github.com/ChronoRixun/show-pc-launcher) (one launcher with a tile per game) and the older [`show23-pc-launcher`](https://github.com/ChronoRixun/show23-pc-launcher) | GPL-3.0 |
 | Local server: plays the part of the game's online service on `127.0.0.1` | [`server/`](server/README.md) | MIT |
 | Developer tools: read-only utilities for packages and rosters | [`tools/`](tools/README.md) | MIT |
 | Native game engine and preparation scripts: runs the game's own code on Windows with a Vulkan renderer | [`engine/`](engine/README.md) | GPL-2.0-or-later |
@@ -42,7 +42,11 @@ More detail is in [docs/architecture.md](docs/architecture.md). Updates, the Sta
 2. Run `show23-pc.exe`, choose **Set up**, select your game files and pick a fresh install folder. You can reuse your unpacked game files.
 3. Press **Play**. The first launch prepares game files and can take a few minutes. Later launches are quicker. Closing the game also stops the local server.
 
-Older launchers cannot update to 0.2.0 in place. Game saves and Diamond Dynasty progress start fresh, and the game shows its first-launch tutorial again. The 0.1.x releases used the [shadPS4 emulator build](https://github.com/ChronoRixun/show23-pc-emulator/tree/release) and remain available from the launcher Releases page.
+These steps are for show23-pc-launcher. With the show-pc launcher, extract its ZIP, run `show-pc.exe` and choose **Set up**, or **Settings > Import from show23-pc** if you already use show23-pc.
+
+From 0.2.0 on, new engine and server files arrive through the launcher's in-app update (**Update engine and server** on Home or in **Settings > Updates**), and saves, Diamond Dynasty progress, settings and imported cards stay where they are.
+
+For players coming from 0.1.x: those launchers cannot update to 0.2.0 or later in place. 0.2.0 and later need a fresh download and a new install folder once; game saves and Diamond Dynasty progress start fresh, and the game shows its first-launch tutorial again. The 0.1.x releases used the [shadPS4 emulator build](https://github.com/ChronoRixun/show23-pc-emulator/tree/release) and remain available from the launcher Releases page.
 
 **Settings** lets you choose a local player name, a 720p or 1080p window (1080p by default), or fullscreen at your desktop size. Play always runs game version 1.00. The optional 1.21 update is used for card pictures.
 
@@ -51,7 +55,7 @@ Games run at a higher frame rate than on the emulator build, and the distorted t
 ## Diamond Dynasty
 
 - **Sign-in** uses the server's fixed account name. You start with a 26-player squad of Common cards built from the game's own roster and 5,000 Stubs.
-- **Modes and features:** Play vs. CPU with results, XP and Stubs kept; ten repeatable Daily Missions; Mini Seasons; Conquest (Batter Up 1, World Baseball Classic and Pennant Chase maps); Showdown (Starter, World Baseball Classic, Pennant Chase); Moments; Programs including Team Affinity, World Baseball Classic, Monthly Awards and Pennant Chase; the pack shop paid for with Stubs; exchanges; collections, inventory and team equipment.
+- **Modes and features:** Play vs. CPU with results, XP and Stubs kept; ten repeatable Daily Missions and the 40-tier Season 1 XP Reward Path; Mini Seasons; Conquest (Batter Up 1, World Baseball Classic and Pennant Chase maps); Showdown (Starter, World Baseball Classic, Pennant Chase); Moments, which can be replayed; Team Affinity Seasons 1 to 5, with all 30 division programs; 24 Other Programs, from World Baseball Classic, Monthly Awards and Pennant Chase to the later Moonshot, Father's Day, Charisma Series, Postseason: World Series and Roberto Clemente Day; choice packs; the pack shop paid for with Stubs; Exchanges, including Team Affinity's Players I to VII; Captains, with qualifying-player counts and rating boosts; parallel XP and levels; Collections, including Set Collections 1 to 5; inventory and team equipment.
 - **Authored content:** missions, programs, Moments, Conquest maps and Showdowns are data files in `server/content/CUSA35521/<revision>/`, checked when the server starts; the server refuses to start with a clear message if a file is invalid.
 - **Optional special-card import:** the launcher can fetch the card list and missing pictures from the publisher's public website on request.
 
@@ -77,16 +81,15 @@ From the freshly extracted portable release, follow `manual/README.txt`. Run `ma
 - Testing so far covers one PC with an NVIDIA graphics card.
 - Shaders compile on first use, so the first few minutes of play can stutter.
 - A full CPU game has not yet been played from start to finish in the release build.
-- The Captain card feature is unverified.
-- Choice packs are not supported.
 - Trophies are unsupported in this release.
-- In-game videos and the optional special-card import have yet to be retested on the native engine.
+- In-game videos have yet to be retested on the native engine.
+- A first special-card import without the 1.21 update downloads thousands of pictures and can take about an hour.
 
 The card import is optional and uses the publisher's public website from the player's own PC. Players should be aware of that site's terms before using it.
 
 ## Reporting problems
 
-Problems with setup, Play or the card import: [launcher issues](https://github.com/ChronoRixun/show23-pc-launcher/issues). Problems inside Diamond Dynasty (a screen that will not load, a reward that is wrong): [issues here](https://github.com/ChronoRixun/show23-pc/issues), with the newest `server-*.log` from the install's `data/logs/` folder.
+Problems with setup, Play or the card import: issues for the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher/issues) or [show23-pc-launcher](https://github.com/ChronoRixun/show23-pc-launcher/issues), whichever you use. Problems inside Diamond Dynasty (a screen that will not load, a reward that is wrong): [issues here](https://github.com/ChronoRixun/show23-pc/issues), with the newest `server-*.log` from the install's `data/logs/` folder.
 
 ## Credits
 

@@ -1,6 +1,6 @@
 # Status
 
-This page covers release 0.2.0. The Diamond Dynasty table also records earlier play checks from the emulator build.
+This page covers release 0.2.8, the latest show23-pc release. The show-pc launcher 1.0.0 bundles the same server. The Diamond Dynasty table also records earlier play checks from the emulator build.
 
 ## The game itself
 
@@ -13,39 +13,45 @@ This page covers release 0.2.0. The Diamond Dynasty table also records earlier p
 | In-game videos | Awaiting a retest on the native engine. |
 | Trophies | Unsupported in this release. |
 
-0.2.0 needs a fresh ZIP extraction and install folder. Saves and Diamond Dynasty progress start fresh, and the game shows its first-launch tutorial again. The previous release remains available for players who prefer the [0.1.x emulator build](https://github.com/ChronoRixun/show23-pc-emulator/tree/release).
+From 0.2.0 on, releases update in place through the launcher and keep saves, Diamond Dynasty progress, settings and imported cards. Coming from 0.1.x, 0.2.0 and later need a fresh ZIP extraction and install folder once; saves and Diamond Dynasty progress start fresh, and the game shows its first-launch tutorial again. The previous release remains available for players who prefer the [0.1.x emulator build](https://github.com/ChronoRixun/show23-pc-emulator/tree/release).
 
 ## Diamond Dynasty with the local server (version 1.00)
 
-In 0.2.0, Diamond Dynasty shows the server's fixed account name. The server leaves existing progress intact if a read fails and shows an unavailable message for Storylines.
+Diamond Dynasty shows the server's fixed account name. The server leaves existing progress intact if a read fails and shows an unavailable message for Storylines.
 
-In the table, "Seen in the game" refers to earlier emulator play checks. "Built" means the server answers passed tests. Special-card import and its in-game results have yet to be retested on the native engine.
+In the table, "Seen in the game" marks play checks, most of them first made on the emulator build. "Works since 0.2.x" marks what a later release added or fixed, as its release notes describe. "Built" means the server answers passed tests.
 
 | Feature | State |
 |---|---|
 | Sign-in, creating a team, home screen | Seen in the game from a fresh 0.1.0 install, with the 26-card Common starter squad and 5,000 Stubs |
 | Squad management, card pictures | Seen in the game |
 | Play vs. CPU, with the result, XP and Stubs kept | Seen in the game |
-| Mini Seasons: schedule, games, standings, goals | Seen in the game. Playoff games are not built. |
+| Mini Seasons: schedule, games, standings, goals | Seen in the game. Playoff games are not built. Since 0.2.3 finished and won games count toward missions and program goals; since 0.2.6 each finished game adds 4,000 Team Affinity points. |
 | Conquest, first tutorial map: capturing, reinforcing, attacking by simulation or by playing | Seen in the game |
 | Conquest: Steal Fans game, moving fans | Seen in the game |
-| Conquest: other maps | Not built |
+| Conquest: other maps | Works since 0.2.2: World Baseball Classic and Pennant Chase, next to Batter Up 1. A conquered map can be restarted to earn its rewards again. Since 0.2.7 a matchup left by a quit or crash can be played again. |
 | Showdown, starter entry: free entry, ten-round draft, a moment, defeat | Seen in the game |
 | Showdown: winning a moment, upgrade picks, rallies that start with a runner on second | Built |
-| Showdown: moments that can be retried after a loss | Not built |
-| Pack shop: buying with Stubs, opening, the card reveal | Seen in the game |
-| Special cards from the optional import, with their designed art | Seen in the game in 0.1.x. Awaiting a native retest. |
+| Showdown: World Baseball Classic (final against Camilo Doval) and Pennant Chase (final against Whitey Ford) | Works since 0.2.2, each with its own draft. A final win counts toward the matching program. |
+| Showdown: moments that can be retried after a loss | Not built. Losing a rally ends the run, as in the Starter Showdown. |
+| Pack shop: buying with Stubs, opening, the card reveal | Seen in the game. 138 offers since 0.2.4; since 0.2.6 pack odds and bundles follow the real game. |
+| Special cards from the optional import, with their designed art | Seen in the game, on the emulator build and on the native engine |
 | Event packs (Chase Packs, Diamond Duos) from the optional import | Built: 40 packs listed; buying the last row of a long shop list is unchecked |
-| Choice packs | Not supported |
-| Captain cards | Unverified |
+| Choice packs | Works since 0.2.4: open one, see the players on offer and pick one. Programs and Team Affinity reward choice packs of their own cards since 0.2.5. Since 0.2.8 a choice pack offers only the exact players it names. |
+| Captain cards | Works since 0.2.4: each tier shows the qualifying players you have against the target and ticks the tiers reached; the rating boosts apply in games. |
 | Storylines | Unavailable on the local server |
-| XP reward path | Seen in the game |
-| Team Affinity: six division programs with repeatable club tasks | The list and a division page open in the game; earning and rewards are built |
-| Other Programs | Not built |
-| Collections | Seen in the game (viewing) |
+| XP reward path | Seen in the game. Since 0.2.4: 40 tiers of Stubs, packs and named player cards, then a bonus every 25,000 XP. Since 0.2.7 tiers show the real card and pack pictures. Player cards on the path come from the optional import; without it those tiers pay a substitute. |
+| Daily Missions | Works since 0.2.2: ten repeatable missions that pay Stubs, and XP since 0.2.3. The Starter Missions panel on Diamond Dynasty Home stays empty; the same missions are under Programs > Season 1 XP Reward Path > Daily Missions. |
+| Team Affinity | Works since 0.2.6: Seasons 1 to 5, all 30 division programs open at once. Since 0.2.8 every season's track matches the real game stop for stop, with its choice packs and its Captain, series and Boss missions. |
+| Other Programs | Works since 0.2.2. 24 programs in 0.2.8, from World Baseball Classic, Monthly Awards and Pennant Chase to Moonshot, Father's Day, Charisma Series, Postseason: World Series and Roberto Clemente Day. Every goal works in Play vs. CPU and Mini Seasons, and every program repeats. |
+| Moments | Works since 0.2.2, inside programs (for example WBC Walk-Off and Pennant Clincher); they can be replayed |
+| Parallels | Works since 0.2.3 for hitters' parallel XP, with levels 0 to 5 since 0.2.5. Since 0.2.6 pitchers earn parallel XP too and each level adds +1 to the card's ratings in games. |
+| Collections | Works since 0.2.7: lock cards into Live Series, Sets 1 to 5 and Core, Team Affinity, Finders Keepers, Uniforms and Equipment collections to earn their reward tiers. Since 0.2.8 Set Collections 1 to 5 hold every card of their set in the real game's order. |
 | My Inventory: cards, stadiums, equipment, sponsorships, unlockables, perks | Seen in the game (viewing) |
 | Team Equipment: bats and socks | Seen in the game (pictures, equipping a bat); whether the bat shows on the field is unchecked |
 | Exchanges: trading player cards for packs | Seen in the game. With cards from the game folder, any card outside a squad can be exchanged. |
+| Team Affinity Exchanges: Players I to VII | Works since 0.2.8: cards from a division's five clubs trade for Team Affinity points (5,000 to 300,000 points a tier). Only cards you really own, and never the last copy of a card in your squad. |
+| Unlock all cards (optional, show23-pc-launcher Settings > Game) | Works since 0.2.6: build squads from every card in the game. It uses its own lineup, and what you earn or buy while it is on stays yours. |
 | Community Market, buying Stubs | Deliberately disabled |
 | Custom team logo | Not working |
 | Playing against other people | Unavailable |
@@ -59,8 +65,17 @@ In the table, "Seen in the game" refers to earlier emulator play checks. "Built"
 | Runtime | Setup stages the bundled native engine and server. Verify Files checks them. Repair runtime uses a matching bundle. |
 | Play | Prepares files on the first launch, then runs the local server and native engine. Later launches are quicker. The Windows command-line wrappers use the same install. |
 | Settings | Local player name, 720p or 1080p window, fullscreen at desktop size |
-| Import special cards | In 0.1.x it took about 5 minutes and 35 MB for 4,101 catalogue cards. Awaiting a native retest. |
-| Updates | Stable and Beta list native releases. A 0.1.x launcher cannot update to 0.2.0 in place. |
+| Import special cards | Works on the native engine. With the 1.21 update it usually takes a few minutes; without it, most pictures must be downloaded, so a first import can take about an hour. |
+| Updates | Stable and Beta list native releases. From 0.2.1 new engine and server files arrive through the in-app update (**Update engine and server**), keeping saves, progress, settings and imported cards. A 0.1.x launcher cannot update to 0.2.0 in place. |
+| Move to the show-pc launcher | 0.3.0-beta.1, Beta channel only: Home offers the move; both launchers then use the same install folder, and this launcher stays installed. |
+
+## The show-pc launcher (`show-pc-launcher`)
+
+| Part | State |
+|---|---|
+| 1.0.0 | One launcher with a tile per game, starting with MLB The Show 23: Setup, Play, Diamond Dynasty against the bundled local server, the optional special-card import, mods and engine and server updates. It bundles this repository's server (tag v0.2.8) and an engine built from [`engine/`](../engine/README.md). |
+| Coming from show23-pc | **Settings > Import from show23-pc** brings the settings across and uses the existing install where it is, so saves and Diamond Dynasty progress stay as they are. |
+| Import special cards | Shows the card pages, then the pictures with how many are left and about how long. With the 1.21 update it usually takes a few minutes; without it, a first import can take about an hour. Cancel keeps what is done, and later imports fetch only what is new. |
 
 ## Where the cards come from
 
