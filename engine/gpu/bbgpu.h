@@ -2,6 +2,7 @@
  * GnmDriver, VideoOut and kernel event queues, adapted to the native loader. */
 #ifndef BBGPU_H
 #define BBGPU_H
+#include <stddef.h>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
@@ -29,6 +30,8 @@ void bbgpu_dump_guest_writes(void *ucontext);
 /* Keyboard text entry through the game window (IME dialog). begin returns 0 when
  * no window exists; poll returns 0 typing, 1 confirmed, 2 cancelled (UTF-8 text). */
 int bbgpu_text_input_begin(const char *initial_utf8, const char *prompt_utf8);
+/* Request confirmation of the current text on the window thread. */
+void bbgpu_text_input_accept(void);
 int bbgpu_text_input_poll(char *out_utf8, uint64_t size);
 /* 1 while the in-game settings menu is open: the game's pad input is held neutral. */
 int bbgpu_overlay_captures_input(void);
@@ -55,6 +58,27 @@ int show23_local_requested(void);
 void show23_local_login_seen(void);
 void show23_local_verify(const char *app0, const char *boot_file, const char *serial, const char *app_ver);
 void show23_local_install_trust(unsigned char *image, uint64_t bytes_from_record);
+/* The direct-mode game-code fixes: with --show23-versus (refuses to start when the code is not
+ * the expected one) or the older test switch BB_SHOW23_DIRECT_ACCEPT=1 (leaves the code alone). */
+void show23_local_direct_accept(unsigned char *image);
+/* Head-to-head (gpu/bbnet/show23_versus.cpp). request/set_port/set_result: the options, 0 ok,
+ * otherwise a message in error. finish_options: after all options (0 ok). guest_arg: olHost or
+ * olConnect=<host>, NULL without the option. exit: write the final result file now. */
+int show23_versus_request(const char *spec, char *error, size_t error_size);
+int show23_versus_set_port(const char *text, char *error, size_t error_size);
+int show23_versus_set_result(const char *path, char *error, size_t error_size);
+int show23_versus_finish_options(int local_requested, char *error, size_t error_size);
+int show23_versus_requested(void);
+int show23_versus_protocol(void);
+const char *show23_versus_guest_arg(void);
+void show23_versus_start(unsigned char *image);
+void show23_versus_exit(const char *state);
+/* Head-to-head from the game's own menus (gpu/bbnet/show23_pvp.cpp): request: the option, 0 ok;
+ * requested: given; start: called by show23_local_direct_accept, NULL when started, otherwise
+ * the reason it refuses. */
+int show23_pvp_request(void);
+int show23_pvp_requested(void);
+const char *show23_pvp_start(unsigned char *image);
 /* Number of symbols registered by the vendored libraries (diagnostics). */
 unsigned bbgpu_symbol_count(void);
 #ifdef __cplusplus

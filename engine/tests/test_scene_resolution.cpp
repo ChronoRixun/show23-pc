@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Exercises the production target/resolve path on Vulkan (Lavapipe works, no game/window).
-#include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -12,9 +11,19 @@
 #include "video_core/texture_cache/blit_helper.h"
 #include <vk_mem_alloc.h>
 
+// Keep the Vulkan-Hpp dispatcher layout identical to the static library on Windows.
+// Enable the test's own assertions after the Vulkan headers have been parsed.
+#undef NDEBUG
+#include <cassert>
+
 int main() {
     using namespace Vulkan;
     Instance instance(0, false);
+#ifdef _WIN32
+    // Windows links bbgpu statically. Use its initialized dispatcher so this test does not
+    // emit a competing inline DispatchLoaderDynamic::init with different platform options.
+    const auto& dispatch = VULKAN_HPP_DEFAULT_DISPATCHER;
+#else
     // Calls emitted by this executable use a local dispatcher. libbbgpu.so initializes
     // its own default dispatcher while constructing Instance.
     static vk::detail::DynamicLoader loader;
@@ -23,6 +32,7 @@ int main() {
         loader.getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr"));
     dispatch.init(instance.GetInstance());
     dispatch.init(instance.GetDevice());
+#endif
     Scheduler scheduler(instance);
     Runtime runtime(instance, scheduler);
     Common::SlotVector<VideoCore::ImageView> views;

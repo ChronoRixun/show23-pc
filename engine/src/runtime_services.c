@@ -351,7 +351,7 @@ typedef struct {
     void *filter; uint32_t option, max_length; uint16_t *buffer;
     float x, y; uint32_t halign, valign; const uint16_t *placeholder, *title; int8_t reserved[16];
 } ImeParam;
-static struct { int running, finished, end_status; uint16_t *buffer; uint32_t max_length; } ime;
+static struct { int running, finished, end_status, confirm_down; uint16_t *buffer; uint32_t max_length; } ime;
 static size_t utf16_to_utf8(const uint16_t *in, size_t limit, char *out, size_t size) {
     size_t n=0;
     for (size_t i=0; in && i<limit && in[i] && n+4<size; ++i) {
@@ -397,12 +397,18 @@ static ABI int32_t ime_init(const ImeParam *param, const void *extended) {
      * can accept it (the port has no on-screen keyboard). */
     const char *name=getenv("BB_USER_NAME");
     const char *start=initial[0] ? initial : name && *name ? name : "Hunter";
+    ime.confirm_down=runtime_pad_ime_confirm_down();
     if (!bbgpu_text_input_begin(start,prompt[0] ? prompt : "Text")) ime_complete(0,start);
     else printf("Runtime: ImeDialog opened: shown on screen; keyboard Enter or Cross accepts, Esc or Circle cancels\n");
     return 0;
 }
 static ABI int32_t ime_status(void) {
     if (ime.running) {
+        // Cross often opened this dialog. Wait for a fresh press before
+        // confirming, just like a new key-down or gamepad event.
+        int confirm_down=runtime_pad_ime_confirm_down();
+        if (confirm_down && !ime.confirm_down) bbgpu_text_input_accept();
+        ime.confirm_down=confirm_down;
         char text[512];
         int state=bbgpu_text_input_poll(text,sizeof(text));
         if (state) ime_complete(state==1 ? 0 : 1,text);

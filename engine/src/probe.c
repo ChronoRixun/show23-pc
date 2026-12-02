@@ -1473,6 +1473,11 @@ int main(int argc, char **argv) {
     mallopt(M_ARENA_MAX,1);
     mallopt(M_MMAP_THRESHOLD,32*1024*1024);
 #endif
+    /* For a launcher: what this runtime offers, without starting anything. */
+    if (argc == 2 && !strcmp(argv[1], "--show23-capabilities")) {
+        printf("versus %d\n", show23_versus_protocol());
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--vulkan-only")) return vulkan_smoke();
     if (argc == 2 && !strcmp(argv[1], "--controller-info")) return runtime_pad_tool(0,100);
     if (argc == 3 && !strcmp(argv[1], "--controller-test"))
@@ -1502,7 +1507,50 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--show23-local-ca") && i+1<argc) {
             if (show23_local_request(argv[++i])) { fprintf(stderr, "--show23-local-ca: CA file not found\n"); return 1; }
         }
+        /* Head-to-head from the game's own online menus (gpu/bbnet/show23_pvp.cpp). */
+        else if (!strcmp(argv[i], "--show23-pvp")) {
+            if (show23_pvp_request()) {
+                fputs("--show23-pvp: given twice; nothing started\n", stderr);
+                puts("--show23-pvp: given twice; nothing started");
+                return 1;
+            }
+        }
+        /* Head-to-head in the game's direct mode (gpu/bbnet/show23_versus.cpp). */
+        else if (!strcmp(argv[i], "--show23-versus") || !strcmp(argv[i], "--show23-versus-port") ||
+                 !strcmp(argv[i], "--show23-versus-result")) {
+            char error[256] = "";
+            const char *option = argv[i], *value = i+1<argc ? argv[++i] : NULL;
+            int bad = !strcmp(option, "--show23-versus") ? show23_versus_request(value, error, sizeof(error))
+                    : !strcmp(option, "--show23-versus-port") ? show23_versus_set_port(value, error, sizeof(error))
+                    : show23_versus_set_result(value, error, sizeof(error));
+            if (bad) {
+                fprintf(stderr, "%s: %s; nothing started\n", option, error);
+                printf("%s: %s; nothing started\n", option, error);
+                return 1;
+            }
+        }
         else { fprintf(stderr, "Unknown option: %s\n", argv[i]); return 1; }
+    }
+    {
+        char error[256] = "";
+        if (show23_versus_finish_options(show23_local_requested(), error, sizeof(error))) {
+            fprintf(stderr, "MLB The Show 23: %s; nothing started\n", error);
+            printf("MLB The Show 23: %s; nothing started\n", error);
+            return 1;
+        }
+        if (show23_pvp_requested() && (show23_versus_requested() || !show23_local_requested())) {
+            const char *why = show23_versus_requested()
+                ? "--show23-pvp and --show23-versus exclude each other"
+                : "--show23-pvp needs --show23-local-ca (the local service and the verified CUSA35521 1.00 executable)";
+            fprintf(stderr, "MLB The Show 23: %s; nothing started\n", why);
+            printf("MLB The Show 23: %s; nothing started\n", why);
+            return 1;
+        }
+        if (show23_versus_requested() && guest_argv_file) {
+            fputs("MLB The Show 23: --show23-versus builds the game's arguments itself; do not give --guest-argv; nothing started\n", stderr);
+            puts("MLB The Show 23: --show23-versus builds the game's arguments itself; do not give --guest-argv; nothing started");
+            return 1;
+        }
     }
     if (argc < 2) {
         fprintf(stderr, "Usage: %s boot.bin [options] | --vulkan-only | --controller-info | --controller-test 0..100\n", argv[0]);
@@ -1774,6 +1822,7 @@ int main(int argc, char **argv) {
             if (segments[i].address<=record && record-segments[i].address<segments[i].size)
                 available=segments[i].address+segments[i].size-record;
         show23_local_install_trust(image, available);
+        show23_local_direct_accept(image);
     }
     protect(traps, round_page((import_count + 1) * 32), 5);
     protect(image, round_page(size), 0);
@@ -1825,7 +1874,11 @@ int main(int argc, char **argv) {
      * "ispartofuccollection", and U2 took an "eboot.bin" in argv[1] for an option and stayed
      * on a grey screen. The path is argv[0] only when no arguments were given. */
     struct { uint64_t argc; const char *argv[34]; } params = {1, {"/app0/eboot.bin", NULL}};
-    if (guest_argv_file) {
+    if (show23_versus_requested()) {
+        /* The game's direct mode: olHost or olConnect=<host> (--guest-argv is refused with it). */
+        params.argv[1]=show23_versus_guest_arg(); params.argv[2]=NULL; params.argc=2;
+        printf("Guest argv: %s %s\n",params.argv[0],params.argv[1]);
+    } else if (guest_argv_file) {
         FILE *list=fopen(guest_argv_file,"rb");
         static char lines[33][1024];
         uint64_t n=0;

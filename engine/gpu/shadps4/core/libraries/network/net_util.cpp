@@ -350,7 +350,7 @@ u32 NetUtilInternal::GetNatType() const {
 bool NetUtilInternal::RetrieveIp() {
     std::scoped_lock lock{m_mutex};
     if (Show23::LocalRequested()) {
-        ip = "127.0.0.1"; // Show 23 local service: no outside probe
+        ip = Show23::InstanceAddressText(); // Show 23 local service: no outside probe
         return true;
     }
 
@@ -396,12 +396,20 @@ int NetUtilInternal::ResolveHostname(const char* hostname, Libraries::Net::Orbis
     if (Show23::LocalRequested()) {
         // Show 23 local service: only the game's service names and loopback resolve.
         u32 address{};
-        if (!hostname || !addr || !Show23::ResolveLoopback(hostname, address)) {
+        // --show23-versus join: the host's address literal as given (the game's olConnect= text)
+        // stands for itself; no name is looked up.
+        if (!hostname || !addr ||
+            (!Show23::ResolveLoopback(hostname, address) &&
+             !Show23::VersusResolvePeer(hostname, address))) {
             LOG_INFO(Lib_Net, "Show 23 local: {} not resolved (loopback only)",
                      hostname ? hostname : "(null)");
             return ORBIS_NET_ERETURN;
         }
-        LOG_INFO(Lib_Net, "Show 23 local: {} -> 127.0.0.1", hostname);
+        char text[INET_ADDRSTRLEN]{};
+        in_addr ip{};
+        ip.s_addr = address;
+        LOG_INFO(Lib_Net, "Show 23 local: {} -> {}", hostname,
+                 inet_ntop(AF_INET, &ip, text, sizeof(text)) ? text : "?");
         addr->inaddr_addr = address;
         return ORBIS_OK;
     }

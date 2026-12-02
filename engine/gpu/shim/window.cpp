@@ -143,7 +143,13 @@ void WindowSDL::BeginTextInput(const std::string& initial, const std::string& pr
     text = initial;
     text_prompt = prompt;
     text_state = 0;
+    text_accept_requested = false;
     text_requested = true;
+}
+
+void WindowSDL::RequestTextInputAccept() {
+    std::scoped_lock lock{text_mutex};
+    if (text_state == 0) text_accept_requested = true;
 }
 
 int WindowSDL::PollTextInput(std::string& out) {
@@ -159,6 +165,13 @@ void WindowSDL::UpdateTextTitle() {
     BbOverlay::SetTextEntry(text_active, text_prompt, text);
 }
 
+void WindowSDL::FinishTextInput(int state) {
+    text_state = state;
+    text_active = false;
+    text_accept_requested = false;
+    SDL_StopTextInput(window);
+}
+
 bool WindowSDL::PollEvents() {
     {
         std::scoped_lock lock{text_mutex};
@@ -166,6 +179,10 @@ bool WindowSDL::PollEvents() {
             text_requested = false;
             text_active = true;
             SDL_StartTextInput(window);
+            UpdateTextTitle();
+        }
+        if (text_active && text_accept_requested) {
+            FinishTextInput(1);
             UpdateTextTitle();
         }
     }
@@ -197,9 +214,7 @@ bool WindowSDL::PollEvents() {
                 while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) --cut;
                 text.erase(cut);
             } else if (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER || event.key.key == SDLK_ESCAPE) {
-                text_state = event.key.key == SDLK_ESCAPE ? 2 : 1;
-                text_active = false;
-                SDL_StopTextInput(window);
+                FinishTextInput(event.key.key == SDLK_ESCAPE ? 2 : 1);
             }
             UpdateTextTitle();
             continue;
@@ -213,9 +228,7 @@ bool WindowSDL::PollEvents() {
             (event.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH ||
              event.gbutton.button == SDL_GAMEPAD_BUTTON_EAST)) {
             std::scoped_lock lock{text_mutex};
-            text_state = event.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH ? 1 : 2;
-            text_active = false;
-            SDL_StopTextInput(window);
+            FinishTextInput(event.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH ? 1 : 2);
             UpdateTextTitle();
             continue;
         }

@@ -252,6 +252,8 @@ extern "C" int bbgpu_init(const BbGpuConfig* config) {
         }
         std::printf("Window closed (close button, Alt+F4 or system quit request)\n");
         std::fflush(stdout);
+        show23_versus_exit("window closed"); // the head-to-head result file, if any
+
         Vulkan::FlushPipelineCacheForExit();
         std::_Exit(0);
     });
@@ -405,6 +407,10 @@ extern "C" int bbgpu_text_input_begin(const char* initial, const char* prompt) {
     if (!g_window) return 0;
     g_window->BeginTextInput(initial ? initial : "", prompt ? prompt : "Text");
     return 1;
+}
+
+extern "C" void bbgpu_text_input_accept(void) {
+    if (g_window) g_window->RequestTextInputAccept();
 }
 
 extern "C" int bbgpu_text_input_poll(char* out, uint64_t size) {

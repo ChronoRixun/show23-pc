@@ -7,6 +7,7 @@
 #include "core/libraries/network/net.h"
 
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -29,6 +30,9 @@ using epoll_handle = int;
 #endif
 
 struct Epoll {
+    // bbport: guards `events` and `async_resolutions`. sceNetEpollControl runs on one guest thread while
+    // sceNetEpollWait runs on another; the wait reads the list after the native epoll_wait (never during it).
+    std::shared_ptr<std::mutex> lock = std::make_shared<std::mutex>();   // shared: Epoll is copied into tables
     std::vector<std::pair<u32 /*netId*/, OrbisNetEpollEvent>> events{};
     std::string name;
     epoll_handle epoll_fd;

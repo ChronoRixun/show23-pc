@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Run the production TAA shader on synthetic inputs, including undefined/invalid history.
-#include <cassert>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -16,13 +15,21 @@
 #include "video_core/host_shaders/taa_sharpen_comp.h"
 #include <vk_mem_alloc.h>
 
+// Enable test assertions after Vulkan-Hpp has selected the library's dispatcher layout.
+#undef NDEBUG
+#include <cassert>
+
 int main(int argc, char** argv) {
     using namespace Vulkan;
     Instance instance(0, false);
+#ifdef _WIN32
+    const auto& d = VULKAN_HPP_DEFAULT_DISPATCHER;
+#else
     static vk::detail::DynamicLoader loader;
     vk::detail::DispatchLoaderDynamic d;
     d.init(loader.getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr"));
     d.init(instance.GetInstance()); d.init(instance.GetDevice());
+#endif
     const auto device = instance.GetDevice();
     Scheduler scheduler(instance);
     // Odd dimensions and a pixel beyond 2000 exercise bounds and subpixel precision.

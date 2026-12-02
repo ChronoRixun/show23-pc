@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Execute production camera motion SPIR-V: distant geometry, sky and stale object vectors.
 #include <array>
-#include <cassert>
 #include <cmath>
 #include <cstdio>
 #include "video_core/renderer_vulkan/vk_instance.h"
@@ -10,12 +9,20 @@
 #include "video_core/host_shaders/camera_motion_comp.h"
 #include <vk_mem_alloc.h>
 
+// Enable test assertions after Vulkan-Hpp has selected the library's dispatcher layout.
+#undef NDEBUG
+#include <cassert>
+
 int main() {
     Vulkan::Instance instance(0, false);
+#ifdef _WIN32
+    const auto& d = VULKAN_HPP_DEFAULT_DISPATCHER;
+#else
     static vk::detail::DynamicLoader loader;
     vk::detail::DispatchLoaderDynamic d;
     d.init(loader.getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr"));
     d.init(instance.GetInstance()); d.init(instance.GetDevice());
+#endif
     const auto device = instance.GetDevice();
     Vulkan::Scheduler scheduler(instance);
     constexpr u32 W=9,H=7,N=W*H;

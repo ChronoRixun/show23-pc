@@ -975,8 +975,10 @@ static void sample_host(PadData *d) {
  * tokens, re-read when it changes: button names (cross circle square triangle l1 r1 l2 r2 l3 r3
  * options touchpad touchpad_left touchpad_right up down left right) are held while listed;
  * touchpad defaults to a left-side click; lx= ly= rx= ry= (0..255) override
- * the sticks. An empty file releases everything. */
-static struct { uint32_t buttons; int stick[4]; int touch_side; float mouse[2]; } injected={0,{-1,-1,-1,-1},-1,{0,0}};
+ * the sticks. "enter" confirms a text dialog without sending a guest pad button.
+ * An empty file releases everything. */
+static struct { uint32_t buttons; int stick[4]; int touch_side; float mouse[2]; int ime_enter; }
+    injected={0,{-1,-1,-1,-1},-1,{0,0},0};
 static int replay_armed;      /* 1 while a BB_PAD_REPLAY recording plays, 2 once it ended */
 static uint64_t replay_start; /* 0: (re)start at the next sample */
 static void read_inject(void) {
@@ -1007,10 +1009,12 @@ static void read_inject(void) {
     static const char *sticks[]={"lx=","ly=","rx=","ry="};
     injected.buttons=0;
     injected.touch_side=-1;
+    injected.ime_enter=0;
     for (int i=0;i<4;++i) injected.stick[i]=-1;
     injected.mouse[0]=injected.mouse[1]=0.0f;
     char token[64];
     while (fscanf(f,"%63s",token)==1) {
+        if (!strcmp(token,"enter")) injected.ime_enter=1;
         if (!strcmp(token,"replay") && replay_armed!=1) { replay_armed=1; replay_start=0; } /* BB_PAD_REPLAY */
         if (!strcmp(token,"touchpad_left") || !strcmp(token,"touchpad_right")) {
             injected.buttons|=BTN_TOUCHPAD;
@@ -1097,6 +1101,17 @@ static void replay_sample(PadData *d) {
 /* After the menu or the text dialog closes, buttons still held (the Cross that accepted a
  * name) stay hidden until released: the game would take them as a new press. */
 static int hold_after_capture;
+int runtime_pad_ime_confirm_down(void) {
+    // The guest can stop polling its pad while the IME is open. Read from the
+    // IME status call using the same lock and file reader as the guest pad.
+    pthread_mutex_lock(&lock);
+    read_inject();
+    int pressed=injected.ime_enter || (injected.buttons & BTN_CROSS);
+    if (pressed) hold_after_capture=1;
+    pthread_mutex_unlock(&lock);
+    return pressed;
+}
+
 static void sample(PadData *d) {
     sample_host(d);
     if (bbgpu_overlay_captures_input()) { hold_after_capture=1; return; }

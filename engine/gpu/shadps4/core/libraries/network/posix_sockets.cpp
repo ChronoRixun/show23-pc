@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 #include <common/assert.h>
 #include "common/error.h"
@@ -174,6 +179,42 @@ static int Show23Unreachable() {
     return -1;
 }
 
+// Head-to-head test: BB_SHOW23_NETLOG=1 notes datagram traffic (the first 300 calls, then every
+// 500th) on stderr.
+static void Show23NetNote(const char* op, net_socket s, int socket_type, const sockaddr* peer,
+                          int len, int result, const void* = nullptr) {
+    static const bool enabled = [] {
+        const char* value = std::getenv("BB_SHOW23_NETLOG");
+        return value != nullptr && value[0] == '1';
+    }();
+    if (!enabled || socket_type == ORBIS_NET_SOCK_STREAM ||
+        socket_type == ORBIS_NET_SOCK_STREAM_P2P) {
+        return;
+    }
+    static std::atomic<int> count{0};
+    const int n = ++count;
+    if (n > 300 && n % 500 != 0) {
+        return;
+    }
+#ifdef _WIN32
+    const int error = result < 0 ? WSAGetLastError() : 0;
+#else
+    const int error = result < 0 ? errno : 0;
+#endif
+    char text[INET_ADDRSTRLEN] = "-";
+    int port = 0;
+    if (peer != nullptr && peer->sa_family == AF_INET) {
+        const auto* in = reinterpret_cast<const sockaddr_in*>(peer);
+        inet_ntop(AF_INET, &in->sin_addr, text, sizeof(text));
+        port = ntohs(in->sin_port);
+    }
+    std::fprintf(stderr, "Show23 net: %s socket %llu peer %s:%d len %d result %d error %d (#%d)\n",
+                 op, static_cast<unsigned long long>(s), text, port, len, result, error, n);
+#ifdef _WIN32
+    WSASetLastError(error);
+#endif
+}
+
 // Winsock can bind an unconnected datagram socket to the wildcard address implicitly.
 static bool Show23LocalDatagramEndpoint(net_socket s) {
     int type{};
@@ -192,7 +233,7 @@ static bool Show23LocalDatagramEndpoint(net_socket s) {
     }
     endpoint = {};
     endpoint.sin_family = AF_INET;
-    endpoint.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    endpoint.sin_addr.s_addr = Show23::InstanceAddress();
     if (::bind(s, raw, sizeof(endpoint)) == 0) {
         return true;
     }
@@ -223,12 +264,61 @@ int PosixSocket::Bind(const OrbisNetSockaddr* addr, u32 addrlen) {
     std::scoped_lock lock{m_mutex};
     sockaddr addr2;
     convertOrbisNetSockaddrToPosix(addr, &addr2);
+    if (Show23::VersusActive() && addr2.sa_family == AF_INET &&
+        (socket_type == ORBIS_NET_SOCK_DGRAM)) {
+        // --show23-versus: the direct mode's UDP socket (the game binds port 3450) is the only
+        // one allowed to reach the peer; show23_versus.cpp says where it binds.
+        auto* in = reinterpret_cast<sockaddr_in*>(&addr2);
+        u32 native_addr{};
+        u16 native_port{};
+        const int versus = Show23::VersusBind(in->sin_addr.s_addr, in->sin_port, native_addr,
+                                              native_port);
+        if (versus < 0) {
+            return Show23Unreachable();
+        }
+        if (versus > 0) {
+            in->sin_addr.s_addr = native_addr;
+            in->sin_port = native_port;
+            const int result = ::bind(sock, &addr2, sizeof(sockaddr_in));
+            show23_versus = result == 0;
+#ifdef _WIN32
+            if (result == 0) {
+                // A datagram sent before the peer's socket exists (one copy sets up its leg
+                // seconds before the other) would make the next receive fail with WSAECONNRESET
+                // (the port-unreachable answer); the head-to-head socket ignores those instead.
+                BOOL report = FALSE;
+                DWORD returned = 0;
+                WSAIoctl(sock, _WSAIOW(IOC_VENDOR, 12) /* SIO_UDP_CONNRESET */, &report,
+                         sizeof(report), nullptr, 0, &returned, nullptr, nullptr);
+            }
+#endif
+            if (result != 0) {
+#ifdef _WIN32
+                const int error = WSAGetLastError();
+#else
+                const int error = errno;
+#endif
+                std::printf("Show 23 versus: head-to-head bind failed (error %d)\n", error);
+                std::fflush(stdout);
+#ifdef _WIN32
+                WSASetLastError(error);
+#else
+                errno = error;
+#endif
+            }
+            return ConvertReturnErrorCode(result);
+        }
+    }
     if (Show23::LocalRequested() && !Show23Loopback(&addr2)) {
         auto* in = reinterpret_cast<sockaddr_in*>(&addr2);
         if (addr2.sa_family != AF_INET || in->sin_addr.s_addr != htonl(INADDR_ANY)) {
             return Show23Unreachable();
         }
-        in->sin_addr.s_addr = htonl(INADDR_LOOPBACK); // wildcard binds become loopback binds
+        in->sin_addr.s_addr = Show23::InstanceAddress(); // wildcard binds become loopback binds
+    } else if (Show23::LocalRequested() &&
+               reinterpret_cast<sockaddr_in*>(&addr2)->sin_addr.s_addr == htonl(INADDR_LOOPBACK)) {
+        // A second copy on one PC keeps its own address for the game's fixed ports.
+        reinterpret_cast<sockaddr_in*>(&addr2)->sin_addr.s_addr = Show23::InstanceAddress();
     }
     return ConvertReturnErrorCode(::bind(sock, &addr2, sizeof(sockaddr_in)));
 }
@@ -281,9 +371,102 @@ static int socket_is_ready(int sock, bool is_read = true) {
     return res;
 }
 
+// --show23-versus, the head-to-head socket's sends: only to the peer (show23_versus.cpp).
+// `to` is the guest's destination; `wire` gets the real one.
+static bool Show23VersusTo(const sockaddr* to, const void* data, int len, sockaddr_in& wire) {
+    if (to == nullptr || to->sa_family != AF_INET) {
+        Show23::VersusRefused("a send without an IPv4 destination");
+        return false;
+    }
+    const auto* in = reinterpret_cast<const sockaddr_in*>(to);
+    u32 address{};
+    u16 port{};
+    if (!Show23::VersusOutbound(in->sin_addr.s_addr, in->sin_port, data, len, address, port)) {
+        return false;
+    }
+    wire = {};
+    wire.sin_family = AF_INET;
+    wire.sin_addr.s_addr = address;
+    wire.sin_port = port;
+    return true;
+}
+
+static int Show23SetWouldBlock() {
+#ifdef _WIN32
+    WSASetLastError(WSAEWOULDBLOCK);
+#else
+    errno = EWOULDBLOCK;
+#endif
+    return -1;
+}
+
+// --show23-versus, the head-to-head socket's receives: reads datagrams until one from the peer
+// arrives; the others are dropped (counted) before the game sees them. Returns what recvfrom
+// returns (errors left in the socket error for ConvertReturnErrorCode); `from` is the sender
+// as the game should see it.
+static int Show23VersusReceive(net_socket sock, int socket_type, char* buf, int len,
+                               int posix_flags, bool dont_wait, sockaddr_in& from) {
+    for (;;) {
+        sockaddr_in source{};
+        socklen_t source_len = sizeof(source);
+        int res = ::recvfrom(sock, buf, len, posix_flags, reinterpret_cast<sockaddr*>(&source),
+                             &source_len);
+#ifdef _WIN32
+        const bool too_long = res < 0 && WSAGetLastError() == WSAEMSGSIZE;
+#else
+        const bool too_long = false;
+#endif
+        if (res < 0 && !too_long) {
+            return res;
+        }
+        const int got = too_long ? len : res;
+        u32 address = source.sin_addr.s_addr;
+        u16 port = source.sin_port;
+        if (source.sin_family == AF_INET && Show23::VersusInbound(address, port, buf, got)) {
+            from = source;
+            from.sin_addr.s_addr = address;
+            from.sin_port = port;
+#ifdef _WIN32
+            if (too_long) {
+                WSASetLastError(WSAEMSGSIZE);
+            }
+#endif
+            return res;
+        }
+        Show23NetNote("dropped", sock, socket_type, reinterpret_cast<const sockaddr*>(&source),
+                      len, got, buf);
+        if (posix_flags & MSG_PEEK) {
+            char discard[1];
+            ::recvfrom(sock, discard, sizeof(discard), 0, nullptr, nullptr);
+        }
+        if (dont_wait && socket_is_ready(sock, true) <= 0) {
+            return Show23SetWouldBlock();
+        }
+    }
+}
+
 int PosixSocket::SendMessage(const OrbisNetMsghdr* msg, int flags) {
     std::scoped_lock lock{m_mutex};
-    if (Show23::LocalRequested()) {
+    sockaddr_in versus_to{};
+    if (show23_versus) {
+        if (socket_type != ORBIS_NET_SOCK_DGRAM || msg == nullptr) {
+            Show23::VersusRefused("a non-datagram send");
+            return Show23Unreachable();
+        }
+        sockaddr to{};
+        if (msg->msg_name != nullptr) {
+            convertOrbisNetSockaddrToPosix(static_cast<const OrbisNetSockaddr*>(msg->msg_name), &to);
+        }
+        std::vector<char> packet;
+        for (int i = 0; i < msg->msg_iovlen; ++i) {
+            const char* base = static_cast<const char*>(msg->msg_iov[i].iov_base);
+            packet.insert(packet.end(), base, base + msg->msg_iov[i].iov_len);
+        }
+        if (!Show23VersusTo(msg->msg_name != nullptr ? &to : nullptr, packet.data(),
+                            static_cast<int>(packet.size()), versus_to)) {
+            return Show23Unreachable();
+        }
+    } else if (Show23::LocalRequested()) {
         sockaddr to{};
         if (msg != nullptr && msg->msg_name != nullptr) {
             convertOrbisNetSockaddrToPosix(static_cast<const OrbisNetSockaddr*>(msg->msg_name), &to);
@@ -304,6 +487,42 @@ int PosixSocket::SendMessage(const OrbisNetMsghdr* msg, int flags) {
     bool use_wsamsg =
         (socket_type == ORBIS_NET_SOCK_STREAM || socket_type == ORBIS_NET_SOCK_STREAM_P2P) &&
         msg->msg_iovlen > 1;
+
+    if (socket_type != ORBIS_NET_SOCK_STREAM && socket_type != ORBIS_NET_SOCK_STREAM_P2P) {
+        // A datagram is one packet: gather the buffers and send them to the named peer. The
+        // loop below sends each buffer on its own and ignores msg_name.
+        if (dontWait) {
+            int ready = socket_is_ready(sock, false);
+            if (ready <= 0)
+                return ready;
+        }
+        std::vector<char> packet;
+        for (int i = 0; i < msg->msg_iovlen; ++i) {
+            const char* base = static_cast<const char*>(msg->msg_iov[i].iov_base);
+            packet.insert(packet.end(), base, base + msg->msg_iov[i].iov_len);
+        }
+        int sent;
+        sockaddr addr{};
+        if (show23_versus) {
+            std::memcpy(&addr, &versus_to, sizeof(versus_to)); // the peer's real address
+        } else if (msg->msg_name != nullptr) {
+            convertOrbisNetSockaddrToPosix(static_cast<const OrbisNetSockaddr*>(msg->msg_name),
+                                           &addr);
+        }
+        const bool named = show23_versus || msg->msg_name != nullptr;
+        if (named) {
+            sent = ::sendto(sock, packet.data(), static_cast<int>(packet.size()), 0, &addr,
+                            sizeof(sockaddr_in));
+        } else {
+            sent = ::send(sock, packet.data(), static_cast<int>(packet.size()), 0);
+        }
+        if (show23_versus && sent == static_cast<int>(packet.size())) {
+            Show23::VersusSent();
+        }
+        Show23NetNote("sendmsg", sock, socket_type, named ? &addr : nullptr,
+                      static_cast<int>(packet.size()), sent, packet.data());
+        return ConvertReturnErrorCode(sent);
+    }
 
     for (int i = 0; i < msg->msg_iovlen; ++i) {
         char* buf = (char*)msg->msg_iov[i].iov_base;
@@ -371,7 +590,17 @@ int PosixSocket::SendPacket(const void* msg, u32 len, int flags, const OrbisNetS
     }
 #endif
     const auto posix_flags = convertOrbisFlagsToPosix(socket_type, flags);
-    if (Show23::LocalRequested()) {
+    sockaddr_in versus_to{};
+    if (show23_versus) {
+        sockaddr dest{};
+        if (to != nullptr) {
+            convertOrbisNetSockaddrToPosix(to, &dest);
+        }
+        if (!Show23VersusTo(to != nullptr ? &dest : nullptr, msg, static_cast<int>(len),
+                            versus_to)) {
+            return Show23Unreachable();
+        }
+    } else if (Show23::LocalRequested()) {
         sockaddr dest{};
         convertOrbisNetSockaddrToPosix(to, &dest);
         if (!(to != nullptr ? Show23Loopback(&dest) : Show23LoopbackPeer(sock)) ||
@@ -379,12 +608,28 @@ int PosixSocket::SendPacket(const void* msg, u32 len, int flags, const OrbisNetS
             return Show23Unreachable();
         }
     }
-    if (to == nullptr) {
+    // The head-to-head socket always names its destination: the peer's real address.
+    const bool named = show23_versus || to != nullptr;
+    const auto destination = [&](sockaddr& addr) {
+        if (show23_versus) {
+            std::memcpy(&addr, &versus_to, sizeof(versus_to));
+        } else if (to != nullptr) {
+            convertOrbisNetSockaddrToPosix(to, &addr);
+        }
+    };
+    const int destination_len = show23_versus ? static_cast<int>(sizeof(sockaddr_in))
+                                              : static_cast<int>(tolen);
+    if (!named) {
         res = send(sock, (const char*)msg, len, posix_flags);
+        Show23NetNote("send", sock, socket_type, nullptr, static_cast<int>(len), res, msg);
     } else {
         sockaddr addr{};
-        convertOrbisNetSockaddrToPosix(to, &addr);
-        res = sendto(sock, (const char*)msg, len, posix_flags, &addr, tolen);
+        destination(addr);
+        res = sendto(sock, (const char*)msg, len, posix_flags, &addr, destination_len);
+        Show23NetNote("sendto", sock, socket_type, &addr, static_cast<int>(len), res, msg);
+    }
+    if (show23_versus && res == static_cast<int>(len)) {
+        Show23::VersusSent();
     }
     return ConvertReturnErrorCode(res);
 }
@@ -401,6 +646,52 @@ int PosixSocket::ReceiveMessage(OrbisNetMsghdr* msg, int flags) {
     bool use_wsarecvmsg =
         (socket_type == ORBIS_NET_SOCK_STREAM || socket_type == ORBIS_NET_SOCK_STREAM_P2P) &&
         msg->msg_iovlen > 1;
+
+    if (socket_type != ORBIS_NET_SOCK_STREAM && socket_type != ORBIS_NET_SOCK_STREAM_P2P) {
+        // A datagram is one packet: read it whole, spread it over the buffers and report the
+        // sender. The loop below reads one packet per buffer and leaves msg_name unset.
+        if (dontWait) {
+            int ready = socket_is_ready(sock, true);
+            if (ready <= 0)
+                return ready;
+        }
+        size_t room = 0;
+        for (int i = 0; i < msg->msg_iovlen; ++i) {
+            room += msg->msg_iov[i].iov_len;
+        }
+        std::vector<char> packet(room ? room : 1);
+        sockaddr addr{};
+        socklen_t addrlen = sizeof(addr);
+        int received;
+        if (show23_versus) {
+            sockaddr_in from{};
+            received = Show23VersusReceive(sock, socket_type, packet.data(),
+                                           static_cast<int>(packet.size()), 0, dontWait, from);
+            std::memcpy(&addr, &from, sizeof(from));
+        } else {
+            received = ::recvfrom(sock, packet.data(), static_cast<int>(packet.size()), 0, &addr,
+                                  &addrlen);
+        }
+        Show23NetNote("recvmsg", sock, socket_type, received >= 0 ? &addr : nullptr,
+                      static_cast<int>(packet.size()), received, packet.data());
+        if (received == SOCKET_ERROR) {
+            if (WSAGetLastError() != WSAEMSGSIZE)
+                return ConvertReturnErrorCode(received);
+            received = static_cast<int>(packet.size()); // the packet was longer than the buffers
+        }
+        size_t offset = 0;
+        for (int i = 0; i < msg->msg_iovlen && offset < static_cast<size_t>(received); ++i) {
+            const size_t part =
+                std::min<size_t>(msg->msg_iov[i].iov_len, static_cast<size_t>(received) - offset);
+            std::memcpy(msg->msg_iov[i].iov_base, packet.data() + offset, part);
+            offset += part;
+        }
+        if (msg->msg_name != nullptr && msg->msg_namelen >= sizeof(OrbisNetSockaddrIn)) {
+            convertPosixSockaddrToOrbis(&addr, static_cast<OrbisNetSockaddr*>(msg->msg_name));
+            msg->msg_namelen = sizeof(OrbisNetSockaddrIn);
+        }
+        return received;
+    }
 
     for (int i = 0; i < msg->msg_iovlen; ++i) {
         char* buf = (char*)msg->msg_iov[i].iov_base;
@@ -472,16 +763,34 @@ int PosixSocket::ReceivePacket(void* buf, u32 len, int flags, OrbisNetSockaddr* 
     }
 #endif
     const auto posix_flags = convertOrbisFlagsToPosix(socket_type, flags);
+    if (show23_versus) {
+        sockaddr_in source{};
+        res = Show23VersusReceive(sock, socket_type, static_cast<char*>(buf), static_cast<int>(len),
+                                  posix_flags, (flags & ORBIS_NET_MSG_DONTWAIT) != 0, source);
+        Show23NetNote(from != nullptr ? "recvfrom" : "recv", sock, socket_type,
+                      res >= 0 ? reinterpret_cast<const sockaddr*>(&source) : nullptr,
+                      static_cast<int>(len), res, buf);
+        if (res > 0 && from != nullptr) {
+            convertPosixSockaddrToOrbis(reinterpret_cast<sockaddr*>(&source), from);
+            if (fromlen != nullptr) {
+                *fromlen = sizeof(OrbisNetSockaddrIn);
+            }
+        }
+        return ConvertReturnErrorCode(res);
+    }
     if (Show23::LocalRequested() && !Show23LocalDatagramEndpoint(sock)) {
         return Show23Unreachable();
     }
     if (from == nullptr) {
         res = recv(sock, (char*)buf, len, posix_flags);
+        Show23NetNote("recv", sock, socket_type, nullptr, static_cast<int>(len), res, buf);
     } else {
         sockaddr addr{};
         socklen_t addrlen = sizeof(addr);
         res = recvfrom(sock, (char*)buf, len, posix_flags, &addr,
                        (fromlen && *fromlen <= sizeof(addr) ? (socklen_t*)fromlen : &addrlen));
+        Show23NetNote("recvfrom", sock, socket_type, res >= 0 ? &addr : nullptr,
+                      static_cast<int>(len), res, buf);
         if (res > 0)
             convertPosixSockaddrToOrbis(&addr, from);
     }
@@ -522,6 +831,12 @@ int PosixSocket::Connect(const OrbisNetSockaddr* addr, u32 namelen) {
     std::scoped_lock lock{m_mutex};
     sockaddr addr2;
     convertOrbisNetSockaddrToPosix(addr, &addr2);
+    if (show23_versus) {
+        // The game's direct mode names the peer on every send; a connected head-to-head
+        // socket would bypass the per-datagram check.
+        Show23::VersusRefused("connect");
+        return Show23Unreachable();
+    }
     if (Show23::LocalRequested() && !Show23Loopback(&addr2)) {
         LOG_INFO(Lib_Net, "Show 23 local: connect outside loopback refused");
         return Show23Unreachable();
@@ -549,6 +864,10 @@ int PosixSocket::GetSocketAddress(OrbisNetSockaddr* name, u32* namelen) {
         *namelen = sizeof(sockaddr_in);
     }
     int res = getsockname(sock, &addr, (socklen_t*)namelen);
+    if (res >= 0 && show23_versus && addr.sa_family == AF_INET) {
+        // The game bound its fixed port; --show23-versus-port may have moved it on the wire.
+        reinterpret_cast<sockaddr_in*>(&addr)->sin_port = htons(3450);
+    }
     if (res >= 0) {
         convertPosixSockaddrToOrbis(&addr, name);
         *namelen = sizeof(OrbisNetSockaddrIn);

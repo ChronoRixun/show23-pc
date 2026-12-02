@@ -21,4 +21,30 @@ bool LocalRequested();
 bool LocalActive();
 // Loopback names for the game's service hosts; false for anything else.
 bool ResolveLoopback(std::string_view host, u32& address_nbo);
+// Head-to-head test, two copies on one PC: this copy's own loopback address in network byte
+// order. 127.0.0.1 unless BB_SHOW23_BIND names another 127.x.y.z address. The game's direct
+// mode binds the same UDP port in host and joiner, so each copy needs its own address.
+u32 InstanceAddress();
+// The same address as text ("127.0.0.1").
+const char* InstanceAddressText();
+
+// Head-to-head (--show23-versus, bbnet/show23_versus.cpp). Everything below is inert unless the
+// option was given; addresses and ports are in network byte order.
+bool VersusActive();
+// A datagram bind of the guest to (addr, port). 0: not the head-to-head socket, the local-mode
+// rules apply; 1: it is, bind (native_addr, native_port) instead; -1: refuse the bind.
+int VersusBind(u32 guest_addr, u16 guest_port, u32& native_addr, u16& native_port);
+// A datagram arrived on the head-to-head socket. True: give it to the game, with (addr, port)
+// changed to what the game should see; false: dropped and counted.
+bool VersusInbound(u32& addr, u16& port, const void* data, int size);
+// The game sends a datagram on the head-to-head socket to (addr, port). True: send it to
+// (wire_addr, wire_port); false: refused and counted.
+bool VersusOutbound(u32 addr, u16 port, const void* data, int size, u32& wire_addr,
+                    u16& wire_port);
+// A datagram that VersusOutbound allowed has left (or was queued by the delay switch).
+void VersusSent();
+// A refused operation on the head-to-head socket (connect, send without an address).
+void VersusRefused(const char* what);
+// Join: the host's address literal, exactly as given, resolves to itself. Nothing else.
+bool VersusResolvePeer(std::string_view host, u32& address);
 } // namespace Show23

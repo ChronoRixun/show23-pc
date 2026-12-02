@@ -104,6 +104,9 @@ struct PosixSocket : public Socket {
     int sockopt_ip_maxttl = 0;
     int sockopt_tcp_mss_to_advertise = 0;
     int socket_type;
+    // Show 23 head-to-head (--show23-versus): this is the direct-mode UDP socket, the only one
+    // that may talk to the peer (posix_sockets.cpp, bbnet/show23_versus.cpp).
+    bool show23_versus = false;
     explicit PosixSocket(int domain, int type, int protocol)
         : Socket(domain, type, protocol), sock(socket(domain, type, protocol)) {
         socket_type = type;

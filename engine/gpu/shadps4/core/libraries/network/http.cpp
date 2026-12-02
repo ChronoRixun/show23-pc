@@ -948,18 +948,21 @@ static s32 RunRealHttpRequest(const SendRequestPlan& plan_in, HttpResponse& out_
         if (Show23::LocalRequested()) {
             // show23-online-spike (emulator fork 523d2739): every request goes to the local
             // service. Loopback stays as it is; any other host is carried to the web listener
-            // as /__host/<host><path> over plain HTTP.
+            // as /__host/<host><path> over plain HTTP. The listener is on the copy's own address
+            // (127.0.0.1 unless BB_SHOW23_BIND names another one).
             u32 literal{};
             const bool local = (plan.host == "localhost" || plan.host.starts_with("127.")) &&
                                Show23::ResolveLoopback(plan.host, literal);
             if (!local) {
-                LOG_INFO(Lib_Http, "Show 23 local: {}://{}{} -> 127.0.0.1:{}", plan.scheme,
-                         plan.host, plan.path, Show23::LocalWebPort);
+                LOG_INFO(Lib_Http, "Show 23 local: {}://{}{} -> {}:{}", plan.scheme, plan.host,
+                         plan.path, Show23::InstanceAddressText(), Show23::LocalWebPort);
                 plan.path = "/__host/" + plan.host + plan.path;
                 plan.scheme = "http";
                 plan.port = Show23::LocalWebPort;
+                plan.host = Show23::InstanceAddressText();
+            } else if (plan.host == "localhost") {
+                plan.host = Show23::InstanceAddressText(); // a 127.x.y.z literal stays as it is
             }
-            plan.host = "127.0.0.1";
         }
         if (plan.scheme == "https" && !ORBIS_HTTP_HAS_HTTPS) {
             LOG_ERROR(Lib_Http, "HTTPS request but cpp-httplib lacks OpenSSL support");

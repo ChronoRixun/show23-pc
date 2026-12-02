@@ -53,6 +53,9 @@ static u32 Show23GfxFlags(const Shader::Info& info) {
     if (Show23Gfx::AtomicCas() && u32(info.pgm_hash) == Show23Gfx::SurfaceShader) {
         flags |= Show23Gfx::CacheAtomicCasFlag; // cd1d7dec: slot reservation by compare-exchange
     }
+    if (Show23Gfx::HasInPlaceSkinning(info.pgm_hash)) {
+        flags |= Show23Gfx::CacheSkinningMorphFlag;
+    }
     return flags;
 }
 static u32 BinaryVersionFor(const Shader::Info& info) {
@@ -62,6 +65,10 @@ static u32 BinaryVersionFor(const Shader::Info& info) {
 /// LDS barriers get a new name, so their binaries cached before the fix are not found and only
 /// those shaders recompile.
 static std::string ShaderBinaryName(u64 pgm_hash, size_t perm_idx) {
+    if (Show23Gfx::HasInPlaceSkinning(pgm_hash)) {
+        // Metadata and SPIR-V are separate cache writes. Keep the old binary usable on rollback.
+        return fmt::format("{:#018x}_{}_coherent_morph", pgm_hash, perm_idx);
+    }
     return fmt::format("{:#018x}_{}{}", pgm_hash, perm_idx,
                        Shader::Optimization::MultiwaveLdsBarriers(pgm_hash) ? "_lds4" : "");
 }

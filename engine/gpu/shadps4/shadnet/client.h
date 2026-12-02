@@ -45,6 +45,13 @@ static constexpr u32 SHAD_CONNECT_RETRY_BACKOFF_MS =
 static constexpr u32 SHAD_PROTOCOL_VERSION = 1;
 static constexpr u32 SHAD_MAX_PACKET_SIZE = 0x800000; // 8 MiB
 
+constexpr std::optional<u32> PacketPayloadSize(u32 total_size) {
+    if (total_size < SHAD_HEADER_SIZE || total_size > SHAD_MAX_PACKET_SIZE) {
+        return std::nullopt;
+    }
+    return total_size - SHAD_HEADER_SIZE;
+}
+
 // Protocol enumerations (must match shadnet server protocol.h)
 enum class PacketType : u8 {
     Request = 0,

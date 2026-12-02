@@ -664,7 +664,11 @@ s32 sendRequest(s64 request_id, s32 part_index, void* data, u64 data_size,
         return result;
     }
 
-    const char* local_web_api = Show23::LocalActive() ? "http://127.0.0.1:10080" : nullptr;
+    // The local web listener is on the copy's own address (127.0.0.1 unless BB_SHOW23_BIND).
+    static const std::string local_web_url = std::string("http://") +
+                                             Show23::InstanceAddressText() + ":" +
+                                             std::to_string(Show23::LocalWebPort);
+    const char* local_web_api = Show23::LocalActive() ? local_web_url.c_str() : nullptr;
     if (!EmulatorSettings.IsShadNetEnabled() && local_web_api == nullptr) {
         LOG_INFO(Lib_NpWebApi2, "Cannot send request, you are not signed in to shadNet");
         request->RemoveUser();

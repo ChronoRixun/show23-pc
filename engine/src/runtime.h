@@ -88,6 +88,7 @@ uintptr_t runtime_mlb_resolve(const char *name);
 uintptr_t runtime_imagedec_resolve(const char *name);
 void runtime_audio_report(void);
 uintptr_t runtime_pad_resolve(const char *name);
+int runtime_pad_ime_confirm_down(void);
 void runtime_pad_report(void);
 int runtime_pad_tool(int test, int strength);
 uintptr_t runtime_rtc_resolve(const char *name);

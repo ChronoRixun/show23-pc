@@ -634,6 +634,7 @@ int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, Or
     auto find_id = [&](OrbisNetId id) {
         return std::ranges::find_if(epoll->events, [&](auto& el) { return el.first == id; });
     };
+    std::scoped_lock epoll_guard{*epoll->lock};   // bbport: against a concurrent sceNetEpollWait
 
     switch (op) {
     case ORBIS_NET_EPOLL_CTL_ADD: {
@@ -665,8 +666,10 @@ int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, Or
 #ifndef __FreeBSD__
             epoll_event native_event = {.events = ConvertEpollEventsIn(event->events),
                                         .data = {.fd = id}};
-            ASSERT(epoll_ctl(epoll->epoll_fd, EPOLL_CTL_ADD, *native_handle, &native_event) == 0);
+            // bbport: listed before the native add, so a wait on another thread that sees the native
+            // event always finds it (S6, 2026-11-30: "sceNetEpollWait: Assertion Failed" at JoinMatch)
             epoll->events.emplace_back(id, *event);
+            ASSERT(epoll_ctl(epoll->epoll_fd, EPOLL_CTL_ADD, *native_handle, &native_event) == 0);
 #endif
             break;
         }
@@ -824,7 +827,11 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
     LOG_DEBUG(Lib_Net, "called, epollid = {} ({}), maxevents = {}, timeout = {}", epollid,
               epoll->name, maxevents, timeout);
 
-    int sockets_waited_on = (epoll->events.size() - epoll->async_resolutions.size()) > 0;
+    int sockets_waited_on = 0;
+    {
+        std::scoped_lock epoll_guard{*epoll->lock};
+        sockets_waited_on = (epoll->events.size() - epoll->async_resolutions.size()) > 0;
+    }
 
     std::vector<epoll_event> native_events{static_cast<size_t>(maxevents)};
     int result = ORBIS_OK;
@@ -860,13 +867,20 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
     } else if (result == 0) {
         LOG_TRACE(Lib_Net, "timed out");
     } else {
-        for (; i < result; ++i) {
-            const auto& current_event = native_events[i];
-            LOG_DEBUG(Lib_Net, "native_event[{}] = ( .events = {}, .data = {:#x} )", i,
+        // bbport: an event for an id removed meanwhile (sceNetEpollControl DEL on another thread) is
+        // dropped instead of asserting; the returned events stay packed.
+        std::scoped_lock epoll_guard{*epoll->lock};
+        for (int n = 0; n < result; ++n) {
+            const auto& current_event = native_events[n];
+            LOG_DEBUG(Lib_Net, "native_event[{}] = ( .events = {}, .data = {:#x} )", n,
                       current_event.events, current_event.data.u64);
             const auto it = std::ranges::find_if(
                 epoll->events, [&](auto& el) { return el.first == current_event.data.fd; });
-            ASSERT(it != epoll->events.end());
+            if (it == epoll->events.end()) {
+                LOG_WARNING(Lib_Net, "event for id {} that is no longer in the epoll: dropped",
+                            current_event.data.fd);
+                continue;
+            }
             events[i] = {
                 .events = ConvertEpollEventsOut(current_event.events),
                 .ident = static_cast<u64>(current_event.data.fd),
@@ -874,10 +888,12 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
             };
             LOG_DEBUG(Lib_Net, "event[{}] = ( .events = {:#x}, .ident = {}, .data = {:#x} )", i,
                       events[i].events, events[i].ident, events[i].data.data_u64);
+            ++i;
         }
     }
 
     if (result >= 0) {
+        std::scoped_lock epoll_guard{*epoll->lock};
         while (!epoll->async_resolutions.empty()) {
             if (i == maxevents) {
                 break;
@@ -898,7 +914,9 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
 
             const auto it =
                 std::ranges::find_if(epoll->events, [&](auto& el) { return el.first == rid; });
-            ASSERT(it != epoll->events.end());
+            if (it == epoll->events.end()) {
+                continue;   // bbport: removed meanwhile
+            }
             events[i] = {
                 .events = ORBIS_NET_EPOLLDESCID,
                 .ident = static_cast<u64>(rid),

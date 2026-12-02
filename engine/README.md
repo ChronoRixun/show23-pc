@@ -62,6 +62,33 @@ All changes are for MLB The Show 23 and are off for other games unless stated.
 - **Repository-relative source paths.** `BB_PREFIX_MAP` (on by default) records source file
   names relative to this folder, so a release build carries no folders of the build machine.
 
+Added for the head-to-head beta (0.3.0-beta.1):
+
+- **Head-to-head from the game's own menus.** With `--show23-pvp` (only together with
+  `--show23-local-ca`) the engine lets the game's own Online Rated and Diamond Dynasty online menus
+  start a match that the local server pairs. The game's match traffic goes through a tunnel to the
+  pairing service's relay (protocol 3: hello, challenge, proof, tagged sessions); the game is given
+  a made-up peer address and its match socket is locked to that tunnel. A match ends for the
+  engine when the game closes its own game-control stream
+  (`gpu/bbnet/show23_pvp.cpp`, `show23_relay.cpp`, `show23_versus.cpp` and their `*_rule.h`
+  files, `gpu/bbnet/show23_local.cpp`, `src/probe.c`).
+- **Player name.** The engine publishes the launcher's player name next to `bbport.ini` so the
+  local server can show it to the opponent (`gpu/bbnet/show23_player_name.cpp`).
+- **Sockets.** Datagram send and receive on Windows handle one packet per call with the
+  destination and sender kept, and socket registration and event delivery in `epoll` are
+  synchronized (`gpu/shadps4/core/libraries/network/`).
+- **Second copy on one PC (testing).** `BB_SHOW23_BIND` gives a copy its own loopback address
+  inside 127.0.0.0/8 (anything else falls back to 127.0.0.1).
+- **shadNet packet size.** The size of a server information packet is checked before its buffer
+  is allocated (`gpu/shadps4/shadnet/client.cpp`).
+- **Scripted text dialog.** Scripted test runs can confirm the game's text dialog with Cross or
+  Enter (`src/runtime_pad.c`, `src/runtime_services.c`, `gpu/shim/window.cpp`).
+- **Player models on some RTX 50-series drivers.** One skinning shader reads data that another
+  binding of the same shader overwrites; that read is now marked coherent, which fixes stretched
+  triangles and missing uniforms seen on an RTX 5060 Ti
+  (`gpu/shadps4/shader_recompiler/backend/spirv/spirv_emit_context.cpp`, gated to Show 23 in
+  `gpu/shim/core/show23_gfx.h`).
+
 Differences from the source branch's tree, made when it was imported here:
 
 - the submodules are declared in the repository's top-level `.gitmodules` (same URLs, same pinned

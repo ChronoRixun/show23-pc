@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include <new>
 #include <thread>
 
 #include "client.h"
@@ -226,16 +228,16 @@ void ShadNetClient::ReaderThread() {
         const u32 total_sz = GetLE32(hdr + 3);
         const u64 pkt_id = GetLE64(hdr + 7);
 
-        if (total_sz < SHAD_HEADER_SIZE || total_sz > SHAD_MAX_PACKET_SIZE) {
+        const auto payload_sz = PacketPayloadSize(total_sz);
+        if (!payload_sz) {
             LOG_ERROR(ShadNet, "Corrupt packet (total_sz={})", total_sz);
             m_state = ShadNetState::FailureProtocol;
             break;
         }
         std::vector<u8> payload;
-        const u32 payload_sz = total_sz - static_cast<u32>(SHAD_HEADER_SIZE);
-        if (payload_sz > 0) {
-            payload.resize(payload_sz);
-            if (!RecvN(payload.data(), payload_sz)) {
+        if (*payload_sz > 0) {
+            payload.resize(*payload_sz);
+            if (!RecvN(payload.data(), *payload_sz)) {
                 if (!m_terminate)
                     LOG_WARNING(ShadNet, "Reader payload recv failed");
                 break;
@@ -392,15 +394,29 @@ bool ShadNetClient::DoConnect() {
         return false;
     }
     const u32 total_sz = GetLE32(hdr + 3);
-    const u32 payload_sz = (total_sz > SHAD_HEADER_SIZE) ? total_sz - SHAD_HEADER_SIZE : 0;
-    std::vector<u8> si_payload(payload_sz);
-    if (payload_sz > 0 && !RecvN(si_payload.data(), payload_sz)) {
+    const auto payload_sz = PacketPayloadSize(total_sz);
+    if (!payload_sz) {
+        LOG_ERROR(ShadNet, "Corrupt ServerInfo packet (total_sz={})", total_sz);
+        DoDisconnect();
+        m_state = ShadNetState::FailureProtocol;
+        return false;
+    }
+    std::vector<u8> si_payload;
+    try {
+        si_payload.resize(*payload_sz);
+    } catch (const std::bad_alloc&) {
+        DoDisconnect();
+        m_state = ShadNetState::FailureServerInfo;
+        std::fputs("shadNet: could not allocate the ServerInfo payload\n", stderr);
+        return false;
+    }
+    if (*payload_sz > 0 && !RecvN(si_payload.data(), *payload_sz)) {
         LOG_ERROR(ShadNet, "Timeout reading ServerInfo payload");
         DoDisconnect();
         m_state = ShadNetState::FailureServerInfo;
         return false;
     }
-    if (payload_sz >= 4) {
+    if (*payload_sz >= 4) {
         const u32 server_ver = GetLE32(si_payload.data());
         m_server_protocol_version.store(server_ver);
         if (server_ver != SHAD_PROTOCOL_VERSION) {

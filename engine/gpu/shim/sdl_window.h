@@ -32,6 +32,7 @@ public:
     bool PollEvents();
     /// Keyboard text entry for the system IME dialog; typed text shows in the title bar.
     void BeginTextInput(const std::string& initial, const std::string& prompt);
+    void RequestTextInputAccept();
     /// 0 while typing, 1 confirmed (Enter), 2 cancelled (Escape); text is UTF-8.
     int PollTextInput(std::string& text);
 
@@ -39,9 +40,10 @@ private:
     std::atomic<s32> width, height;
     std::atomic<bool> is_open{true};
     std::mutex text_mutex;
-    bool text_requested{}, text_active{};
+    bool text_requested{}, text_active{}, text_accept_requested{};
     int text_state{};
     std::string text, text_prompt, base_title;
+    void FinishTextInput(int state);
     void UpdateTextTitle();
     SDL_Window* window{};
     WindowSystemInfo window_info{};
