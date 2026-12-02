@@ -6,6 +6,8 @@ This project runs your own copy of the PlayStation 4 game *MLB The Show 23* (`CU
 
 **Status: 0.2.10 (Stable), 0.3.0-beta.1 (Beta) with [head-to-head play over the internet](#head-to-head-beta).** The recommended way to play is the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher) 1.1.0 or later, one launcher with a tile per game. Download its Windows native portable ZIP from its [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases) and follow its [player guide](https://github.com/ChronoRixun/show-pc-launcher#for-players). It bundles this repository's server and the native game engine built from [`engine/`](engine/README.md), and takes newer engine and server sets from this repository's `set-v` releases: **Check for updates**, then **Download** and **Update engine and server** under Settings > Updates install 0.2.10. The older [show23-pc launcher](https://github.com/ChronoRixun/show23-pc-launcher/releases) is still updated: 0.2.8 on the Stable channel, and 0.3.0-beta.2 on the Beta channel offers the move to the show-pc launcher. This repository holds the native game engine's source, the server, the developer tools and the design notes. See [docs/status.md](docs/status.md) for what has been seen working in the game and [docs/roadmap.md](docs/roadmap.md) for what comes next.
 
+**Community:** join [The Show PC Community on Discord](https://discord.gg/uJ729Q9TYJ) for help, news and opponents for the head-to-head beta.
+
 ## What you will need
 
 - Windows 10 or 11, 64-bit, and a graphics card with Vulkan support and current drivers.
@@ -118,7 +120,7 @@ Custom crests show blank.
 - Lag depends on the distance between both players and the service, which is hosted in the United States. Tell us how it plays where you are.
 - The service runs on one home server and may be offline for maintenance at times.
 
-Please report how your matches go with the **Head-to-head (beta)** issue form, including when it worked.
+Please report how your matches go with the **Head-to-head (beta)** issue form, including when it worked. To find an opponent, post in **#find-a-match** on [Discord](https://discord.gg/uJ729Q9TYJ).
 
 ## Where your files are
 
@@ -148,7 +150,7 @@ The card import is optional and uses the publisher's public website from the pla
 
 ## Reporting problems
 
-Use the [issue forms here](https://github.com/ChronoRixun/show23-pc/issues/new/choose). Each form asks for the details that help:
+Use the [issue forms here](https://github.com/ChronoRixun/show23-pc/issues/new/choose). For quick questions, ask on [Discord](https://discord.gg/uJ729Q9TYJ). Each form asks for the details that help:
 
 - **Something broke in the game:** a crash, a freeze, a graphics problem, or a Diamond Dynasty screen that will not load.
 - **Head-to-head (beta):** how a match went, good or bad.
