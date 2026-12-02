@@ -1,0 +1,67 @@
+name: Something broke in the game
+description: A crash, a freeze, a graphics or sound problem, or a Diamond Dynasty screen that will not load.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Never attach game files, keys, certificates or account details. Logs are fine.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it happen?
+      options:
+        - Diamond Dynasty (a menu, pack, program, mode or reward screen)
+        - During a game (on the field)
+        - Road to the Show
+        - March to October or Franchise
+        - Main menu or loading
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what you saw instead. Screenshots help.
+      placeholder: "Diamond Dynasty > Programs > Team Affinity > AL East: the screen stays on the loading spinner."
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen again if you repeat the steps?
+      options:
+        - "Yes, every time"
+        - "Sometimes"
+        - "It happened once"
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Launcher and engine/server version
+      description: The launcher shows both under Settings > Updates.
+      placeholder: "show-pc launcher 1.1.0, engine and server 0.2.10"
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: Your PC
+      description: Windows version, graphics card and driver version.
+      placeholder: "Windows 11, NVIDIA RTX 3070, driver 572.16"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Drag in the newest server-*.log and engine-*.log from your install's data/logs folder. Check them for your Windows user name first.
+  - type: checkboxes
+    id: own
+    attributes:
+      label: Checks
+      options:
+        - label: I play my own copy of MLB The Show 23, and this report contains no game files, keys or account details.
+          required: true

@@ -4,7 +4,7 @@ MLB The Show 23 on PC, with a local stand-in for the online card mode.
 
 This project runs your own copy of the PlayStation 4 game *MLB The Show 23* (`CUSA35521`) on a Windows PC through a native game engine based on [mlb_pc](https://github.com/victorgbd/mlb_pc), whose source is in [`engine/`](engine/README.md). It also includes a small server that runs on your own machine and answers the game where the publisher's servers used to, so that Diamond Dynasty and its single-player modes keep working now those servers are gone.
 
-**Status: 0.2.10.** The recommended way to play is the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher) 1.0.0, one launcher with a tile per game. Download its Windows native portable ZIP from its [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases) and follow its [player guide](https://github.com/ChronoRixun/show-pc-launcher#for-players). It bundles this repository's server and the native game engine built from [`engine/`](engine/README.md), and takes newer engine and server sets from this repository's `set-v` releases: **Check for updates**, then **Download** and **Update engine and server** under Settings > Updates install 0.2.10. The older [show23-pc launcher](https://github.com/ChronoRixun/show23-pc-launcher/releases) is still updated: 0.2.8 on the Stable channel, and 0.3.0-beta.2 on the Beta channel offers the move to the show-pc launcher. This repository holds the native game engine's source, the server, the developer tools and the design notes. See [docs/status.md](docs/status.md) for what has been seen working in the game and [docs/roadmap.md](docs/roadmap.md) for what comes next.
+**Status: 0.2.10 (Stable), 0.3.0-beta.1 (Beta) with [head-to-head play over the internet](#head-to-head-beta).** The recommended way to play is the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher) 1.1.0 or later, one launcher with a tile per game. Download its Windows native portable ZIP from its [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases) and follow its [player guide](https://github.com/ChronoRixun/show-pc-launcher#for-players). It bundles this repository's server and the native game engine built from [`engine/`](engine/README.md), and takes newer engine and server sets from this repository's `set-v` releases: **Check for updates**, then **Download** and **Update engine and server** under Settings > Updates install 0.2.10. The older [show23-pc launcher](https://github.com/ChronoRixun/show23-pc-launcher/releases) is still updated: 0.2.8 on the Stable channel, and 0.3.0-beta.2 on the Beta channel offers the move to the show-pc launcher. This repository holds the native game engine's source, the server, the developer tools and the design notes. See [docs/status.md](docs/status.md) for what has been seen working in the game and [docs/roadmap.md](docs/roadmap.md) for what comes next.
 
 ## What you will need
 
@@ -29,20 +29,21 @@ This repository contains **no game files**: no executables, art, audio, rosters,
 |---|---|---|
 | [`engine/`](engine/README.md) | The native game engine: the source of the `bb-probe.exe` the launcher ships, its preparation scripts and build script. It is based on [mlb_pc](https://github.com/victorgbd/mlb_pc) and keeps that project's licence and credits. Third-party libraries it uses are git submodules or keep their own licence files. | GPL-2.0-or-later ([`engine/LICENSE`](engine/LICENSE)) |
 | [`server/`](server/README.md) | The local server and its authored content | MIT ([`LICENSE`](LICENSE)) |
+| [`pvp-service/`](pvp-service/README.md) | The public pairing and relay service for head-to-head matches (it runs on a server, not on your PC) | MIT ([`pvp-service/LICENSE`](pvp-service/LICENSE)) |
 | [`tools/`](tools/README.md) | Read-only developer utilities | MIT ([`LICENSE`](LICENSE)) |
 | [`builder/`](builder/README.md), [`docs/`](docs/) | Notes on the Set up flow, the design and the rules for this repository | MIT ([`LICENSE`](LICENSE)) |
 
-The top-level [`LICENSE`](LICENSE) covers everything outside `engine/`.
+The top-level [`LICENSE`](LICENSE) covers everything outside `engine/` and `pvp-service/`, which carry their own.
 
 More detail is in [docs/architecture.md](docs/architecture.md). Updates, the Stable and Beta channels and mods are described in [docs/launcher.md](docs/launcher.md).
 
 ## Set up and play
 
-1. Extract the entire `*-win64-native-portable.zip` into a new folder. Keep `show23-pc.exe` and the `show23-pc` folder together.
-2. Run `show23-pc.exe`, choose **Set up**, select your game files and pick a fresh install folder. You can reuse your unpacked game files.
+1. Extract the entire `show-pc-*-win64-native-portable.zip` into a new folder and run `show-pc.exe`.
+2. On the MLB The Show 23 tile, choose **Set up**, select your game files and pick a fresh install folder. You can reuse your unpacked game files. Already using show23-pc? Use **Settings > Import from show23-pc** instead.
 3. Press **Play**. The first launch prepares game files and can take a few minutes. Later launches are quicker. Closing the game also stops the local server.
 
-These steps are for show23-pc-launcher. With the show-pc launcher, extract its ZIP, run `show-pc.exe` and choose **Set up**, or **Settings > Import from show23-pc** if you already use show23-pc.
+With the older show23-pc-launcher the steps are the same, with `show23-pc.exe` in place of `show-pc.exe`.
 
 From 0.2.0 on, new engine and server files arrive through the launcher's in-app update (**Update engine and server** on Home or in **Settings > Updates**), and saves, Diamond Dynasty progress, settings and imported cards stay where they are.
 
@@ -59,7 +60,65 @@ Games run at a higher frame rate than on the emulator build, and the distorted t
 - **Authored content:** missions, programs, Moments, Conquest maps and Showdowns are data files in `server/content/CUSA35521/<revision>/`, checked when the server starts; the server refuses to start with a clear message if a file is invalid.
 - **Optional special-card import:** the launcher can fetch the card list and missing pictures from the publisher's public website on request.
 
-If an existing progress file cannot be read, the server leaves it intact. Storylines is unavailable on the local server and now shows a message instead of crashing. The Community Market and buying Stubs remain switched off. The server runs on your own PC and supports single-player play only.
+If an existing progress file cannot be read, the server leaves it intact. Storylines is unavailable on the local server and now shows a message instead of crashing. The Community Market and buying Stubs remain switched off. The server runs on your own PC. You can play Diamond Dynasty solo or join the [head-to-head beta](#head-to-head-beta).
+
+## Head-to-head (beta)
+
+From 0.3.0-beta.1 you can play another person over the internet, started from the game's own menus.
+
+**How to play**
+
+1. Both players switch the launcher to the **Beta** channel (**Settings > Updates**), then **Check for updates**, **Download** and **Update engine and server** to 0.3.0-beta.1. Both players must be on the same version.
+2. Press **Play**. For MLB teams, choose **Play Now > Online Rated**, pick your team and confirm. For Diamond Dynasty, choose **Diamond Dynasty > Play > Online Modes**, then select **Casual > 1 vs 1**, **Ranked > 1 vs 1 (Solo)**, **Events** or **Battle Royale**.
+3. When another player searches in the same mode, the game pairs you, shows the lineups and starts the match.
+
+**How it works.** Your game still talks only to the local server on your PC. For a head-to-head match, that server asks a small public pairing service, `showpc.aethyrion.org`, to pair you with another player searching at the same time, and the game's traffic for the match then goes through that service's relay. For Diamond Dynasty, the pairing service also exchanges both players' lineups and team details so each game can load the opponent's team. You do not need to open or forward any ports, and your opponent does not see your IP address. The service runs on a fan's home server. There are no accounts, your player name is just a label, game traffic passes through without being stored or inspected, and its logs hold no player addresses. The local server connects to the pairing service over HTTPS and checks it against a certificate fingerprint that ships with the server files. The service's source is in [`pvp-service/`](pvp-service/README.md).
+
+**Online Rated (1 vs 1, MLB teams) — Tested**
+
+- Online Rated with MLB teams, started from the game's own menus and played through the relay between two PCs on the same home network, including long games into extra innings.
+- Pausing and substitutions on either side.
+- A forfeit offered by the game after the other side stopped responding, accepted, with both servers recording the same result.
+- Two copies on one PC, through the relay: a short game played to its final out, with the same final score on both and the result recorded the same way by both servers; a quit was settled the same way.
+
+**Diamond Dynasty Casual (1 vs 1, your own squads) — Tested**
+
+- Two PCs played one inning in sync, each with its own squad. Both saw the same lineups and score.
+- In a separate test, one player quit after a full inning. Both sides recorded the result once and the winner received the match rewards once, including when the result was sent again.
+- A finished game pays each player 200 Stubs plus gameplay XP.
+- The home player's ballpark selection applies to both players.
+
+**Ranked Seasons (1 vs 1, your own squad)**
+
+- Two PCs on the same network played one scoreless inning with different squads. A quit settled on both. The winner rose to 200 and received two ladder packs and 600 ladder Stubs. The other player fell to 150 and received one ladder pack and 100 ladder Stubs.
+- Your rating starts at 175. A win adds 25 and a loss subtracts 25, with a floor of zero. The first local season closes December 31, 2037 at 2 PM Eastern. Seasons close at the same time each December 31 after that.
+- The Stubs on the rating reward bars pay out on top of the displayed items.
+
+**Events (1 vs 1, eligible squad)**
+
+- Two PCs on the same network registered their own Moonshot squads in the game. A quit during the first inning settled on both and gave the winner three Events Rewind packs.
+- The same event rotates for everyone at midnight UTC each Monday. The order is **Moonshot: Forever**, **April Monthly Awards**, **Kaiju, Part 1**, then **Career Tribute**.
+- Each event keeps its own cumulative wins and rewards. At changeover, entries in the previous event forfeit. A match already underway can finish and earn that event's rewards before its entry closes. Earned rewards stay in your inventory.
+
+**Battle Royale (1 vs 1, drafted squad)**
+
+- Two PCs on the same network drafted different squads in the game. A quit during the first inning settled on both and gave the winner one Battle Royale program point. That match left both runs open.
+- Draft 26 players in the game. A run ends at two losses or 12 wins, and run rewards pay out when it ends.
+- The 12–0 pack uses the 30-card Flawless Rewind pool as its local stand-in.
+
+Custom crests show blank.
+
+**What this beta is for.** Every test so far used two PCs on the same home network, so **play between different networks and over real distances has not been tested yet**: this beta is that first test. Settlement at the final out between two PCs also still needs a live test, because our test matches ended early. Your reports will show how it holds up.
+
+**Not available in this beta**
+
+- **Play vs. Friends** invites and choosing a specific opponent.
+- Co-op of any kind, including 2 vs 2 and 3 vs 3.
+- Text or voice chat.
+- Lag depends on the distance between both players and the service, which is hosted in the United States. Tell us how it plays where you are.
+- The service runs on one home server and may be offline for maintenance at times.
+
+Please report how your matches go with the **Head-to-head (beta)** issue form, including when it worked.
 
 ## Where your files are
 
@@ -89,7 +148,15 @@ The card import is optional and uses the publisher's public website from the pla
 
 ## Reporting problems
 
-Problems with setup, Play or the card import: issues for the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher/issues) or [show23-pc-launcher](https://github.com/ChronoRixun/show23-pc-launcher/issues), whichever you use. Problems inside Diamond Dynasty (a screen that will not load, a reward that is wrong): [issues here](https://github.com/ChronoRixun/show23-pc/issues), with the newest `server-*.log` from the install's `data/logs/` folder.
+Use the [issue forms here](https://github.com/ChronoRixun/show23-pc/issues/new/choose). Each form asks for the details that help:
+
+- **Something broke in the game:** a crash, a freeze, a graphics problem, or a Diamond Dynasty screen that will not load.
+- **Head-to-head (beta):** how a match went, good or bad.
+- **Wrong reward or content:** a program, mission, pack or reward that differs from the real game.
+
+Problems with setup, **Play** itself or the card import belong to the launcher you use: the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher/issues) or [show23-pc-launcher](https://github.com/ChronoRixun/show23-pc-launcher/issues).
+
+Attach the newest `server-*.log` and `engine-*.log` from the install's `data/logs/` folder. Logs hold no game files or keys. Please check them for your Windows user name before posting.
 
 ## Credits
 

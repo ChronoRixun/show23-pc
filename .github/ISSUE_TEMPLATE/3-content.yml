@@ -1,0 +1,42 @@
+name: Wrong reward or content
+description: A program, mission, Moment, Conquest map, pack, collection or reward that differs from the real game.
+labels: ["content"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The server's Diamond Dynasty content was rebuilt from recordings and community knowledge, so some of it is a best guess. Corrections are very welcome.
+  - type: input
+    id: where
+    attributes:
+      label: Where in Diamond Dynasty?
+      placeholder: "Programs > Team Affinity Season 2 > NL West, stop 12"
+    validations:
+      required: true
+  - type: textarea
+    id: ours
+    attributes:
+      label: What the local server shows
+    validations:
+      required: true
+  - type: textarea
+    id: real
+    attributes:
+      label: What the real game had
+      description: As exact as you can (names, amounts, ratings). Say how you know (your own play, a video, a site) and link it if it is public.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Engine/server version
+      placeholder: "0.2.10"
+    validations:
+      required: true
+  - type: checkboxes
+    id: own
+    attributes:
+      label: Checks
+      options:
+        - label: This report contains no game files, keys or account details.
+          required: true
