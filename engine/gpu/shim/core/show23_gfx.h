@@ -73,6 +73,9 @@ inline bool AtomicCas() {
 inline bool Active() {
     return g_title;
 }
+inline bool HasInPlaceSkinning(u64 shader_hash) {
+    return Active() && shader_hash == 0x4f602830;
+}
 inline bool DeepArrays() {
     return g_deep_arrays;
 }
@@ -97,6 +100,7 @@ inline u16 TableEntries(u16 default_entries) {
 inline constexpr u32 CacheTableFlag = 0x20000000u;
 inline constexpr u32 CacheXfbFlag = 0x10000000u;
 inline constexpr u32 CacheAtomicCasFlag = 0x08000000u;
+inline constexpr u32 CacheSkinningMorphFlag = 0x04000000u;
 inline constexpr u32 CacheFlagMask = 0xff000000u;
 
 } // namespace Show23Gfx

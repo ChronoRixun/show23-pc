@@ -3,6 +3,7 @@
 
 #include "common/assert.h"
 #include "common/div_ceil.h"
+#include "core/show23_gfx.h"
 #include "shader_recompiler/backend/spirv/spirv_emit_context.h"
 #include "shader_recompiler/frontend/fetch_shader.h"
 #include "shader_recompiler/ir/attribute.h"
@@ -839,6 +840,12 @@ EmitContext::BufferSpv EmitContext::DefineBuffer(bool is_written, bool is_cohere
     Decorate(id, spv::Decoration::DescriptorSet, 0U);
     if (!is_written) {
         Decorate(id, spv::Decoration::NonWritable);
+        // This read-only view aliases the output attributes of the same invocation. Binding
+        // 10 overwrites the morph Z dword in binding 1 with packed UVs at byte 8. Without
+        // Coherent, NVIDIA 610.88 can read the UV word when computing the vertex position.
+        if (binding.unified == 1 && Show23Gfx::HasInPlaceSkinning(info.pgm_hash)) {
+            Decorate(id, spv::Decoration::Coherent);
+        }
     } else if (is_coherent) {
         // The guest V# MTYPE marks this buffer as shared between invocations;
         // Coherent forbids caching its accesses in registers across barriers.

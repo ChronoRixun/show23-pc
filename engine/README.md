@@ -62,6 +62,14 @@ All changes are for MLB The Show 23 and are off for other games unless stated.
 - **Repository-relative source paths.** `BB_PREFIX_MAP` (on by default) records source file
   names relative to this folder, so a release build carries no folders of the build machine.
 
+Added in 0.2.11:
+
+- **Player models on some RTX 50-series drivers.** One skinning shader reads data that another
+  binding of the same shader overwrites; that read is now marked coherent, which fixes stretched
+  triangles and missing uniforms seen on an RTX 5060 Ti
+  (`gpu/shadps4/shader_recompiler/backend/spirv/spirv_emit_context.cpp`, gated to Show 23 in
+  `gpu/shim/core/show23_gfx.h`; test `tests/test_show23_skinning.cpp`).
+
 Differences from the source branch's tree, made when it was imported here:
 
 - the submodules are declared in the repository's top-level `.gitmodules` (same URLs, same pinned
