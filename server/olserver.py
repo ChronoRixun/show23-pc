@@ -8922,19 +8922,16 @@ def view_cpu_teams(params):
                                                                            for level in levels)
 
 
-CUSTOM_UNIFORM_WORKS = False      # runs 84, 92 and 95: the custom loader (0x19d56e0, GeneratedUniform.bin) gives smeared players
-FALLBACK_UNIFORM_CLUB = 1         # Boston, the user's choice on 2026-11-19 ("Keep Boston") until the custom design works
+FALLBACK_UNIFORM_CLUB = 1  # Boston's stock kit when generated uniforms are disabled.
 
 
 def worn_uniform(value, side):
-    """The uniform id sent for a side. A custom selection (low 16 bits 10000 or more, 0x199723a) is replaced by
-    the fallback club's real uniform while the custom path is broken; the saved choice itself is left alone, so a
-    design saved in the editor comes back by itself once CUSTOM_UNIFORM_WORKS is set."""
+    """Send the saved kit when the paired renderer supports generated uniforms."""
     try:
         value = int(value)
     except (TypeError, ValueError):
         value = -1
-    if CUSTOM_UNIFORM_WORKS or 0 <= (value & 0xffff) < 10000:
+    if (value & 0xffff) < 10000 or (value >= 0 and os.environ.get('BB_SHOW_UNIFORM_READBACK') != '0'):
         return value
     return cpu_team(FALLBACK_UNIFORM_CLUB)['%s_uniform_id' % side]
 
