@@ -310,6 +310,14 @@ if (WIN32)
 endif()
 
 # Explicit test targets that run without starting the game.
+if (WIN32)
+    add_executable(show23-saved-load-test EXCLUDE_FROM_ALL
+        ../tests/test_show23_saved_load.c ../src/runtime_services.c ../src/runtime_savedata.c)
+    set_target_properties(show23-saved-load-test PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
+    target_compile_options(show23-saved-load-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+    target_include_directories(show23-saved-load-test PRIVATE .. ../src)
+    target_link_libraries(show23-saved-load-test PRIVATE ws2_32 -pthread)
+endif()
 add_executable(show23-preview-test EXCLUDE_FROM_ALL
     ../tests/test_show23_preview.c ../src/runtime_file.c ../src/runtime_show23_preview.c
     ../src/runtime_show23_uniform.c)
