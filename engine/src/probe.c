@@ -1585,6 +1585,7 @@ int main(int argc, char **argv) {
         runtime_file_set_show23_preview(serial,version);
         bbnet_configure(app0,serial,title,version);
         show23_local_verify(app0,argv[1],serial,version); /* exits unless CUSA35521 1.00 verified */
+        runtime_show23_repair_uniforms(runtime_file_user_dir(), serial);
     }
     if (show23_local_requested() && (!app0 || patch_file)) {
         fprintf(stderr, "MLB The Show 23: local mode needs --app0 and cannot use --patches\n");
