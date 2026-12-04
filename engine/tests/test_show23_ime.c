@@ -52,11 +52,15 @@ int64_t runtime_file_open(const char *path, int flags, int mode) {
 int64_t runtime_file_read(int fd, void *buffer, uint64_t size) {
     (void)fd; (void)buffer; (void)size; abort();
 }
-int runtime_savedata_pick(int32_t user, const char *title, const char (*names)[32], uint32_t count,
-                          int which, const char *focus, char out[32], void *param_out) {
-    (void)user; (void)title; (void)names; (void)count; (void)which; (void)focus;
-    (void)out; (void)param_out; abort();
+RuntimeSaveDataEntry *runtime_savedata_list(int32_t user, const char *title, const char (*names)[32],
+                                           uint32_t count, uint32_t *found) {
+    (void)user; (void)title; (void)names; (void)count; (void)found; abort();
 }
+int bbgpu_save_list_begin(const BbGpuSaveRow *rows, uint32_t count, uint32_t selected) {
+    (void)rows; (void)count; (void)selected; abort();
+}
+int bbgpu_save_list_poll(uint32_t pressed) { (void)pressed; abort(); }
+void bbgpu_save_list_end(void) { abort(); }
 const char *runtime_symbol(const char *name) { return name; }
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *name) {
     for (size_t i = 0; i < count; ++i)

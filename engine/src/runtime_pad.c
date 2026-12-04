@@ -1112,6 +1112,19 @@ int runtime_pad_ime_confirm_down(void) {
     return pressed;
 }
 
+uint32_t runtime_pad_savedata_buttons(void) {
+    pthread_mutex_lock(&lock);
+    read_inject();
+    uint32_t buttons=0;
+    if (injected.buttons & BTN_UP) buttons|=BBGPU_SAVE_UP;
+    if (injected.buttons & BTN_DOWN) buttons|=BBGPU_SAVE_DOWN;
+    if (injected.buttons & BTN_CROSS) buttons|=BBGPU_SAVE_CONFIRM;
+    if (injected.buttons & BTN_CIRCLE) buttons|=BBGPU_SAVE_CANCEL;
+    hold_after_capture=1;
+    pthread_mutex_unlock(&lock);
+    return buttons;
+}
+
 static void sample(PadData *d) {
     sample_host(d);
     if (bbgpu_overlay_captures_input()) { hold_after_capture=1; return; }
