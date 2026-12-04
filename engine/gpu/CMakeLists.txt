@@ -314,7 +314,8 @@ endif()
 
 # Explicit test targets that run without starting the game.
 add_executable(show23-preview-test EXCLUDE_FROM_ALL
-    ../tests/test_show23_preview.c ../src/runtime_file.c ../src/runtime_show23_preview.c)
+    ../tests/test_show23_preview.c ../src/runtime_file.c ../src/runtime_show23_preview.c
+    ../src/runtime_show23_uniform.c)
 set_target_properties(show23-preview-test PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
 target_compile_options(show23-preview-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(show23-preview-test PRIVATE ../src)
@@ -322,6 +323,17 @@ target_link_libraries(show23-preview-test PRIVATE OpenSSL::Crypto -pthread)
 if (WIN32)
     target_sources(show23-preview-test PRIVATE ../src/compat_win.c)
     target_link_libraries(show23-preview-test PRIVATE bcrypt)
+endif()
+add_executable(show23-uniform-test EXCLUDE_FROM_ALL
+    ../tests/test_show23_uniform.c ../src/runtime_file.c ../src/runtime_show23_preview.c
+    ../src/runtime_show23_uniform.c)
+set_target_properties(show23-uniform-test PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
+target_compile_options(show23-uniform-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(show23-uniform-test PRIVATE ../src)
+target_link_libraries(show23-uniform-test PRIVATE OpenSSL::Crypto -pthread)
+if (WIN32)
+    target_sources(show23-uniform-test PRIVATE ../src/compat_win.c)
+    target_link_libraries(show23-uniform-test PRIVATE bcrypt)
 endif()
 add_executable(show23-versus-test EXCLUDE_FROM_ALL ../tests/test_show23_versus.cpp)
 target_compile_options(show23-versus-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)

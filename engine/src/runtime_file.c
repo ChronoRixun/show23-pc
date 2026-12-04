@@ -57,6 +57,8 @@ typedef struct {
     size_t position;
     char path[512];
     _Atomic(unsigned char *) frontend;
+    char *uniform_path;
+    atomic_int uniform_written;
 } File;
 typedef struct { char guest[64]; char host[512]; } Mount;
 static File files[MAX_FILES];
@@ -378,6 +380,9 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     f->position = 0;
     snprintf(f->path,sizeof(f->path),"%s",guest);
     atomic_store(&f->frontend, frontend);
+    f->uniform_path = host >= 0 && (flags & 3) && runtime_show23_is_uniform_cache(guest)
+        ? strdup(path) : NULL;
+    atomic_store(&f->uniform_written, 0);
     ++opens;
     pthread_mutex_unlock(&lock);
     if (audio_trace() && strstr(guest,"sound")) printf("Audio trace: open(%s) -> fd %d, %lld bytes\n",guest,fd,(long long)s.st_size);
@@ -399,7 +404,9 @@ static int64_t do_close(int fd) {
     pthread_mutex_lock(&lock);
     File *f=get(fd);
     if (!f) { pthread_mutex_unlock(&lock); return -EBADF; }
-    if (f->host>=0) close(f->host);
+    if (f->host>=0 && !close(f->host) && f->uniform_path && atomic_load(&f->uniform_written))
+        runtime_show23_stamp_uniform_cache(f->uniform_path);
+    free(f->uniform_path);
     free_listing(f->dir);
     free(atomic_exchange(&f->frontend, NULL));
     f->used = 0;
@@ -526,6 +533,8 @@ static int64_t do_write(int fd,const void *buffer,uint64_t size) {
     if (h<0) return -EBADF;
     ssize_t n=host_write(h,buffer,size);
     if (n<0) return -errno;
+    File *f=get(fd);
+    if (n>0 && f && f->uniform_path) atomic_store(&f->uniform_written, 1);
     __atomic_add_fetch(&writes,1,__ATOMIC_RELAXED);
     return n;
 }
@@ -533,6 +542,8 @@ static int64_t do_pwrite(int fd,const void *buffer,uint64_t size,int64_t offset)
     int h=host_fd(fd);
     if (h<0) return -EBADF;
     ssize_t n=pwrite(h,buffer,size,offset);
+    File *f=get(fd);
+    if (n>0 && f && f->uniform_path) atomic_store(&f->uniform_written, 1);
     return n<0 ? -errno : n;
 }
 static int64_t do_lseek(int fd,int64_t offset,int whence) {
