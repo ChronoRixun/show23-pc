@@ -2,9 +2,11 @@
 #include "runtime.h"
 
 #include <errno.h>
+#include <openssl/evp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <fcntl.h>
@@ -20,8 +22,19 @@ enum {
     record_count = 41,
     mip_table = 0xd0,
     mip_stride = 40,
-    max_cache_size = 64 * 1024 * 1024
+    max_cache_size = 64 * 1024 * 1024,
+    digest_size = 32
 };
+
+static const char *const uniform_paths[] = {
+    "/download0/ARENAUNIFORMS/HOME/GENERATEDUNIFORM.BIN",
+    "/download0/ARENAUNIFORMS/AWAY/GENERATEDUNIFORM.BIN"
+};
+static int enabled;
+
+int runtime_show23_is_uniform_cache(const char *guest) {
+    return enabled && (!strcasecmp(guest, uniform_paths[0]) || !strcasecmp(guest, uniform_paths[1]));
+}
 
 static unsigned le32(const unsigned char *p) {
     return (unsigned)p[0] | (unsigned)p[1] << 8 | (unsigned)p[2] << 16 | (unsigned)p[3] << 24;
@@ -44,7 +57,9 @@ static int zero_payload(FILE *file, long offset, size_t size) {
     return 1;
 }
 
-static int blank_cache(FILE *file) {
+/* Validate the cache container independently of its pixel contents. For new writes,
+ * also require color data so an unsuccessful readback isn't marked as repaired. */
+static int generated_cache(FILE *file, int require_pixels) {
     static const unsigned char signature[] = {'D', 'U', 'N', 'I', 0x68, 1, 3, 0};
     static const char *const garments[] = {
         "jersey-color", "pants-color", "jersey-normal", "pants-normal"
@@ -54,13 +69,11 @@ static int blank_cache(FILE *file) {
     long size = ftell(file);
     if (size <= 0 || size > max_cache_size) return 0;
     if (!read_at(file, 0, header, sizeof(header)) || memcmp(header, signature, sizeof(header))) {
-        return zero_payload(file, 0, (size_t)size) == 1;
+        return !require_pixels && zero_payload(file, 0, (size_t)size) == 1;
     }
     long footer = size - (long)sizeof(sizes);
     if (footer < first_record || !read_at(file, footer, sizes, sizeof(sizes))) return 0;
 
-    // Stock accessories can have pixels in a broken cache. Require a populated palette
-    // and all four generated garment payloads to be present and entirely zero.
     long offset = first_record;
     unsigned seen = 0;
     for (unsigned i = 0; i < record_count; ++i) {
@@ -89,13 +102,114 @@ static int blank_cache(FILE *file) {
                 unsigned begin = le32(mip), span = le32(mip + 4);
                 if (begin >= bytes || !span || span > bytes - begin) return 0;
             }
-            int zero = zero_payload(file, offset + start, bytes);
-            if (zero != !palette || (seen & garment)) return 0;
+            if (seen & garment) return 0;
+            if (require_pixels && (garment & 3) && zero_payload(file, offset + start, bytes) != 0)
+                return 0;
             seen |= garment;
         }
         offset += length;
     }
     return offset == footer && seen == 0xf;
+}
+
+static int cache_digest(FILE *file, unsigned char digest[digest_size]) {
+    if (fseek(file, 0, SEEK_SET)) return 0;
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    if (!ctx) return 0;
+    int ok = EVP_DigestInit_ex(ctx, EVP_sha256(), NULL) == 1;
+    unsigned char block[32768];
+    size_t count, total = 0;
+    while (ok && (count = fread(block, 1, sizeof(block), file))) {
+        total += count;
+        ok = total <= max_cache_size && EVP_DigestUpdate(ctx, block, count) == 1;
+    }
+    unsigned length = 0;
+    ok = ok && !ferror(file) && EVP_DigestFinal_ex(ctx, digest, &length) == 1 && length == digest_size;
+    EVP_MD_CTX_free(ctx);
+    return ok;
+}
+
+static void stamp_name(const char *path, char stamp[1100]) {
+    snprintf(stamp, 1100, "%s.readback-v1", path);
+}
+
+/* Preserve a cache when its stamp cannot be read or verified due to an I/O error.
+ * A missing stamp or a stamp for different bytes signals a legacy cache. */
+static int needs_repair(FILE *cache, const char *path) {
+    char stamp[1100];
+    stamp_name(path, stamp);
+    FILE *file = fopen(stamp, "rb");
+    if (!file) return errno == ENOENT;
+    unsigned char expected[digest_size + 1], actual[digest_size];
+    size_t length = fread(expected, 1, sizeof(expected), file);
+    int error = ferror(file);
+    fclose(file);
+    if (error) return 0;
+    if (length != digest_size) return 1;
+    return cache_digest(cache, actual) && memcmp(expected, actual, digest_size) != 0;
+}
+
+static int write_stamp(const char *path, const unsigned char digest[digest_size]) {
+    char stamp[1100], temporary[1120];
+    stamp_name(path, stamp);
+    snprintf(temporary, sizeof(temporary), "%s.XXXXXX", stamp);
+    int fd = mkstemp(temporary);
+    if (fd < 0) return 0;
+#ifdef _WIN32
+    _setmode(fd, _O_BINARY);
+#endif
+    FILE *file = fdopen(fd, "wb");
+    int ok = 0;
+    if (file) {
+        ok = fwrite(digest, 1, digest_size, file) == digest_size;
+        if (fclose(file)) ok = 0;
+    } else {
+        close(fd);
+    }
+#ifdef _WIN32
+    if (ok) ok = MoveFileExA(temporary, stamp, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+    if (ok) ok = rename(temporary, stamp) == 0;
+#endif
+    if (!ok) unlink(temporary);
+    return ok;
+}
+
+void runtime_show23_stamp_uniform_cache(const char *path) {
+#ifdef _WIN32
+    // The guest writer has closed. Exclude further writes while reading and stamping.
+    HANDLE handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                                FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (handle == INVALID_HANDLE_VALUE) return;
+    BY_HANDLE_FILE_INFORMATION stat;
+    if (!GetFileInformationByHandle(handle, &stat) ||
+        (stat.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
+        CloseHandle(handle);
+        return;
+    }
+    int fd = _open_osfhandle((intptr_t)handle, _O_BINARY | _O_RDONLY);
+    if (fd == -1) {
+        CloseHandle(handle);
+        return;
+    }
+#else
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd == -1) return;
+    struct stat stat;
+    if (fstat(fd, &stat) || !S_ISREG(stat.st_mode)) {
+        close(fd);
+        return;
+    }
+#endif
+    FILE *file = fdopen(fd, "rb");
+    if (!file) {
+        close(fd);
+        return;
+    }
+    unsigned char digest[digest_size];
+    if (generated_cache(file, 1) && cache_digest(file, digest) && !write_stamp(path, digest))
+        fprintf(stderr, "Show 23: could not stamp generated uniform %s\n", path);
+    fclose(file);
 }
 
 #ifdef _WIN32
@@ -148,8 +262,8 @@ static void repair_cache(const char *path) {
         close(fd);
         return;
     }
-    if (blank_cache(file)) {
-        char backup[768];
+    if (generated_cache(file, 0) && needs_repair(file, path)) {
+        char backup[1100];
         for (unsigned attempt = 0; attempt <= 99; ++attempt) {
             if (attempt) snprintf(backup, sizeof(backup), "%s.blank-bak.%u", path, attempt);
             else snprintf(backup, sizeof(backup), "%s.blank-bak", path);
@@ -164,22 +278,20 @@ static void repair_cache(const char *path) {
                             ? 1 : errno == EEXIST ? -1 : 0;
 #endif
             if (moved == -1) continue;
-            if (moved) printf("Show 23: backed up blank generated uniform %s to %s\n", path, backup);
-            else fprintf(stderr, "Show 23: could not back up blank generated uniform %s\n", path);
+            if (moved) printf("Show 23: backed up unstamped generated uniform %s to %s\n", path, backup);
+            else fprintf(stderr, "Show 23: could not back up unstamped generated uniform %s\n", path);
             break;
         }
     }
     fclose(file);
 }
 
-void runtime_show23_repair_uniforms(const char *user, const char *serial) {
+void runtime_show23_repair_uniforms(const char *serial) {
     const char *readback = getenv("BB_SHOW_UNIFORM_READBACK");
-    if (strcmp(serial, "CUSA35521") || (readback && !strcmp(readback, "0"))) return;
-    const char *const sides[] = {"HOME", "AWAY"};
-    for (unsigned i = 0; i < sizeof(sides) / sizeof(*sides); ++i) {
-        char path[640];
-        int length = snprintf(path, sizeof(path), "%s/download0/ARENAUNIFORMS/%s/GENERATEDUNIFORM.BIN",
-                              user, sides[i]);
-        if (length >= 0 && (size_t)length < sizeof(path)) repair_cache(path);
+    enabled = !strcmp(serial, "CUSA35521") && (!readback || strcmp(readback, "0"));
+    if (!enabled) return;
+    for (unsigned i = 0; i < sizeof(uniform_paths) / sizeof(*uniform_paths); ++i) {
+        char path[1024];
+        if (!runtime_file_translate(uniform_paths[i], path, sizeof(path))) repair_cache(path);
     }
 }

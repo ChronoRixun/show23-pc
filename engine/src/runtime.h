@@ -92,7 +92,9 @@ void runtime_pad_report(void);
 int runtime_pad_tool(int test, int strength);
 uintptr_t runtime_rtc_resolve(const char *name);
 const char *runtime_file_user_dir(void);
-void runtime_show23_repair_uniforms(const char *user, const char *serial);
+void runtime_show23_repair_uniforms(const char *serial);
+int runtime_show23_is_uniform_cache(const char *guest);
+void runtime_show23_stamp_uniform_cache(const char *path);
 void runtime_savedata_configure(const char *title);
 uintptr_t runtime_savedata_resolve(const char *name);
 /* Trophies (runtime_trophy.c): the folder run.py prepared for the running game (scripts/trophies.py). */
