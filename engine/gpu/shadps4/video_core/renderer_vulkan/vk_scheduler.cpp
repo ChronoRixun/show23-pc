@@ -472,8 +472,8 @@ void Scheduler::ResetGuestBindingHistory() noexcept {
     binding_profile->Invalidate();
 }
 
-void Scheduler::CountGuestPipelineBind(vk::PipelineBindPoint point, vk::Pipeline pipeline) noexcept {
-    binding_profile->NotePipeline(point, pipeline);
+bool Scheduler::TrackGuestPipelineBind(vk::PipelineBindPoint point, vk::Pipeline pipeline) noexcept {
+    return binding_profile->NotePipeline(point, pipeline);
 }
 
 void Scheduler::AllocateWorkerCommandBuffers() {
