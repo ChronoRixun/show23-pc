@@ -16,13 +16,21 @@
 # Optional public catalogue: python server\olserver.py import-cards --install <folder> [--pictures]
 # The install launcher passes --show23-local-ca with the ca.pem from data\profiles\default\server.
 # Development runs keep their own working folder outside the install layout.
-import asyncio, base64, csv, datetime, hashlib, json, math, os, random, re, secrets, ssl, struct, sys, tempfile, time, zipfile
+import asyncio, base64, csv, datetime, hashlib, io, json, math, os, random, re, secrets, ssl, stat, struct, sys, tempfile, time, zipfile, zlib
 import xml.etree.ElementTree as ET
 from collections import ChainMap, Counter
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
-from uuid import uuid4
+from uuid import UUID, uuid4
+
+if os.name == 'nt':
+    from ctypes import WinDLL, WinError, c_uint32, c_wchar_p
+
+    _overlay_attributes = WinDLL('kernel32', use_last_error=True).GetFileAttributesW
+    _overlay_attributes.argtypes = [c_wchar_p]
+    _overlay_attributes.restype = c_uint32
+
 
 class ServerLayout(NamedTuple):
     install: str | None
@@ -456,24 +464,189 @@ CONTENT = {  # type: (file name inside the zip, file on the disc)
 _content_info = {}
 
 
+class RosterRule(NamedTuple):
+    guest: bytes
+    root: Path
+    source: bytes
+    directory: bool
+
+
+def overlay_components(path):
+    """Validate BBMODS1 components before passing any of them to the host filesystem."""
+    components = path.split(b'/')
+    for part in components:
+        if (not part or len(part) > 255 or part.endswith((b'.', b' ')) or
+                any(c < 32 or c == 127 or c in b'\\:<>"|?*' for c in part)):
+            raise ValueError('invalid relative path')
+        stem = part.split(b'.', 1)[0].rstrip(b' ').upper()
+        if (stem in (b'CON', b'AUX', b'PRN', b'NUL', b'CONIN$', b'CONOUT$') or
+                stem[:3] in (b'COM', b'LPT') and
+                stem[3:] in (b'0', b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8', b'9',
+                             b'\xc2\xb9', b'\xc2\xb2', b'\xc2\xb3')):
+            raise ValueError('reserved device name')
+    return [part.decode('utf-8') for part in components]
+
+
+def overlay_directory(path):
+    if os.name == 'nt':
+        # Inspect the reparse entry itself, including tags that lstat may follow.
+        attributes = _overlay_attributes(str(path))
+        if attributes == 0xffffffff:
+            raise WinError()
+        if attributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DEVICE):
+            raise ValueError('reparse point or device')
+        return bool(attributes & stat.FILE_ATTRIBUTE_DIRECTORY)
+    info = path.lstat()
+    if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+        raise ValueError('link or special file')
+    return stat.S_ISDIR(info.st_mode)
+
+
+def overlay_source(root, relative):
+    if len(os.fsencode(root)) + 1 + len(relative) >= 1024:
+        raise ValueError('host path too long')
+    parts = overlay_components(relative)
+    path = root
+    directory = overlay_directory(path)
+    for part in parts:
+        if not directory:
+            raise NotADirectoryError(str(path))
+        child = path / part
+        try:
+            directory = overlay_directory(child)
+        except FileNotFoundError:
+            if os.name == 'nt':
+                raise
+            # The engine checks exact names first and folds ASCII case only on a miss.
+            match = next((name for name in os.listdir(path)
+                          if os.fsencode(name).lower() == part.encode('utf-8').lower()), None)
+            if match is None:
+                raise
+            child = path / match
+            directory = overlay_directory(child)
+        path = child
+    return path, directory
+
+
+def load_roster_overlay(manifest, app0, log):
+    """Read the same startup snapshot and limits as runtime_file.c's configure_mods."""
+    if not manifest:
+        return []
+    manifest = Path(manifest)
+    rules = []
+    line_number = 1
+    try:
+        if overlay_directory(manifest):
+            raise ValueError('manifest is a directory')
+        with manifest.open('rb') as file:
+            if file.readline(965).removesuffix(b'\n').removesuffix(b'\r') != b'BBMODS1':
+                raise ValueError('invalid header')
+            while line := file.readline(965):
+                line_number += 1
+                line = line.removesuffix(b'\n')
+                if len(line) > 964 or len(rules) == 4096:
+                    raise ValueError('overlay limit exceeded')
+                kind, guest, source = line.removesuffix(b'\r').split(b'\t')
+                if kind not in (b'F', b'R') or len(guest) > 480 or len(source) > 480:
+                    raise ValueError('invalid overlay entry')
+                overlay_components(guest)
+                if kind == b'F' and (b'/' not in source or source.startswith(b'.')):
+                    raise ValueError('pack source must start with its installed pack folder')
+                root = manifest.parent if kind == b'F' else Path(app0)
+                _, directory = overlay_source(root, source)
+                if kind == b'F' and directory:
+                    raise ValueError('pack source is a directory')
+                rules.append(RosterRule(guest.lower(), root, source, directory))
+    except (OSError, ValueError) as error:
+        log(f'content: rejected roster overlay at line {line_number} ({error}); using stock')
+        return []
+    return rules
+
+
+def read_effective_roster(stock, disc_name, rules, log):
+    """Resolve one guest file. Directory redirects merge stock files on a miss."""
+    requested = b'FRONTEND/STATS/' + disc_name.encode('ascii')
+    guest = requested.lower()
+    child = None
+    for rule in reversed(rules):
+        if guest == rule.guest or guest.startswith(rule.guest + b'/'):
+            suffix = requested[len(rule.guest):]
+            relative = rule.source + suffix
+            try:
+                if suffix and not rule.directory:
+                    raise NotADirectoryError('overlay file masks a roster parent')
+                source, directory = overlay_source(rule.root, relative)
+                if directory or child:
+                    raise ValueError('overlay directory masks the roster file')
+                return source, source.read_bytes()
+            except (OSError, ValueError) as error:
+                log(f'content {disc_name}: {rule.root.as_posix()}/{os.fsdecode(relative)} ({error}); using stock')
+            break
+        if rule.guest.startswith(guest + b'/'):
+            child = rule
+    else:
+        if child:
+            log(f'content {disc_name}: {child.root.as_posix()}/{os.fsdecode(child.source)} '
+                '(overlay directory masks the roster file); using stock')
+    return stock, stock.read_bytes()
+
+
+def roster_zip(path, inner, roster, log):
+    """Reuse the byte-keyed archive when intact, or atomically replace it."""
+    try:
+        data = path.read_bytes()
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if archive.namelist() == [inner] and archive.getinfo(inner).file_size == len(roster):
+                if archive.read(inner) == roster:
+                    return data
+    except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error):
+        pass
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as archive:
+        archive.writestr(zipfile.ZipInfo(inner), roster, zipfile.ZIP_DEFLATED, compresslevel=6)
+    data = buffer.getvalue()
+    temporary = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, suffix='.part', delete=False) as file:
+            temporary = Path(file.name)
+            file.write(data)
+        os.replace(temporary, path)
+    except OSError as error:
+        log(f'content: could not cache {path.name} ({error})')
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError as error:
+                log(f'content: could not remove {temporary.name} ({error})')
+    return data
+
+
 def build_content(log=print):
-    """Make the zips that are missing; remember size and MD5 of each."""
-    folder = os.path.join(CONTENT_DIR, ROSTER_SOURCE)
-    os.makedirs(folder, exist_ok=True)
+    """Snapshot effective rosters once, so their metadata and HTTP bytes agree."""
+    folder = Path(CONTENT_DIR) / ROSTER_SOURCE / 'roster-v1'
+    rules = load_roster_overlay(os.environ.get('BB_MODS_MANIFEST'), LAYOUT.base, log)
     log(f'content: rosters from "{ROSTER_SOURCE}" ({ROSTER_DIRS[ROSTER_SOURCE]})')
-    for kind, (inner, disc_name) in CONTENT.items():
-        path = os.path.join(folder, kind + '.zip')
-        src = os.path.join(ROSTER_DIRS[ROSTER_SOURCE], disc_name)
-        if not os.path.exists(path):
-            if not os.path.exists(src):
-                log(f'content {kind}: {src} not found, the game will be told nothing')
-                continue
-            with zipfile.ZipFile(path + '.part', 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-                z.write(src, inner)
-            os.replace(path + '.part', path)
-        data = open(path, 'rb').read()
-        _content_info[kind] = {'size': len(data), 'md5': hashlib.md5(data).hexdigest()}
-        log(f'content {kind}: {inner} in {os.path.basename(path)}, {len(data)} bytes, md5 {_content_info[kind]["md5"]}')
+    updates = {}
+    for slot, (kind, (inner, disc_name)) in enumerate(CONTENT.items(), 1):
+        stock = Path(ROSTER_DIRS[ROSTER_SOURCE]) / disc_name
+        try:
+            source, roster = read_effective_roster(stock, disc_name, rules, log)
+        except OSError as error:
+            log(f'content {kind}: cannot read {stock} ({error}); no update available')
+            continue
+        digest = hashlib.sha256(roster).hexdigest()
+        name = f'{kind}-{digest}.zip'
+        data = roster_zip(folder / name, inner, roster, log)
+        md5 = hashlib.md5(data).hexdigest()
+        # The client reads a positive signed integer. Reserve two low bits for the roster type.
+        update_id = ((int(digest[:8], 16) & 0x1fffffff) << 2) | slot
+        update_uuid = UUID(bytes=hashlib.sha256(name.encode('ascii')).digest()[:16], version=4)
+        updates[kind] = {'name': name, 'data': data, 'md5': md5, 'id': update_id, 'uuid': update_uuid}
+        log(f'content {kind}: {source} -> {name}, {len(data)} bytes, md5 {md5}')
+    _content_info.clear()
+    _content_info.update(updates)
 
 
 def content_update_reply(params):
@@ -484,9 +657,9 @@ def content_update_reply(params):
     info = _content_info.get(kind)
     if not info:
         return None
-    return ('<response><content_update uuid="5c0a7000-0000-4000-8000-%012d" created_at="2023-03-28T00:00:00Z" '
-            'content_url="%s%s.zip" md5="%s" description="Roster from the disc" id="%d" name="%s" size="%d"/></response>'
-            % (list(CONTENT).index(kind) + 1, CONTENT_URL, kind, info['md5'], list(CONTENT).index(kind) + 1, kind, info['size']))
+    return ('<response><content_update uuid="%s" created_at="2023-03-28T00:00:00Z" '
+            'content_url="%s%s" md5="%s" description="Local roster" id="%d" name="%s" size="%d"/></response>'
+            % (info['uuid'], CONTENT_URL, info['name'], info['md5'], info['id'], kind, len(info['data'])))
 
 
 # ---------------------------------------------------------------- what the server remembers
@@ -13457,9 +13630,10 @@ def web_answer(method, path):
         if base.endswith('/maint/message.json'):
             return 200, {'currently_under_maintenance': False, 'start_time_epoch': 0, 'message': ''}
         if '/scout-content/' in base:
-            file = os.path.join(CONTENT_DIR, ROSTER_SOURCE, os.path.basename(base))
-            if os.path.basename(base)[:-4] in CONTENT and os.path.exists(file):
-                return 200, open(file, 'rb').read()
+            name = os.path.basename(base)
+            for kind, info in _content_info.items():
+                if name in (info['name'], kind + '.zip'):
+                    return 200, info['data']
         return 404, {}
     return 200, {}
 
