@@ -1606,6 +1606,49 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
     FIBER_EXIT;
 }
 
+namespace {
+/// bbport: compute-queue packets decoded while the draw recording thread still works on earlier
+/// ones, as the graphics queue does (PipelinedOpcode): padding, nested buffers, the queue's own
+/// shader registers (copied into each dispatch packet) and dispatches, which are handed to that
+/// thread or drain it themselves. Every other packet waits for it to run dry.
+/// Toggle 1 << 56 restores the wait before every packet.
+bool PipelinedComputePacket(std::span<const u32> packet) {
+    if (BbToggle::Disabled(BbToggle::PipelinedCompute)) {
+        return false;
+    }
+    const auto* header = reinterpret_cast<const PM4Header*>(packet.data());
+    if (header->type == 2) {
+        return true;
+    }
+    if (header->type != 3 || header->type3.NumWords() >= packet.size()) {
+        return false;
+    }
+    switch (header->type3.opcode) {
+    case PM4ItOpcode::Nop:
+    case PM4ItOpcode::AcquireMem:
+    case PM4ItOpcode::IndirectBuffer:
+    case PM4ItOpcode::DispatchDirect:
+    case PM4ItOpcode::DispatchIndirect:
+        return true;
+    case PM4ItOpcode::SetShReg: {
+        // Only the compute program block: other shader registers are shared with the graphics
+        // queue's register file.
+        const u32 words = header->type3.NumWords();
+        if (words < 2) {
+            return false;
+        }
+        const auto* set_data = reinterpret_cast<const PM4CmdSetData*>(header);
+        const u32 offset = set_data->reg_offset.Value();
+        constexpr u32 ComputeStart = 0x200;
+        constexpr u32 ComputeEnd = ComputeStart + sizeof(ComputeProgram) / sizeof(u32);
+        return offset >= ComputeStart && offset < ComputeEnd && words - 1 <= ComputeEnd - offset;
+    }
+    default:
+        return false;
+    }
+}
+} // namespace
+
 template <bool is_indirect>
 Liverpool::Task Liverpool::ProcessCompute(std::span<const u32> acb, u32 vqid) {
     FIBER_ENTER(acb_task_name[vqid]);
@@ -1621,8 +1664,17 @@ Liverpool::Task Liverpool::ProcessCompute(std::span<const u32> acb, u32 vqid) {
     size_t acb_size = acb.size_bytes();
     while (!acb.empty()) {
         ProcessCommands();
-        if (rasterizer) {
-            rasterizer->DrainDrawPipe(Vulkan::DrawPipe::ReasonCompute); // bbport: compute work uses the caches
+        // bbport: compute work uses the caches, so the draw recording thread runs dry first.
+        // Queue-local shader registers and dispatches handed to that thread do not wait.
+        if (rasterizer &&
+            (queue.tmp_dwords > 0 || !PipelinedComputePacket(acb))) {
+            // Statistics name the packet that waited when the toggle leaves any (BB_FRAME_STATS).
+            const auto* peek = reinterpret_cast<const PM4Header*>(acb.data());
+            rasterizer->DrainDrawPipe(
+                !BbToggle::Disabled(BbToggle::PipelinedCompute) && queue.tmp_dwords == 0 &&
+                        peek->type == 3
+                    ? static_cast<u32>(PM4ItOpcode(peek->type3.opcode))
+                    : static_cast<u32>(Vulkan::DrawPipe::ReasonCompute));
         }
 
         auto* header = reinterpret_cast<const PM4Header*>(acb.data());
