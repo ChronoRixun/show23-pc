@@ -76,6 +76,8 @@ enum : std::uint64_t {
     WrittenRangeMemo = 1ull << 60,
     /// BufferCache::ObtainBuffer results reused within a tick while no guest write happened.
     ObtainMemo = 1ull << 61,
+    /// Rebind recent constant-ring copies. Disabled uses the 32 MiB allocation window.
+    RingMemo = 1ull << 58,
     // Bits 20-29 are used as raw debug toggles by the camera/object motion and the upscaler.
 };
 inline bool Disabled(std::uint64_t bit) {
