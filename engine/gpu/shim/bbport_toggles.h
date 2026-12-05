@@ -78,6 +78,8 @@ enum : std::uint64_t {
     ObtainMemo = 1ull << 61,
     /// Rebind recent constant-ring copies. Disabled uses the 32 MiB allocation window.
     RingMemo = 1ull << 58,
+    /// Decode queue-local compute packets without draining the draw recorder.
+    PipelinedCompute = 1ull << 56,
     // Bits 20-29 are used as raw debug toggles by the camera/object motion and the upscaler.
 };
 inline bool Disabled(std::uint64_t bit) {
