@@ -1,0 +1,103 @@
+name: Head-to-head (beta)
+description: Tell us how an online match went, good or bad. Reports of matches that worked help too.
+labels:
+- head-to-head
+body:
+- type: markdown
+  attributes:
+    value: 'Thanks for testing head-to-head. One report per match is ideal. Never attach game files, keys
+      or account details.
+
+
+
+      This issue is public. Paste relevant, redacted log lines. A small cropped screenshot is welcome
+      when it shows the problem. Mask paths, IP addresses, emails, tokens, player names and PSN IDs. Keep
+      game files, keys, RenderDoc captures, saves and accounts off the issue.'
+- type: dropdown
+  id: game
+  attributes:
+    label: Game
+    options:
+    - MLB The Show 23
+  validations:
+    required: true
+- type: dropdown
+  id: outcome
+  attributes:
+    label: How far did the match get?
+    options:
+    - It played to the end and the result was recorded
+    - It played, but ended early (disconnect, freeze or crash)
+    - The search never found an opponent
+    - An opponent was found, but the game never started
+    - Something else
+  validations:
+    required: true
+- type: input
+  id: pc
+  attributes:
+    label: GPU and driver version
+    description: Useful when reporting a frame-rate problem or crash.
+  validations:
+    required: false
+- type: textarea
+  id: what
+  attributes:
+    label: What happened?
+    description: Where it went wrong, or anything that felt off (lag, players out of step, a wrong score,
+      a stuck screen).
+    placeholder: Found an opponent in about 20 s. Played 9 innings. In the 4th the pitches lagged for
+      a few seconds, then it caught up. Final 3-2, the win showed in Online Stats.
+  validations:
+    required: true
+- type: dropdown
+  id: feel
+  attributes:
+    label: How did it play?
+    options:
+    - Smooth
+    - Some lag, still playable
+    - Too laggy to play
+    - Did not get that far
+  validations:
+    required: true
+- type: input
+  id: where
+  attributes:
+    label: Roughly where are you and your opponent?
+    description: Country or region only, if you know it. It helps us judge lag.
+    placeholder: US East, opponent in the UK
+- type: input
+  id: connection
+  attributes:
+    label: Your connection
+    placeholder: Wired, 300 Mbit/s fibre
+- type: input
+  id: versions
+  attributes:
+    label: Game version, launcher, and engine/server version
+    description: Copy the installed launcher and engine/server (or runtime set) versions from Settings
+      > Updates. Include Stable or Beta and your game version, or say you ran from source.
+    placeholder: show-pc launcher 1.1.0, engine and server 0.3.0-beta.1
+  validations:
+    required: true
+- type: input
+  id: time
+  attributes:
+    label: When did the match start?
+    description: Date, time and your time zone. It lets us find the match in the service's counters.
+    placeholder: 2026-12-02 20:15 US Central
+- type: textarea
+  id: logs
+  attributes:
+    label: Redacted log lines or cropped screenshot
+    description: Paste a few relevant lines from the engine, server or launcher log. Optionally attach
+      a cropped screenshot that shows the problem. Redact private details first.
+- type: checkboxes
+  id: own
+  attributes:
+    label: Checks
+    options:
+    - label: I redacted personal details and kept game files, saves, keys and full captures out of this
+        report.
+      required: true

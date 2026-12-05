@@ -1,0 +1,62 @@
+name: Wrong reward or content
+description: A program, mission, Moment, Conquest map, pack, collection or reward that differs from the
+  real game.
+labels:
+- content
+body:
+- type: markdown
+  attributes:
+    value: 'The server''s Diamond Dynasty content was rebuilt from recordings and community knowledge,
+      so some of it is a best guess. Corrections are very welcome.
+
+
+
+      This issue is public. Paste relevant, redacted log lines. A small cropped screenshot is welcome
+      when it shows the problem. Mask paths, IP addresses, emails, tokens, player names and PSN IDs. Keep
+      game files, keys, RenderDoc captures, saves and accounts off the issue.'
+- type: dropdown
+  id: game
+  attributes:
+    label: Game
+    options:
+    - MLB The Show 23
+  validations:
+    required: true
+- type: input
+  id: where
+  attributes:
+    label: Where in Diamond Dynasty?
+    placeholder: Programs > Team Affinity Season 2 > NL West, stop 12
+  validations:
+    required: true
+- type: textarea
+  id: ours
+  attributes:
+    label: What the local server shows
+  validations:
+    required: true
+- type: textarea
+  id: real
+  attributes:
+    label: What the real game had
+    description: Summarize the relevant names, amounts or ratings in your own words. A public reference
+      link is welcome if it contains no downloads or private data.
+  validations:
+    required: true
+- type: input
+  id: versions
+  attributes:
+    label: Game version, launcher, and engine/server version
+    placeholder: 0.2.10
+    description: Copy the installed launcher and engine/server (or runtime set) versions from Settings
+      > Updates. Include Stable or Beta and your game version, or say you ran from source.
+  validations:
+    required: true
+- type: checkboxes
+  id: own
+  attributes:
+    label: Checks
+    options:
+    - label: I redacted personal details and kept game files, saves, keys and full captures out of this
+        report.
+      required: true

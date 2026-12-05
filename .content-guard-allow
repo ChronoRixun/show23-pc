@@ -1,0 +1,25 @@
+# RULE SHA256 exact/path # reason
+# Existing reviewed files only. Hashes cover exact Git blob bytes.
+EMAIL ea614c0a6cb54b1dc3aedd1b231bfcfc0511361cfce5cbdc43c37ae3345fe9c0 engine/gpu/patches/fsr-vulkan/0001-FSR-4-v07-provider-BB_FSR4_PROFILE-pass-timings-BB_F.patch # upstream copyright, patch authorship or maintainer contact
+EMAIL 204d4f4931a1e9f031665195530f79fc4eb51295cdb48e51ce0b8dbb480b3e1a engine/gpu/shadps4/common/alignment.h # upstream copyright, patch authorship or maintainer contact
+EMAIL 579842ba9e14dc6efd60a08b57a7e698df8f65b48adab2c39b3c83f3fb37a683 engine/gpu/shadps4/common/sha1.h # upstream copyright, patch authorship or maintainer contact
+BINARY 58568c88a01b80dfc056daca3eeafd434a0380df1a48dda53f0de0d716109bbd engine/gpu/third_party/fonts/DejaVuSans.ttf # redistributable DejaVu Sans font; see bundled DejaVu licence
+SIZE 2e6b007d995364bc4f23d9f97188d3fece096aecda581db40b0e131fbb4dbbfc engine/gpu/third_party/gcn/include/gcn/si_ci_vi_merged_offset.h # upstream generated GPU register-offset header in source form
+EMAIL c20b22d3fdf530c41231b794bb5b21b4f458ccb5f6b84a596246b69c4d3d1f51 engine/gpu/third_party/half/CMakeLists.txt # upstream copyright, patch authorship or maintainer contact
+EMAIL d786a23333c136ecf92c07525b4dfc8a60b78cb990c793a561fcfa3ab4bab027 engine/gpu/third_party/half/README.txt # upstream copyright, patch authorship or maintainer contact
+EMAIL d659163a391183c877d8ea91e8bb683cd9b7286429f2fb31fd24ce4e4cace730 engine/gpu/third_party/half/include/half.hpp # upstream copyright, patch authorship or maintainer contact
+EMAIL 7f02ee0dd3a5b87b463e44109a0f490d0b6f233ee3815ca9596e0ce76818e537 engine/gpu/third_party/half/test/src/test03.cpp # upstream copyright, patch authorship or maintainer contact
+EMAIL 68a8c1dede37ab46a5746078b5be1f2e51686a806b7454f49d0b6162abf19eb2 engine/gpu/third_party/half/test/src/test11.cpp # upstream copyright, patch authorship or maintainer contact
+EMAIL cedbbdea89b59927b61e5d573b18cad0a2b18e4b0ff01424ec37d32463f83f93 engine/gpu/third_party/half/web/Mainpage.md # upstream copyright, patch authorship or maintainer contact
+EMAIL c54f890e677a646e852dda42b369e8f41c6cfe6bb0b8f38379c93c58d964a2b5 engine/gpu/third_party/half/web/half.hpp # upstream copyright, patch authorship or maintainer contact
+EMAIL 81cc45535204e50745f1c6630c3b53925a5b43b46bf4386bfd5d1317d31c5049 engine/gpu/third_party/half/web/layout.xml # upstream copyright, patch authorship or maintainer contact
+EMAIL be2f24e3fa051ae3e04f0a3a4eaadbd1c27353db0cc7b17a915d282157967c9e engine/gpu/third_party/sirit/externals/SPIRV-Headers/include/spirv/spir-v.xml # upstream copyright, patch authorship or maintainer contact
+EMAIL de943fd1533b3acbd9448158bc2813ce896e815f352b059a25b5719205b416eb engine/gpu/third_party/wepoll/LICENSE # upstream copyright, patch authorship or maintainer contact
+EMAIL 0f083e1ff84eefc0921d6dc2d64dc8b5593bf04450b3f3573e6383809be61618 engine/gpu/third_party/wepoll/wepoll.c # upstream copyright, patch authorship or maintainer contact
+EMAIL 10e91149b0516059d3dc226d6aa78dcae1aa6d849dc2491f63f9f824ee258e3c engine/gpu/third_party/wepoll/wepoll.h # upstream copyright, patch authorship or maintainer contact
+MEDIA 4c1909876875b5a5c2e3bb6497b7901e444f7433971c0123126b540a07b96e9e engine/launcher/mlb.ico # inherited mlb_pc launcher application icon; no game image
+MEDIA 154137efe55cb0f39a8f58fb715b0b5b585c240db08aa3a109a8816248e938ef engine/launcher/mlb.png # inherited mlb_pc launcher application icon; no game image
+GAME_TEXT ea6727d73338ed0720c807e76116c85e84b9a515b2cb71b11c2580b6fd0316dd server/content/CUSA35521/r20/programs.json # authored local-server program descriptions and interoperability identifiers
+GAME_TEXT db2c9d448df37b69c2ee763bcf0df0ffedb5689cc5d8f93cbf7ef6732033c19a server/content/CUSA35521/r25/programs.json # authored local-server program descriptions and interoperability identifiers
+GAME_TEXT db2c9d448df37b69c2ee763bcf0df0ffedb5689cc5d8f93cbf7ef6732033c19a server/content/CUSA35521/r26/programs.json # authored local-server program descriptions and interoperability identifiers
+GAME_TEXT e880694094e3cd1b1807a0e09ab7ba55f7106b8e62042e804970b3fcdc552be5 server/content/CUSA35521/r7/programs.json # authored local-server program descriptions and interoperability identifiers
