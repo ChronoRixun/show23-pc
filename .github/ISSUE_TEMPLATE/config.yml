@@ -1,8 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Setup, Play or card import problem (show-pc launcher)
-    url: https://github.com/ChronoRixun/show-pc-launcher/issues
-    about: The launcher will not set up the game, will not start it, or the card import fails.
-  - name: Setup, Play or card import problem (older show23-pc-launcher)
-    url: https://github.com/ChronoRixun/show23-pc-launcher/issues
-    about: The same, if you still use show23-pc-launcher.
+- name: Setup, Play or card import problem (show-pc launcher)
+  url: https://github.com/ChronoRixun/show-pc-launcher/issues
+  about: The launcher will not set up the game, will not start it, or the card import fails.
+- name: Setup, Play or card import problem (older show23-pc-launcher)
+  url: https://github.com/ChronoRixun/show23-pc-launcher/issues
+  about: The same, if you still use show23-pc-launcher.
+- name: Setup help and questions (The Show PC Community)
+  url: https://discord.gg/uJ729Q9TYJ
+  about: Ask for help or discuss setup and mods. English and Spanish are welcome.
