@@ -637,8 +637,11 @@ void SaveListBox() {
         const ImVec2 row = ImGui::GetItemRectMin();
         const float x = row.x + ImGui::GetStyle().FramePadding.x;
         ImDrawList* draw = ImGui::GetWindowDrawList();
-        draw->AddText(ImVec2(x, row.y + padding), ImGui::GetColorU32(ImGuiCol_Text),
-                      save_rows[i].title.c_str());
+        const float end_x = ImGui::GetItemRectMax().x - ImGui::GetStyle().FramePadding.x;
+        const auto& title = save_rows[i].title;
+        ImGui::RenderTextEllipsis(draw, ImVec2(x, row.y + padding),
+                                  ImVec2(end_x, row.y + padding + line), end_x,
+                                  title.data(), title.data() + title.size(), nullptr);
         draw->AddText(ImVec2(x, row.y + padding + line), ImGui::GetColorU32(ImGuiCol_TextDisabled),
                       save_rows[i].date.c_str());
         ImGui::PopID();
@@ -1084,7 +1087,9 @@ extern "C" int bbgpu_save_list_begin(const BbGpuSaveRow* rows, uint32_t count, u
             std::snprintf(date, sizeof(date), "%04d-%02d-%02d %02d:%02d:%02d",
                           local.year, local.month, local.day, local.hour, local.minute, local.second);
         }
-        save_rows.push_back({rows[i].title, date});
+        std::string title = rows[i].title;
+        title.resize(std::min(title.size(), title.find_first_of("\r\n")));
+        save_rows.push_back({std::move(title), date});
     }
     save_cursor = static_cast<int>(selected);
     save_scroll_to_cursor = true;

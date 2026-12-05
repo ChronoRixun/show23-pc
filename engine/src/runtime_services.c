@@ -298,11 +298,12 @@ static void save_list_choose(const RuntimeSaveDataEntry *entry) {
     save_dialog.param=entry->param;
 }
 
-static int open_load_list(RuntimeSaveDataEntry *entries, uint32_t count, uint32_t selected) {
+static int open_load_list(int32_t user, const char *title, RuntimeSaveDataEntry *entries,
+                          uint32_t count, uint32_t selected) {
     BbGpuSaveRow *rows=calloc(count,sizeof(*rows));
     if (!rows) return 0;
     for (uint32_t i=0;i<count;++i) {
-        rows[i].title=entries[i].param.title[0] ? entries[i].param.title : entries[i].dir;
+        rows[i].title=runtime_savedata_load_label(user,title,&entries[i]);
         rows[i].modified=entries[i].param.mtime;
     }
     save_dialog.buttons=runtime_pad_savedata_buttons();
@@ -337,7 +338,7 @@ static void save_list(const unsigned char *param) {
         RuntimeSaveDataEntry *entries=runtime_savedata_list(user,title,names,count,&found);
         int selected=save_list_focus(entries,found,focus_pos,focus);
         if (type==2 && found>1) {
-            if (open_load_list(entries,found,selected<0 ? 0 : (uint32_t)selected)) {
+            if (open_load_list(user,title,entries,found,selected<0 ? 0 : (uint32_t)selected)) {
                 printf("Runtime: SaveDataDialog list (load, %u slots, focus %u): awaiting selection\n",found,focus_pos);
                 return;
             }

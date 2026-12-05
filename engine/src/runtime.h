@@ -114,10 +114,13 @@ typedef struct {
 typedef struct {
     char dir[32];
     RuntimeSaveDataParam param;
+    char team_label[42];
 } RuntimeSaveDataEntry;
 /* Existing directories in the guest's list order. The caller owns the returned array. */
 RuntimeSaveDataEntry *runtime_savedata_list(int32_t user, const char *title, const char (*names)[32],
                                            uint32_t count, uint32_t *found);
+/* Returns the primary line for a load row. The returned string belongs to the entry. */
+const char *runtime_savedata_load_label(int32_t user, const char *title, RuntimeSaveDataEntry *entry);
 void runtime_thread_attach_host(const char *name);
 uintptr_t runtime_fiber_resolve(const char *name);
 void runtime_fiber_report(void);
