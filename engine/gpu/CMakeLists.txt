@@ -313,6 +313,16 @@ if (WIN32)
 endif()
 
 # Explicit test targets that run without starting the game.
+add_executable(file-mods-test EXCLUDE_FROM_ALL ../tests/test_file_mods.c
+    ../src/runtime_show23_preview.c ../src/runtime_show23_uniform.c)
+set_target_properties(file-mods-test PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
+target_compile_options(file-mods-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(file-mods-test PRIVATE OpenSSL::Crypto -pthread)
+if (WIN32)
+    target_sources(file-mods-test PRIVATE ../src/compat_win.c)
+    target_link_libraries(file-mods-test PRIVATE bcrypt)
+endif()
+
 if (WIN32)
     add_executable(show23-saved-load-test EXCLUDE_FROM_ALL
         ../tests/test_show23_saved_load.c ../src/runtime_services.c ../src/runtime_savedata.c)
