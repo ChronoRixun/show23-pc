@@ -56,6 +56,9 @@ RuntimeSaveDataEntry *runtime_savedata_list(int32_t user, const char *title, con
                                            uint32_t count, uint32_t *found) {
     (void)user; (void)title; (void)names; (void)count; (void)found; abort();
 }
+const char *runtime_savedata_load_label(int32_t user, const char *title, RuntimeSaveDataEntry *entry) {
+    (void)user; (void)title; (void)entry; abort();
+}
 int bbgpu_save_list_begin(const BbGpuSaveRow *rows, uint32_t count, uint32_t selected) {
     (void)rows; (void)count; (void)selected; abort();
 }

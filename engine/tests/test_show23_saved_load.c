@@ -7,6 +7,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <zlib.h>
 
 #define CHECK(condition) do { if (!(condition)) { \
     fprintf(stderr, "Saved load regression, line %d: %s\n", __LINE__, #condition); exit(1); \
@@ -102,17 +103,49 @@ static ABI int32_t (*result)(Result *);
 static ABI int32_t (*close_dialog)(const void *);
 static const char slots[][32] = {"CTEAM_Z", "CTEAM_MISSING", "CTEAM_A", "CTEAM_B"};
 
+static void write_metadata(const char *slot, const char *title, const char *subtitle, const char *detail) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/savedata/1/CUSA35521/%s.sce_sys/param.bin", user_dir, slot);
+    unsigned char param[PARAM_SIZE] = {0};
+    memcpy(param, title, strlen(title));
+    memcpy(param + 128, subtitle, strlen(subtitle));
+    memcpy(param + 256, detail, strlen(detail));
+    FILE *f = fopen(path, "wb");
+    CHECK(f && fwrite(param, sizeof(param), 1, f) == 1 && fclose(f) == 0);
+}
+
 static void make_save(const char *slot, const char *title) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/savedata/1/CUSA35521/%s", user_dir, slot);
     CHECK(mkdir(path, 0755) == 0);
     snprintf(path, sizeof(path), "%s/savedata/1/CUSA35521/%s.sce_sys", user_dir, slot);
     CHECK(mkdir(path, 0755) == 0);
-    snprintf(path, sizeof(path), "%s/savedata/1/CUSA35521/%s.sce_sys/param.bin", user_dir, slot);
-    unsigned char param[PARAM_SIZE] = {0};
-    memcpy(param, title, strlen(title));
+    write_metadata(slot, title, "", "");
+}
+
+/* Synthetic LE59 container with one profile, matching the layout of the show's team export. */
+static void write_team(const char *slot, const char *city, const char *nickname, int valid) {
+    static unsigned char data[1241088];
+    static unsigned char compressed[8192];
+    const unsigned char header[] = "LE59\xBE\x0C\0\0[DESC]D_CUSTOM_TEAM_D";
+    const unsigned char table[] = "[DATA]D_CUSTOM_TEAM_D\0\1\0\0\0";
+    const unsigned char profile[] = "D_TEAM_PROF\0\0\0\0\0\1\0\0\0";
+    const unsigned char colors[] = "D_TEAM_COLORS\0\0\0\3\0\0\0";
+    memset(data, 0, sizeof(data));
+    memcpy(data, header, sizeof(header) - 1);
+    memcpy(data + 0xcc6, table, sizeof(table) - 1);
+    memcpy(data + 0x92ab0, profile, sizeof(profile) - 1);
+    memcpy(data + 0x92ac4, city, strlen(city));
+    memcpy(data + 0x92ad8, nickname, strlen(nickname));
+    memcpy(data + 0x92b03, colors, sizeof(colors) - 1);
+    if (!valid) data[0x92b03] = 'X';
+
+    uLongf packed = sizeof(compressed);
+    CHECK(compress(compressed, &packed, data, sizeof(data)) == Z_OK);
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/savedata/1/CUSA35521/%s/SAVE_000.dat", user_dir, slot);
     FILE *f = fopen(path, "wb");
-    CHECK(f && fwrite(param, sizeof(param), 1, f) == 1 && fclose(f) == 0);
+    CHECK(f && fwrite(compressed, packed, 1, f) == 1 && fclose(f) == 0);
 }
 
 static void expect_result(uint32_t outcome, const char *name, const char *title) {
@@ -204,6 +237,34 @@ int main(int argc, char **argv) {
     items.new_item = &items;
     start(&items, 1);
     expect_result(0, "", "untouched");
+    overlay_available = 1;
+    items.new_item = NULL;
+    write_metadata(slots[0], "TEAM", "Custom Team", "");
+    write_team(slots[0], "M\xC3\xA9xico", "Nacional", 1);
+    write_metadata(slots[2], "TEAM", "Puerto Rico", "Unused detail");
+    write_team(slots[2], "Other", "Team", 1);
+    write_metadata(slots[3], "Cuba", "Unused subtitle", "Unused detail");
+    held = 0;
+    start(&items, 2);
+    CHECK(active && status() == RUNNING);
+    CHECK(!strcmp(row_titles[0], "M\xC3\xA9xico Nacional"));
+    CHECK(!strcmp(row_titles[1], "Puerto Rico"));
+    CHECK(!strcmp(row_titles[2], "Cuba"));
+    held = BBGPU_SAVE_CONFIRM;
+    expect_result(0, slots[0], "TEAM");
+
+    write_team(slots[0], "M\xC3\xA9xico", "Nacional", 0);
+    write_metadata(slots[2], "TEAM", "Custom Team", "Puerto Rico");
+    write_metadata(slots[3], "TEAM", "Custom Team", "");
+    held = 0;
+    start(&items, 2);
+    CHECK(!strcmp(row_titles[0], slots[0])); /* Unknown payload falls back to the slot name. */
+    CHECK(!strcmp(row_titles[1], "Puerto Rico"));
+    CHECK(!strcmp(row_titles[2], slots[3])); /* Missing payload follows the same fallback. */
+    held = BBGPU_SAVE_CANCEL;
+    expect_result(1, "untouched", "untouched");
+
+    puts("Saved team labels passed: payload, UTF-8, named title, subtitle, detail, malformed and missing payloads");
     puts("Saved load passed: 3 entries, held input, focus, cancel, close, unavailable UI, single/empty loads and new saves");
     return 0;
 }

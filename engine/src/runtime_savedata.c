@@ -15,6 +15,7 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <zlib.h>
 #ifndef _WIN32
 #include <ftw.h>
 #endif
@@ -279,6 +280,73 @@ RuntimeSaveDataEntry *runtime_savedata_list(int32_t user, const char *title, con
     }
     return entries;
 }
+/* MLB 23 custom-team exports contain a zlib-wrapped LE59 record. Identify the known
+ * descriptor, the single team profile and the following color table before reading names. */
+enum {
+    TEAM_SAVE_SIZE = 1241088,
+    TEAM_DATA_OFFSET = 0xcc6,
+    TEAM_PROFILE_OFFSET = 0x92ab0,
+    TEAM_COLOR_OFFSET = 0x92b03,
+    TEAM_NAME_SIZE = 20
+};
+
+static void read_team_label(const char *host, char *label, size_t size) {
+    static const char header[]="LE59\xBE\x0C\0\0[DESC]D_CUSTOM_TEAM_D";
+    static const char data_table[]="[DATA]D_CUSTOM_TEAM_D\0\1\0\0\0";
+    static const char profile[]="D_TEAM_PROF\0\0\0\0\0\1\0\0\0";
+    static const char colors[]="D_TEAM_COLORS\0\0\0\3\0\0\0";
+
+    char path[700];
+    snprintf(path,sizeof(path),"%s/SAVE_000.dat",host);
+    struct stat st;
+    if (stat(path,&st) || !S_ISREG(st.st_mode) || st.st_size<=0 ||
+        (uint64_t)st.st_size>compressBound(TEAM_SAVE_SIZE)) return;
+    size_t packed_size=(size_t)st.st_size;
+    unsigned char *packed=malloc(packed_size), *data=malloc(TEAM_SAVE_SIZE);
+    if (!packed || !data) goto done;
+    FILE *f=fopen(path,"rb");
+    if (!f) goto done;
+    size_t n=fread(packed,1,packed_size,f);
+    fclose(f);
+    uLong source_size=(uLong)packed_size;
+    uLongf data_size=TEAM_SAVE_SIZE;
+    if (n!=packed_size || uncompress2(data,&data_size,packed,&source_size)!=Z_OK ||
+        source_size!=packed_size || data_size!=TEAM_SAVE_SIZE) goto done;
+    if (memcmp(data,header,sizeof(header)) ||
+        memcmp(data+TEAM_DATA_OFFSET,data_table,sizeof(data_table)-1) ||
+        memcmp(data+TEAM_PROFILE_OFFSET,profile,sizeof(profile)-1) ||
+        memcmp(data+TEAM_COLOR_OFFSET,colors,sizeof(colors)-1)) goto done;
+
+    const char *city=(const char *)data+TEAM_PROFILE_OFFSET+sizeof(profile)-1;
+    const char *name=city+TEAM_NAME_SIZE;
+    snprintf(label,size,"%.*s%s%.*s",TEAM_NAME_SIZE,city,*city && *name ? " " : "",TEAM_NAME_SIZE,name);
+done:
+    free(data);
+    free(packed);
+}
+
+static int identifying_team_text(const char *text, size_t size) {
+    size_t len=strnlen(text,size);
+    return len && len<size && strcmp(text,"TEAM") && strcmp(text,"Custom Team");
+}
+
+const char *runtime_savedata_load_label(int32_t user, const char *title, RuntimeSaveDataEntry *entry) {
+    const Param *param=&entry->param;
+    const char *serial=title && *title ? title : title_id;
+    if (strcmp(serial,"CUSA35521") || strncmp(entry->dir,"CTEAM",5))
+        return param->title[0] ? param->title : entry->dir;
+
+    if (identifying_team_text(param->title,sizeof(param->title))) return param->title;
+    if (identifying_team_text(param->subtitle,sizeof(param->subtitle))) return param->subtitle;
+    if (identifying_team_text(param->detail,sizeof(param->detail))) return param->detail;
+
+    char base[600], host[640];
+    root(user,title,base,sizeof(base));
+    snprintf(host,sizeof(host),"%s/%s",base,entry->dir);
+    read_team_label(host,entry->team_label,sizeof(entry->team_label));
+    return entry->team_label[0] ? entry->team_label : entry->dir;
+}
+
 /* SQL-LIKE pattern: % any run, _ one character. */
 static int like(const char *s, const char *p) {
     if (!*p) return !*s;
