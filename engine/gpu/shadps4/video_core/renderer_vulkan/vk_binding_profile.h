@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -13,6 +14,7 @@
 
 #include <fmt/format.h>
 
+#include "bbport_toggles.h"
 #include "shader_recompiler/resource.h"
 #include "video_core/renderer_vulkan/vk_common.h"
 
@@ -36,11 +38,22 @@ public:
         return enabled;
     }
 
+    /// Toggle 1 << 62 records every push constant block and descriptor write again.
+    static bool ReuseEnabled() {
+        return !BbToggle::Disabled(BbToggle::PushBindingReuse);
+    }
+
+    struct ResourceUpdates {
+        u64 unchanged_writes{};
+        bool skip_constants{};
+    };
+
     void Invalidate() noexcept {
         for (auto& state : bind_points) {
             state.pipeline = nullptr;
             state.layout = nullptr;
         }
+        push_layout = nullptr;
         BreakDispatchChain();
     }
 
@@ -54,6 +67,9 @@ public:
         }
         auto& state = bind_points[Index(point)];
         auto& stats = binding_stats[Index(point)];
+        if (!Enabled()) {
+            return;
+        }
         ++stats.pipeline_binds;
         if (state.pipeline == pipeline) {
             ++stats.pipeline_repeats;
@@ -61,43 +77,66 @@ public:
         state.pipeline = pipeline;
     }
 
-    void NoteResources(vk::PipelineBindPoint point, vk::PipelineLayout layout,
-                       std::span<const vk::WriteDescriptorSet> writes,
-                       const Shader::PushData& push, bool push_descriptors) {
+    ResourceUpdates NoteResources(vk::PipelineBindPoint point, vk::PipelineLayout layout,
+                                  std::span<const vk::WriteDescriptorSet> writes,
+                                  const Shader::PushData& push, bool push_descriptors) {
+        const bool count = Enabled();
+        const bool reuse = ReuseEnabled();
         auto& state = bind_points[Index(point)];
-        auto& stats = binding_stats[Index(point)];
-        const bool same_layout = state.layout == layout;
-        ++stats.resource_calls;
-        state.same_push = same_layout && std::memcmp(&state.push, &push, sizeof(push)) == 0;
-        if (state.same_push) {
-            ++stats.push_repeats;
+        if (!count && !reuse) {
+            // Nothing is compared: forget, so a later switch-on starts from full updates.
+            state.layout = nullptr;
+            state.single_writes = false;
+            push_layout = nullptr;
+            return {};
         }
+        const bool same_layout = state.layout == layout;
+        // Push constants are command buffer state shared by both bind points: a block pushed
+        // for a dispatch replaces the bytes a later draw reads. Only the last block pushed,
+        // through this very layout, counts as still there.
+        state.same_push = push_layout == layout &&
+                          std::memcmp(&last_push, &push, sizeof(push)) == 0;
+        ResourceUpdates updates{.skip_constants = reuse && state.same_push};
 
+        // Single-element writes have one identity per write in the exact same order. Arrays
+        // keep the normal update path, including writes that span consecutive bindings.
+        const bool single_writes = push_descriptors && writes.size() <= sizeof(u64) * 8 &&
+                                   std::ranges::all_of(writes, [](const auto& write) {
+                                       return write.descriptorCount == 1;
+                                   });
         incoming.clear();
-        const bool complete = DescribeWrites(writes, incoming);
-        state.same_set = same_layout && complete && !incoming.empty() &&
-                         incoming == state.descriptors;
-        if (!writes.empty()) {
-            ++stats.descriptor_sets;
-            if (complete) {
-                stats.descriptor_elements.fetch_add(static_cast<u32>(incoming.size()),
-                                                    std::memory_order_relaxed);
-                if (same_layout && incoming.size() == state.descriptors.size()) {
-                    u32 unchanged = 0;
-                    for (size_t i = 0; i < incoming.size(); ++i) {
-                        unchanged += incoming[i] == state.descriptors[i];
-                    }
-                    stats.same_elements.fetch_add(unchanged, std::memory_order_relaxed);
+        const bool complete = (count || single_writes) && DescribeWrites(writes, incoming);
+        const bool comparable = same_layout && complete && !incoming.empty() &&
+                                incoming.size() == state.descriptors.size();
+        const bool filter = reuse && single_writes && state.single_writes;
+        u32 unchanged_elements = 0;
+        u32 unchanged_writes = 0;
+        if (comparable && (count || filter)) {
+            for (size_t i = 0; i < incoming.size(); ++i) {
+                const bool unchanged = incoming[i] == state.descriptors[i];
+                unchanged_elements += unchanged;
+                if (filter && unchanged) {
+                    updates.unchanged_writes |= u64{1} << i;
+                    ++unchanged_writes;
                 }
             }
-            if (state.same_set) {
-                ++stats.descriptor_repeats;
-                if (push_descriptors) {
-                    ++stats.push_descriptor_repeats;
-                }
-                if (state.same_push) {
-                    ++stats.full_repeats;
-                }
+        }
+        state.same_set = comparable && unchanged_elements == incoming.size();
+        if (count) {
+            auto& stats = binding_stats[Index(point)];
+            ++stats.resource_calls;
+            stats.push_repeats += state.same_push;
+            stats.constants_emitted += !updates.skip_constants;
+            if (!writes.empty()) {
+                ++stats.descriptor_sets;
+                stats.descriptor_repeats += state.same_set;
+                stats.push_descriptor_repeats += state.same_set && push_descriptors;
+                stats.full_repeats += state.same_set && state.same_push;
+                stats.descriptor_elements += complete ? static_cast<u32>(incoming.size()) : 0;
+                stats.same_elements += unchanged_elements;
+                stats.writes += static_cast<u32>(writes.size());
+                stats.writes_emitted += static_cast<u32>(writes.size()) - unchanged_writes;
+                stats.sets_emitted += writes.size() > unchanged_writes;
             }
         }
         if (!complete) {
@@ -105,7 +144,10 @@ public:
         }
         state.descriptors.swap(incoming);
         state.layout = layout;
-        std::memcpy(&state.push, &push, sizeof(push));
+        state.single_writes = single_writes;
+        push_layout = layout;
+        std::memcpy(&last_push, &push, sizeof(push));
+        return updates;
     }
 
     void NoteTargetDispatch(std::span<const DispatchRange> ranges, std::array<u32, 3> groups,
@@ -159,12 +201,14 @@ public:
             auto& s = binding_stats[i];
             fmt::print("Binding profile {}: pipeline={}, repeated={}, resources={}, "
                        "sets={}, same_sets={}, same_push_sets={}, same_constants={}, "
-                       "same_set_and_constants={}, elements={}, same_elements={}\n",
+                       "same_set_and_constants={}, elements={}, same_elements={}, writes={}, "
+                       "writes_emitted={}, sets_emitted={}, constants_emitted={}\n",
                        i == 0 ? "graphics" : "compute", take(s.pipeline_binds),
                        take(s.pipeline_repeats), take(s.resource_calls), take(s.descriptor_sets),
                        take(s.descriptor_repeats), take(s.push_descriptor_repeats),
                        take(s.push_repeats), take(s.full_repeats), take(s.descriptor_elements),
-                       take(s.same_elements));
+                       take(s.same_elements), take(s.writes), take(s.writes_emitted),
+                       take(s.sets_emitted), take(s.constants_emitted));
         }
         auto& s = dispatch_stats;
         fmt::print("Binding profile 2f7a401c: dispatches={}, runs={}, adjacent={}, longest={}, "
@@ -188,14 +232,15 @@ private:
         vk::Pipeline pipeline;
         vk::PipelineLayout layout;
         std::vector<Descriptor> descriptors;
-        Shader::PushData push{};
         bool same_set{};
         bool same_push{};
+        bool single_writes{};
     };
     struct BindingStats {
         std::atomic<u32> pipeline_binds, pipeline_repeats, resource_calls, descriptor_sets,
             descriptor_repeats, push_descriptor_repeats, push_repeats, full_repeats,
-            descriptor_elements, same_elements;
+            descriptor_elements, same_elements, writes, writes_emitted, sets_emitted,
+            constants_emitted;
     };
     struct DispatchStats {
         std::atomic<u32> dispatches, runs, adjacent, longest, raw, war, waw, barrier, readback,
@@ -237,6 +282,8 @@ private:
     static inline std::array<BindingStats, 2> binding_stats{};
     static inline DispatchStats dispatch_stats{};
     std::array<BindPointState, 2> bind_points{};
+    vk::PipelineLayout push_layout; ///< the layout of the last push constant block
+    Shader::PushData last_push{};
     std::vector<Descriptor> incoming;
     std::vector<DispatchRange> last_ranges;
     std::array<u32, 3> last_groups{};

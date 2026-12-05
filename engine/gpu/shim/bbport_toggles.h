@@ -80,6 +80,8 @@ enum : std::uint64_t {
     RingMemo = 1ull << 58,
     /// Decode queue-local compute packets without draining the draw recorder.
     PipelinedCompute = 1ull << 56,
+    /// Unchanged push constants and single push-descriptor writes are not recorded again.
+    PushBindingReuse = 1ull << 62,
     // Bits 20-29 are used as raw debug toggles by the camera/object motion and the upscaler.
 };
 inline bool Disabled(std::uint64_t bit) {
