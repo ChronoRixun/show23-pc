@@ -7,6 +7,7 @@
 #include "runtime.h"
 #include "show23_preview.h"
 #include <stdatomic.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -506,6 +507,30 @@ static int mod_prefix(const char *path,const char *prefix,size_t n) {
     return !n || (!strncasecmp(path,prefix,n) && (!path[n] || path[n]=='/'));
 }
 
+/* BB_MOD_TRACE=1: print each mapped guest path once (a path is resolved many
+   times; a plain line cap let a few busy files hide the rest), up to a limit. */
+static void mod_trace_mapped(const char *guest,const char *source) {
+    enum { SLOTS=4096, LIMIT=512 };
+    static uint64_t seen[SLOTS];
+    static pthread_mutex_t seen_lock=PTHREAD_MUTEX_INITIALIZER;
+    static unsigned printed;
+    uint64_t h=1469598103934665603ull;
+    for (const unsigned char *c=(const unsigned char *)guest;*c;++c)
+        h=(h^(unsigned char)(*c>='a' && *c<='z' ? *c-32 : *c))*1099511628211ull;
+    if (!h) h=1;
+    pthread_mutex_lock(&seen_lock);
+    int fresh=1;
+    for (size_t i=0,slot=(size_t)(h%SLOTS);i<SLOTS;++i,slot=(slot+1)%SLOTS) {
+        if (seen[slot]==h) { fresh=0; break; }
+        if (!seen[slot]) { seen[slot]=h; break; }
+    }
+    int show=fresh && printed<LIMIT, last=show && printed==LIMIT-1;
+    if (show) ++printed;
+    pthread_mutex_unlock(&seen_lock);
+    if (show) printf("Mods: mapped %s -> %s\n",guest,source);
+    if (last) printf("Mods: trace limit of %d distinct paths reached; further mapped paths are not listed\n",(int)LIMIT);
+}
+
 /* Highest priority ancestor supplies the backing subtree. A more recent
  * descendant can create a virtual directory over a missing path or file. */
 static int read_path(const char *guest,char *out,size_t size,ModView *view) {
@@ -563,11 +588,7 @@ static int read_path(const char *guest,char *out,size_t size,ModView *view) {
         view->synthetic=1;
         return 0;
     }
-    if (!e && selected && !fallback && mod_trace_enabled) {
-        static unsigned traced;
-        if (__atomic_fetch_add(&traced,1,__ATOMIC_RELAXED)<32)
-            printf("Mods: mapped %s -> %s\n",guest,selected->source);
-    }
+    if (!e && selected && !fallback && mod_trace_enabled) mod_trace_mapped(guest,selected->source);
     return e;
 }
 
