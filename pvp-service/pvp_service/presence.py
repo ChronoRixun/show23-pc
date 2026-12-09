@@ -107,6 +107,10 @@ class PresenceBoard:
     def __len__(self) -> int:
         return len(self._entries)
 
+    def titles(self) -> list[str]:
+        """The identity title of every listed player (counts for /v1/stats; nothing else)."""
+        return [presence.identity.title for presence in self._entries.values()]
+
     def sweep(self, now: float | None = None) -> int:
         now = self._clock() if now is None else now
         due = [p for p in self._entries.values() if now - p.last_seen >= self._config.idle_timeout]

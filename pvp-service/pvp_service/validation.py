@@ -218,6 +218,13 @@ def parse_name(value: Any) -> str:
     return cleaned or DEFAULT_NAME
 
 
+def parse_test(value: Any) -> bool:
+    """The optional "test" flag of a new game: a test run's game, left out of /v1/stats."""
+    if not isinstance(value, bool):
+        raise ApiError(400, "invalid_field", "test: must be true or false", field="test")
+    return value
+
+
 def parse_mode(value: Any) -> str:
     if value not in MODES:
         raise invalid("mode", "must be 'friend' or 'open'")

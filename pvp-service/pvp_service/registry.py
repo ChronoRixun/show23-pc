@@ -115,7 +115,7 @@ class Game:
         "game_id", "identity", "mode", "code", "settings", "host_name",
         "join_name", "join_settings", "owner", "joiner", "created_at", "joined_at",
         "last_activity", "rendezvous_done", "results", "result_sides", "sides", "squads", "squad_ready",
-        "first_result_at", "final_settlement", "notes",
+        "first_result_at", "final_settlement", "notes", "test",
     )
 
     def __init__(
@@ -129,8 +129,11 @@ class Game:
         owner: str,
         config: Config,
         now: float,
+        test: bool = False,
     ) -> None:
         self.game_id = game_id
+        #: Created by a test run (the optional ``test`` field); left out of /v1/stats only.
+        self.test = test
         self.identity = identity
         self.mode = mode
         self.code = code
@@ -197,6 +200,18 @@ class Registry:
     @property
     def waiting_count(self) -> int:
         return len(self._games) - self._matches
+
+    def stats_counts(self) -> tuple[list[tuple[str, bool]], int]:
+        """(title, matched) for every game not marked as a test, and the number of test games
+        left out. Counts only: no names, codes, addresses or game ids."""
+        counted: list[tuple[str, bool]] = []
+        hidden = 0
+        for game in self._games.values():
+            if game.test:
+                hidden += 1
+            else:
+                counted.append((game.identity.title, game.matched))
+        return counted, hidden
 
     # ------------------------------------------------------------------
     # Expiry
@@ -373,6 +388,7 @@ class Registry:
         settings: dict[str, Any],
         name: str,
         owner: str,
+        test: bool = False,
     ) -> Game:
         now = self._clock()
         if self.waiting_count >= self._config.max_waiting_games:
@@ -408,6 +424,7 @@ class Registry:
             owner=owner,
             config=self._config,
             now=now,
+            test=test,
         )
         self._games[game.game_id] = game
         if game.code is not None:

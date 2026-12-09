@@ -52,6 +52,7 @@ from .validation import (
     parse_json_object,
     parse_mode,
     parse_name,
+    parse_test,
     parse_note,
     parse_presence_name,
     parse_result,
@@ -450,6 +451,10 @@ class HttpApi:
             self._allow(request, "GET")
             self._no_body(request)
             return 200, self._health(), {}
+        if path == "/v1/stats":
+            self._allow(request, "GET")
+            self._no_body(request)
+            return 200, self._stats(), {}
         if path == "/v1/games":
             self._allow(request, "GET", "POST")
             if request.method == "GET":
@@ -738,8 +743,35 @@ class HttpApi:
             "relay_bound_sides": self._relay.bound_sides,
         }
 
+    def _stats(self) -> dict[str, Any]:
+        """Counts per game and per mode, for a public status board. A pairing title is
+        "<game>" or "<game>.<mode>" (for example CUSA35521.online_rated); a title without a
+        mode counts under "default". Games created with "test": true are left out. Counts only:
+        no names, codes, addresses or game ids."""
+        games: dict[str, dict[str, Any]] = {}
+
+        def bucket(title: str) -> tuple[dict[str, int], dict[str, int]]:
+            game, _, mode = title.partition(".")
+            entry = games.setdefault(game, {"waiting": 0, "in_match": 0, "listed": 0, "modes": {}})
+            counts = entry["modes"].setdefault(mode or "default", {"waiting": 0, "in_match": 0, "listed": 0})
+            return entry, counts
+
+        counted, hidden = self._registry.stats_counts()
+        for title, matched in counted:
+            for target in bucket(title):
+                target["in_match" if matched else "waiting"] += 1
+        for title in self._presence.titles():
+            for target in bucket(title):
+                target["listed"] += 1
+        ordered = {}
+        for game in sorted(games):
+            entry = games[game]
+            entry["modes"] = {mode: entry["modes"][mode] for mode in sorted(entry["modes"])}
+            ordered[game] = entry
+        return {"status": "ok", "games": ordered, "test_games_hidden": hidden}
+
     def _create(self, body: dict[str, Any], source: str) -> dict[str, Any]:
-        optional = ("settings", "name") + (("invite",) if self.invite_codes is not None else ())
+        optional = ("settings", "name", "test") + (("invite",) if self.invite_codes is not None else ())
         check_fields(body, IDENTITY_FIELDS + ("mode",), optional)
         self._check_invite(body)
         game = self._registry.create(
@@ -748,6 +780,7 @@ class HttpApi:
             settings=parse_settings(body.get("settings"), self._config.max_settings_bytes),
             name=parse_name(body.get("name")),
             owner=source,
+            test=parse_test(body.get("test", False)),
         )
         return {
             "game_id": game.game_id,

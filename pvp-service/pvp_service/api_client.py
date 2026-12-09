@@ -82,12 +82,15 @@ class ApiClient:
         mode: str,
         settings: dict[str, Any] | None = None,
         name: str | None = None,
+        test: bool = False,
     ) -> Reply:
         body: dict[str, Any] = {**identity, "mode": mode}
         if settings is not None:
             body["settings"] = settings
         if name is not None:
             body["name"] = name
+        if test:
+            body["test"] = True
         return self.request("POST", "/v1/games", body)
 
     def join_game(
@@ -181,3 +184,6 @@ class ApiClient:
 
     def health(self) -> Reply:
         return self.request("GET", "/v1/health")
+
+    def stats(self) -> Reply:
+        return self.request("GET", "/v1/stats")

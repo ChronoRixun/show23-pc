@@ -140,17 +140,27 @@ showing it.
 
 | Method and path | Token | Request | Success |
 | --- | --- | --- | --- |
-| `POST /v1/games` | no | identity, `mode` (`"friend"` or `"open"`), optional `settings` (object), optional `name`, `invite` when required | `201` `{game_id, mode, code, host_token, relay_credential, relay, expires_in, heartbeat_interval}`; `code` is `null` for an open game |
+| `POST /v1/games` | no | identity, `mode` (`"friend"` or `"open"`), optional `settings` (object), optional `name`, optional `test` (boolean), `invite` when required | `201` `{game_id, mode, code, host_token, relay_credential, relay, expires_in, heartbeat_interval}`; `code` is `null` for an open game |
 | `POST /v1/games/join` | no | identity, optional `name`, optional `settings` (the joiner's own, object), `invite` when required, and exactly one of `code` (string), `quick` (`true`) or `game_id` (an open game from the list) | `200` `{game_id, join_token, relay_credential, settings, host_name, relay, expires_in, rendezvous_timeout, heartbeat_interval}` |
 | `GET /v1/games?title=..&version=..&build=..&data_hash=..` | no | identity in the query | `200` `{games: [{game_id, name, settings, age}]}`, open games waiting for an opponent, oldest first, at most 50 |
 | `POST /v1/games/{id}/heartbeat` | yes | no body | `200` `{state, role, peer_joined, peer_name, peer_settings, relay_registered, peer_relay_registered, rendezvous_done, rendezvous_expires_in, expires_in, result, settlement}` |
 | `DELETE /v1/games/{id}` | yes | no body | `200` `{deleted: true}`; the game ends for both sides |
 | `POST /v1/games/{id}/result` | yes | `{home_score, away_score, innings, reason}`, optional `side` (`home`/`away`) | `200` `{result: {reports, agreed}, settlement: {status, winner, decided_by}}` |
 | `GET /v1/games/{id}/result` | yes | no body | `200` same result and settlement as POST, without refreshing either role's activity |
-| `GET /v1/health` | no | no body | `200` `{status, waiting_games, matches, relay_bound_sides}` |
+| `GET /v1/health` | no | no body | `200` `{status, waiting_games, matches, listed_players, relay_bound_sides}` |
+| `GET /v1/stats` | no | no body | `200` `{status, games: {<game>: {waiting, in_match, listed, modes: {<mode>: {waiting, in_match, listed}}}}, test_games_hidden}` |
 
 Details:
 
+* `GET /v1/stats` gives counts for a public status board. A title is split at its
+  first `.` into game and mode (`CUSA35521.online_rated` is game `CUSA35521`, mode
+  `online_rated`); a title without a `.` counts under mode `default`. `waiting` is games
+  waiting for an opponent, `in_match` is matches in progress and `listed` is players on
+  the friends list. It holds counts only: no names, codes, addresses or game ids.
+* A game created with `"test": true` (a test run's game) is left out of `/v1/stats` and
+  counted in `test_games_hidden`, including after it is joined. It pairs and plays like
+  any other game, and `/v1/health` still counts it. Clients that don't send the field are
+  unaffected.
 * `mode: "friend"` games are joined with their `code` only and never appear
   in the list. `mode: "open"` games appear in the list and are joined with
   `quick` (the oldest compatible one) or by `game_id`.
