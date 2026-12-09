@@ -4,9 +4,9 @@ MLB The Show 23 on PC, with a local stand-in for the online card mode.
 
 This project runs your own copy of the PlayStation 4 game *MLB The Show 23* (`CUSA35521`) on a Windows PC through a native game engine based on [mlb_pc](https://github.com/victorgbd/mlb_pc), whose source is in [`engine/`](engine/README.md). It also includes a small server that runs on your own machine and answers the game where the publisher's servers used to, so that Diamond Dynasty and its single-player modes keep working now those servers are gone.
 
-**Status: 0.2.10 (Stable), 0.3.0-beta.1 (Beta) with [head-to-head play over the internet](#head-to-head-beta).** The recommended way to play is the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher) 1.1.0 or later, one launcher with a tile per game. Download its Windows native portable ZIP from its [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases) and follow its [player guide](https://github.com/ChronoRixun/show-pc-launcher#for-players). It bundles this repository's server and the native game engine built from [`engine/`](engine/README.md), and takes newer engine and server sets from this repository's `set-v` releases: **Check for updates**, then **Download** and **Update engine and server** under Settings > Updates install 0.2.10. The older [show23-pc launcher](https://github.com/ChronoRixun/show23-pc-launcher/releases) is still updated: 0.2.8 on the Stable channel, and 0.3.0-beta.2 on the Beta channel offers the move to the show-pc launcher. This repository holds the native game engine's source, the server, the developer tools and the design notes. See [docs/status.md](docs/status.md) for what has been seen working in the game and [docs/roadmap.md](docs/roadmap.md) for what comes next.
+**Status: 0.2.17 (Stable), 0.3.0-beta.7 (Beta) with [head-to-head play over the internet](#head-to-head-beta).** The recommended way to play is the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher) (1.5.0 or later; use the latest), one launcher with a tile per game. Download its Windows native portable ZIP from its [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases) and follow its [player guide](https://github.com/ChronoRixun/show-pc-launcher#for-players). It bundles this repository's server and the native game engine built from [`engine/`](engine/README.md), and takes newer engine and server sets from this repository's `set-v` releases: **Check for updates**, then **Download** and **Update engine and server** under Settings > Updates install the newest set. The older [show23-pc launcher](https://github.com/ChronoRixun/show23-pc-launcher/releases) stays at 0.2.8 (Stable) and 0.3.0-beta.2 (Beta) and doesn't receive these updates; its Beta channel offers the move to the show-pc launcher. This repository holds the native game engine's source, the server, the developer tools and the design notes. See [docs/status.md](docs/status.md) for what has been seen working in the game and [docs/roadmap.md](docs/roadmap.md) for what comes next.
 
-**Community:** join [The Show PC Community on Discord](https://discord.gg/uJ729Q9TYJ) for help, news and opponents for the head-to-head beta.
+**Community:** join [The Show PC Community on Discord](https://discord.gg/uJ729Q9TYJ) for help and news. Its #find-a-match channel, shared by Show 23 and Show 24 players, is the place to find opponents for the head-to-head beta.
 
 ## What you will need
 
@@ -66,11 +66,11 @@ If an existing progress file cannot be read, the server leaves it intact. Storyl
 
 ## Head-to-head (beta)
 
-From 0.3.0-beta.1 you can play another person over the internet, started from the game's own menus.
+From 0.3.0-beta.1 you can play another person over the internet, started from the game's own menus. MLB The Show 24 has its own head-to-head beta: see [show24-pc](https://github.com/ChronoRixun/show24-pc).
 
 **How to play**
 
-1. Both players switch the launcher to the **Beta** channel (**Settings > Updates**), then **Check for updates**, **Download** and **Update engine and server** to 0.3.0-beta.1. Both players must be on the same version.
+1. Both players switch the launcher to the **Beta** channel (**Settings > Updates**), then **Check for updates**, **Download** and **Update engine and server** to the newest beta. Both players must be on the same version.
 2. Press **Play**. For MLB teams, choose **Play Now > Online Rated**, pick your team and confirm. For Diamond Dynasty, choose **Diamond Dynasty > Play > Online Modes**, then select **Casual > 1 vs 1**, **Ranked > 1 vs 1 (Solo)**, **Events** or **Battle Royale**.
 3. When another player searches in the same mode, the game pairs you, shows the lineups and starts the match.
 
