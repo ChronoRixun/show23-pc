@@ -142,5 +142,42 @@ class ApiClient:
             body["side"] = side
         return self.request("POST", f"/v1/games/{game_id}/result", body, token)
 
+    def leave_note(self, game_id: str, token: str, note: str) -> Reply:
+        return self.request("POST", f"/v1/games/{game_id}/notes", {"note": note}, token)
+
+    def read_notes(self, game_id: str, token: str, after: int = 0) -> Reply:
+        return self.request("GET", f"/v1/games/{game_id}/notes?after={after}", token=token)
+
+    def create_presence(self, identity: Identity, name: str | None = None, tag_key: str | None = None) -> Reply:
+        body: dict[str, Any] = dict(identity)
+        if name is not None:
+            body["name"] = name
+        if tag_key is not None:
+            body["tag_key"] = tag_key
+        return self.request("POST", "/v1/presence", body)
+
+    def list_presence(self, identity: Identity, statuses: bool = False) -> Reply:
+        """The listed players; with ``statuses`` busy players too, each row with its status."""
+        query = {**identity, **({"statuses": "1"} if statuses else {})}
+        return self.request("GET", "/v1/presence?" + urlencode(query))
+
+    def presence_heartbeat(self, presence_id: str, token: str, dismiss: list[str] | None = None,
+                           status: str | None = None) -> Reply:
+        """Keep a presence listed; ``dismiss`` declines knocks by game id; ``status`` says whether
+        the player is ``available`` or ``in_game``."""
+        body: dict[str, Any] = {}
+        if dismiss:
+            body["dismiss"] = dismiss
+        if status is not None:
+            body["status"] = status
+        return self.request("POST", f"/v1/presence/{presence_id}/heartbeat", body or None, token=token)
+
+    def delete_presence(self, presence_id: str, token: str) -> Reply:
+        return self.request("DELETE", f"/v1/presence/{presence_id}", token=token)
+
+    def knock(self, target_id: str, own_id: str, own_token: str, game_id: str, code: str, host_token: str) -> Reply:
+        body = {"from": own_id, "game_id": game_id, "code": code, "host_token": host_token}
+        return self.request("POST", f"/v1/presence/{target_id}/knock", body, own_token)
+
     def health(self) -> Reply:
         return self.request("GET", "/v1/health")

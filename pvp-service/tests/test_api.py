@@ -1086,7 +1086,8 @@ class HttpTests(ServiceTestCase):
         body = self.health()
         self.assertEqual(
             body,
-            {"status": "ok", "waiting_games": 1, "matches": 1, "relay_bound_sides": 0},
+            {"status": "ok", "waiting_games": 1, "matches": 1, "listed_players": 0,
+             "relay_bound_sides": 0},
         )
 
 

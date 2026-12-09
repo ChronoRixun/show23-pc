@@ -74,7 +74,7 @@ default.
 | `PVP_RELAY_PORT` | `34500` | UDP port of the relay. |
 | `PVP_RELAY_PUBLIC_HOST` | empty | Relay host name told to launchers. Empty means "the host you reached the API on". |
 | `PVP_RELAY_PUBLIC_PORT` | `0` | Relay port told to launchers. `0` means the port the relay is bound to. Only needed behind port forwarding. |
-| `PVP_SECRET_FILE` | empty | File holding the secret that API tokens and relay keys are derived from (at least 32 bytes). Empty means a random secret is generated in memory at start. |
+| `PVP_SECRET_FILE` | empty | File holding the secret that API tokens, relay keys, presence marks and knock network ids are derived from (at least 32 bytes, at most 64 KiB, a regular file). On POSIX it must be owner-only (`chmod 600`); a file its group or others may read or write stops the start. On Windows the ACL is not checked and every start logs the `icacls` step. Empty means a random secret is generated in memory at start, and a warning is logged: everything derived from it changes at each restart; allowed only on a numeric loopback bind. Set it for any deployment. |
 | `PVP_INVITE_CODES_FILE` | empty | File with one invite code per line (blank and `#` lines ignored). When set, `POST /v1/games` and `POST /v1/games/join` need a matching `invite` field. Read at start and on `SIGHUP` where the platform has it; the codes are never logged. Empty means no invite is required. |
 | `PVP_TLS_CERT` | empty | Certificate chain (PEM). Required with `PVP_TLS_KEY` for binds outside a numeric loopback IP. |
 | `PVP_TLS_KEY` | empty | Private key (PEM) for the certificate. |
@@ -87,6 +87,7 @@ default.
 | `PVP_MAX_MATCHES` | `100` | Cap on simultaneous matches. |
 | `PVP_MAX_GAMES_PER_ADDRESS` | `4` | Cap on waiting games created from one source address. |
 | `PVP_MAX_MATCHES_PER_ADDRESS` | `4` | Cap on matches in progress that one source address takes part in, as host or as joiner. |
+| `PVP_BLOCK48_CAP` | `16` | Cap on listed players, on waiting games and on matches (each counted on its own) that one IPv6 /48 holds across its /64s. Raise it when many players share an ISP or mobile /48 pool. A refusal answers 429 naming "your network" and is logged at most once a minute per kind, with the count, never the block. IPv4 sources have only the per-address caps. |
 | `PVP_MAX_CONNECTIONS` | `256` | API connections open at once, TLS handshakes included. |
 | `PVP_MAX_CONNECTIONS_PER_ADDRESS` | `16` | API connections open at once from one source address. |
 | `PVP_ALLOWED_ORIGINS` | empty | Comma-separated allowed Origin header values (e.g. `https://example.com`). Empty means every request that carries an `Origin` header is refused. |
@@ -214,6 +215,10 @@ Details:
   the report or that role's most recent activity, whichever is later.
   Its final single verdict includes `peer_inactive: true`. Expiry with a
   pending accusation ends the match without a winner.
+* A final settlement never changes (single-report finality). Once a lone
+  report is final, the other side's report is refused with 409
+  `result_closed`: a late reporter cannot turn the verdict into `agreed` or
+  `disputed`, and reads it with `GET /v1/games/{id}/result` instead.
 * No response contains a network address the service learned from a
   player's connection. Display names and `settings` are passed on as the
   players wrote them.
@@ -243,6 +248,7 @@ Errors are `{"error": {"code": "...", "message": "...", ...}}`. Switch on
 | 409 | `identity_mismatch` | Identity differs from the host's; `field` is the first differing field, `fields` all of them. The host's values are not revealed. |
 | 409 | `game_full` | The game already has two players. |
 | 409 | `not_matched`, `already_reported` | Result reported for a game without an opponent, or twice by one side. |
+| 409 | `result_closed` | A guarded result is already final (for example a lone report after 20 seconds); the report is not stored. |
 | 410 | `code_expired` | The code belonged to a game that has ended. |
 | 413 | `body_too_large` | Body larger than `PVP_MAX_BODY_BYTES`. |
 | 415 | `unsupported_media_type` | A body that is not declared as `application/json`. |
@@ -397,8 +403,9 @@ poll or receive timeout requests a bounded nonblocking drain.
 | Game payload | 1400 bytes | Larger datagrams dropped. |
 | UDP handshake replies | Separate 100/s buckets for rejections and challenges (200/s combined), plus 32 challenges/s per API admission source and 16 challenges/s per game role. Each bucket holds one second of burst. | Excess replies are dropped. |
 | Challenge cookie | valid 5 to 10 seconds | `PROVE` answered `REJECTED`; start again with `HELLO`. |
-| Simultaneous matches | 100, and 4 per source address | Join answers `service_full` / `too_many_matches`. |
-| Waiting games | 500, and 4 per source address | Create answers `service_full` / `too_many_games`. |
+| Simultaneous matches | 100, and 4 per source address (16 per IPv6 /48, `PVP_BLOCK48_CAP`) | Join answers `service_full` / `too_many_matches`. |
+| Waiting games | 500, and 4 per source address (16 per IPv6 /48, `PVP_BLOCK48_CAP`) | Create answers `service_full` / `too_many_games`. |
+| Listed players (presences) | 500, and 4 per source address (16 per IPv6 /48, `PVP_BLOCK48_CAP`) | Create answers `presence_full` / `too_many_presences`. |
 | Creates / joins per source address | 10 / 30 per minute | `rate_limited`. |
 | Connections per source address | 300 per minute, counted on accept | HTTPS closes the TCP connection before TLS. Plain HTTP returns 429. |
 | Request body / head | 4096 bytes / 8192 bytes | `body_too_large` / `headers_too_large`. |
@@ -408,6 +415,13 @@ poll or receive timeout requests a bounded nonblocking drain.
 | Connections at once | 256, and 16 per source address | Further connections are aborted on accept, before any TLS handshake. A connection counts until its socket is closed. |
 
 Admission sources use the API peer's IPv4 address or IPv6 /64 prefix.
+Waiting games, matches and listed players are also capped per IPv6 /48 as
+a whole (`PVP_BLOCK48_CAP`, 16 of each by default), so one subscriber
+cannot fill the service by rotating /64s. A /48 at its cap is refused with
+a message naming "your network" (not "this address") and logged as
+`an IPv6 /48 reached its cap of N <kind> (PVP_BLOCK48_CAP)`, at most once a
+minute per kind; players sharing an ISP or mobile /48 pool who meet it need
+a larger value.
 Both roles share the 32-challenge allowance when they join through the
 same source, including two players behind one NAT. Changing a tunnel's
 UDP address leaves its admission source and allowance in place.
@@ -423,6 +437,27 @@ user only:
 python -c "import secrets; print(secrets.token_hex(32))" > /etc/pairing-service/secret
 chmod 600 /etc/pairing-service/secret
 ```
+
+The service refuses to start on POSIX when the file is open to its group or
+to others (any of the mode bits `077`), names the mode it found, and asks for
+`chmod 600`. On Windows the mode bits do not say who may read a file (its
+ACL does) and the service does not read ACLs, so every start there logs a
+warning with the step: restrict the file to the service account, SYSTEM and
+Administrators yourself, for example
+
+```bat
+icacls "C:\pairing-service\secret" /inheritance:r /grant:r "<service account>:(R)" "*S-1-5-18:(F)" "*S-1-5-32-544:(F)"
+```
+
+Without `PVP_SECRET_FILE` the service starts only on a numeric loopback
+bind (like plain HTTP), with a random secret and a warning in the log; any
+other bind refuses to start until the file is set.
+
+The marks listed players are shown with (`mark` in the presence answers,
+an HMAC of this secret over the player's tag) and the network ids knocks
+carry (`block`) come from it as well: keep the file and back it up, or
+every listed player's mark and every knock network id changes at each
+restart.
 
 **Ports.** For direct deployments, allow inbound TCP on the API port and
 inbound UDP on the relay port. Keep the relay port below 49152, outside the

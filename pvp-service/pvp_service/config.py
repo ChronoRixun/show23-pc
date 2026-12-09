@@ -6,14 +6,26 @@
 from __future__ import annotations
 
 import dataclasses
+import logging
 import os
 import secrets
+import stat
 from collections.abc import Mapping
 
 from .protocol import MAX_PAYLOAD, PROVE_SIZE, SESSION_OVERHEAD
 
 #: Shortest signing secret accepted from a secret file, in bytes.
 MIN_SECRET_BYTES = 32
+#: Largest secret file read; a longer one is refused (it is not a secret file).
+MAX_SECRET_FILE_BYTES = 64 * 1024
+#: The ACL step for a Windows host, logged when the service cannot check the file's ACL itself:
+#: only the service account, SYSTEM (S-1-5-18) and Administrators (S-1-5-32-544) may open it.
+WINDOWS_SECRET_ACL_STEP = (
+    'icacls "{path}" /inheritance:r /grant:r "<service account>:(R)" '
+    '"*S-1-5-18:(F)" "*S-1-5-32-544:(F)"'
+)
+
+log = logging.getLogger(__name__)
 
 
 class ConfigError(ValueError):
@@ -61,6 +73,11 @@ class Config:
     max_matches: int = 100
     max_games_per_address: int = 4
     max_matches_per_address: int = 4
+    #: Presences, waiting games and matches one IPv6 /48 may hold across its
+    #: /64s, each counted on its own (v6 combined review N1; a setting since
+    #: v7 review F2, so players sharing an ISP or mobile /48 pool are not
+    #: locked out).  IPv4 sources have only the per-address caps.
+    block48_cap: int = 16
 
     # --- connections to the pairing API ------------------------------------
     max_connections: int = 256
@@ -185,6 +202,7 @@ ENVIRONMENT: dict[str, str] = {
     "PVP_MAX_MATCHES": "max_matches",
     "PVP_MAX_GAMES_PER_ADDRESS": "max_games_per_address",
     "PVP_MAX_MATCHES_PER_ADDRESS": "max_matches_per_address",
+    "PVP_BLOCK48_CAP": "block48_cap",
     "PVP_MAX_CONNECTIONS": "max_connections",
     "PVP_MAX_CONNECTIONS_PER_ADDRESS": "max_connections_per_address",
     "PVP_ALLOWED_ORIGINS": "allowed_origins",
@@ -214,6 +232,7 @@ _RANGES: tuple[tuple[str, float, float], ...] = (
     ("max_matches", 1, 100_000),
     ("max_games_per_address", 1, 100_000),
     ("max_matches_per_address", 1, 100_000),
+    ("block48_cap", 1, 100_000),
     ("max_connections", 1, 100_000),
     ("max_connections_per_address", 1, 100_000),
     ("rate_create_per_min", 1, 1_000_000),
@@ -234,20 +253,58 @@ def load_secret(path: str) -> bytes:
 
     With a path, the secret is the content of that file (surrounding
     whitespace removed) and must be at least ``MIN_SECRET_BYTES`` long.
-    Without one, a random secret is generated; it lives only in memory, so
-    every token dies with the process - which is fine because the games do
-    too.  The secret is never written to a log.
+    The file must be a regular file of at most ``MAX_SECRET_FILE_BYTES``.
+    On POSIX it must not be readable or writable by its group or by others
+    (``chmod 600``); a looser file stops the start.  On Windows the mode
+    bits do not describe who may read a file (its ACL does) and the service
+    does not read ACLs, so it logs a warning at every start naming the
+    ``icacls`` step that restricts the file (v8 review N3).
+
+    Without a path, a random secret is generated and a warning is logged:
+    it lives only in memory, so every token, relay key and presence mark
+    changes at each restart.  The secret is never written to a log.
     """
     if not path:
+        log.warning(
+            "PVP_SECRET_FILE is not set: using a random secret for this run only; "
+            "tokens, relay keys and presence marks change at every restart "
+            "(set PVP_SECRET_FILE for a deployment)"
+        )
         return secrets.token_bytes(MIN_SECRET_BYTES)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        with open(path, "rb") as handle:
-            secret = handle.read().strip()
+        descriptor = os.open(path, flags)
     except OSError as exc:
         raise ConfigError(f"cannot read the secret file: {exc.strerror}") from None
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            raise ConfigError("the secret file must be a regular file")
+        if os.name == "posix" and info.st_mode & 0o077:
+            raise ConfigError(
+                f"the secret file is open to its group or others (mode "
+                f"{stat.S_IMODE(info.st_mode):04o}); make it owner-only (chmod 600)"
+            )
+        with os.fdopen(descriptor, "rb") as handle:
+            descriptor = -1
+            raw = handle.read(MAX_SECRET_FILE_BYTES + 1)
+    except OSError as exc:
+        raise ConfigError(f"cannot read the secret file: {exc.strerror}") from None
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    if len(raw) > MAX_SECRET_FILE_BYTES:
+        raise ConfigError(f"the secret file must hold at most {MAX_SECRET_FILE_BYTES} bytes")
+    secret = raw.strip()
     if len(secret) < MIN_SECRET_BYTES:
         raise ConfigError(
             f"the secret file must hold at least {MIN_SECRET_BYTES} bytes"
+        )
+    if os.name == "nt":
+        log.warning(
+            "the secret file's ACL is not checked on Windows; make sure only the service account, "
+            "SYSTEM and Administrators can open it, for example: %s",
+            WINDOWS_SECRET_ACL_STEP.format(path=path),
         )
     return secret
 

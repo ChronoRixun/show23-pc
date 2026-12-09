@@ -57,6 +57,137 @@ class SquadExchangeTests(ServiceTestCase):
         self.assertEqual(self.api.request("DELETE", path.removesuffix("/squad"), token=host)[0], 200)
         self.assertError(self.api.request("GET", path, token=join), 404, "game_not_found")
 
+    def test_show24_friend_squads_and_finished_result_are_guarded(self):
+        identity = self.identity(title="CUSA43942.dd_friend", version="01.00")
+        status, host = self.api.create_game(identity, "friend")
+        self.assertEqual(status, 201, host)
+        status, guest = self.api.join_game(identity, code=host["code"])
+        self.assertEqual(status, 200, guest)
+        match_id = host["game_id"]
+        home, away = host["host_token"], guest["join_token"]
+        squad_path = f"/v1/games/{match_id}/squad"
+        for token, roster in ((home, snapshot(100)), (away, snapshot(200))):
+            status, reply = self.api.request("POST", squad_path, roster, token)
+            self.assertEqual(status, 200, reply)
+        for token in (home, away):
+            status, reply = self.api.request("POST", squad_path + "/ready", token=token)
+            self.assertEqual(status, 200, reply)
+        status, report = self.api.report_result(match_id, home, 2, 1, 9, "finished", "home")
+        self.assertEqual(status, 200, report)
+        self.assertEqual(report["settlement"], {
+            "status": "pending", "winner": None, "decided_by": None, "final": False,
+        })
+        status, report = self.api.report_result(match_id, away, 2, 1, 9, "finished", "away")
+        self.assertEqual(status, 200, report)
+        expected = {"status": "agreed", "winner": "home", "decided_by": "score", "final": True}
+        self.assertEqual(report["settlement"], expected)
+        for token in (home, away):
+            status, reply = self.api.request("GET", f"/v1/games/{match_id}/result", token=token)
+            self.assertEqual(status, 200, reply)
+            self.assertEqual(reply["settlement"], expected)
+
+    def test_show24_events_and_battle_royale_list_exchange_and_settle(self):
+        """Show 24 DD Events and Battle Royale: open games are listed with their settings (the
+        open-games list), a player joins a listed game by id, squads are exchanged, and the result
+        settles as a guarded result."""
+        from pvp_service import registry, validation
+        expected = {"status": "agreed", "winner": "home", "decided_by": "score", "final": True}
+        for title in ("CUSA43942.events", "CUSA43942.battle_royale"):
+            with self.subTest(title=title):
+                self.assertIn(title, validation.DD_SQUAD_TITLES)
+                self.assertIn(title, registry.GUARDED_RESULT_TITLES)
+                identity = self.identity(title=title, version="01.00")
+                settings = {"v": 1, "mode": title.partition(".")[2], "event": "local-live-82", "stadium_id": 3}
+                status, host = self.api.create_game(identity, "open", settings, "HostPlayer")
+                self.assertEqual(status, 201, host)
+                status, listed = self.api.list_games(identity)
+                self.assertEqual(status, 200, listed)
+                self.assertEqual([(g["game_id"], g["name"], g["settings"]) for g in listed["games"]],
+                                 [(host["game_id"], "HostPlayer", settings)])
+                other = self.identity(title=title, version="01.00", data_hash="b" * 64)
+                self.assertEqual(self.api.list_games(other)[1]["games"], [])
+                status, guest = self.api.join_game(identity, game_id=host["game_id"], name="GuestPlayer")
+                self.assertEqual((status, guest.get("game_id")), (200, host["game_id"]), guest)
+                self.assertEqual(self.api.list_games(identity)[1]["games"], [])
+                match_id, home, away = host["game_id"], host["host_token"], guest["join_token"]
+                squad_path = f"/v1/games/{match_id}/squad"
+                for token, roster in ((home, snapshot(100)), (away, snapshot(200))):
+                    self.assertEqual(self.api.request("POST", squad_path, roster, token)[0], 200)
+                for token in (home, away):
+                    self.assertEqual(self.api.request("POST", squad_path + "/ready", token=token)[0], 200)
+                self.assertEqual(self.api.request("GET", squad_path, token=away), (200, {"peer_squad": snapshot(100)}))
+                status, report = self.api.report_result(match_id, home, 3, 1, 3, "finished", "home")
+                self.assertEqual((status, report["settlement"]["final"]), (200, False), report)
+                status, report = self.api.report_result(match_id, away, 3, 1, 3, "finished", "away")
+                self.assertEqual((status, report["settlement"]), (200, expected), report)
+                self.api.delete_game(match_id, home)
+
+    def test_show24_casual_squads_and_rated_results_use_the_real_policy(self):
+        """Show 24 DD Casual exchanges squads and both its queues settle as guarded results, with
+        no policy added at run time (the Show 24 server tests run against this policy)."""
+        from pvp_service import registry, validation
+        self.assertIn("CUSA43942.dd_casual", validation.DD_SQUAD_TITLES)
+        self.assertNotIn("CUSA43942.online_rated", validation.DD_SQUAD_TITLES)
+        for title in ("CUSA43942.dd_casual", "CUSA43942.dd_friend", "CUSA43942.online_rated"):
+            self.assertIn(title, registry.GUARDED_RESULT_TITLES)
+        expected = {"status": "agreed", "winner": "away", "decided_by": "score", "final": True}
+        for title, squads in (("CUSA43942.dd_casual", True), ("CUSA43942.online_rated", False)):
+            with self.subTest(title=title):
+                identity = self.identity(title=title, version="01.00")
+                status, host = self.api.create_game(identity, "open")
+                self.assertEqual(status, 201, host)
+                status, guest = self.api.join_game(identity, quick=True)
+                self.assertEqual((status, guest.get("game_id")), (200, host["game_id"]), guest)
+                match_id, home, away = host["game_id"], host["host_token"], guest["join_token"]
+                squad_path = f"/v1/games/{match_id}/squad"
+                if squads:
+                    for token, roster in ((home, snapshot(100)), (away, snapshot(200))):
+                        self.assertEqual(self.api.request("POST", squad_path, roster, token)[0], 200)
+                    for token in (home, away):
+                        self.assertEqual(self.api.request("POST", squad_path + "/ready", token=token)[0], 200)
+                else:
+                    self.assertError(self.api.request("POST", squad_path, snapshot(100), home), 409, "squad_mode")
+                status, report = self.api.report_result(match_id, home, 1, 3, 9, "finished", "home")
+                self.assertEqual((status, report["settlement"]["final"]), (200, False), report)
+                status, report = self.api.report_result(match_id, away, 1, 3, 9, "finished", "away")
+                self.assertEqual((status, report["settlement"]), (200, expected), report)
+                self.api.delete_game(match_id, home)
+
+    def test_show24_ranked_seasons_exchanges_squads_and_guards_results(self):
+        """Show 24 DD Ranked Seasons (title CUSA43942.ranked_seasons): quick pairing inside one
+        season build, squad exchange, and a guarded result like DD Casual. Another season's build
+        and a waiting DD Casual game are never paired with it."""
+        from pvp_service import registry, validation
+        title = "CUSA43942.ranked_seasons"
+        self.assertIn(title, validation.DD_SQUAD_TITLES)
+        self.assertIn(title, registry.GUARDED_RESULT_TITLES)
+        ranked = self.identity(title=title, version="01.00", build="test.season2026")
+        casual = self.identity(title="CUSA43942.dd_casual", version="01.00", build="test")
+        status, waiting = self.api.create_game(casual, "open")
+        self.assertEqual(status, 201, waiting)
+        status, other = self.api.create_game(self.identity(title=title, version="01.00",
+                                                           build="test.season2027"), "open")
+        self.assertEqual(status, 201, other)
+        self.assertError(self.api.join_game(ranked, quick=True), 404, "no_open_game")
+        status, host = self.api.create_game(ranked, "open")
+        self.assertEqual(status, 201, host)
+        status, guest = self.api.join_game(ranked, quick=True)
+        self.assertEqual((status, guest.get("game_id")), (200, host["game_id"]), guest)
+        match_id, home, away = host["game_id"], host["host_token"], guest["join_token"]
+        squad_path = f"/v1/games/{match_id}/squad"
+        a, b = snapshot(100), snapshot(200)
+        for token, roster in ((home, a), (away, b)):
+            self.assertEqual(self.api.request("POST", squad_path, roster, token)[0], 200)
+        self.assertEqual(self.api.request("GET", squad_path, token=home), (200, {"peer_squad": b}))
+        self.assertEqual(self.api.request("GET", squad_path, token=away), (200, {"peer_squad": a}))
+        for token in (home, away):
+            self.assertEqual(self.api.request("POST", squad_path + "/ready", token=token)[0], 200)
+        status, report = self.api.report_result(match_id, home, 4, 2, 9, "finished", "home")
+        self.assertEqual((status, report["settlement"]["final"]), (200, False), report)
+        status, report = self.api.report_result(match_id, away, 4, 2, 9, "finished", "away")
+        self.assertEqual((status, report["settlement"]), (200, {
+            "status": "agreed", "winner": "home", "decided_by": "score", "final": True}), report)
+
     def test_rejects_other_queues_and_wrong_game_token(self):
         identity, dd, path = self.open_dd()
         self.join_dd(identity)

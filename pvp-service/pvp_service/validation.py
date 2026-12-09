@@ -11,6 +11,8 @@ applies, the name of the offending field.
 from __future__ import annotations
 
 import json
+import base64
+import hashlib
 import math
 import re
 from typing import Any, NamedTuple
@@ -42,7 +44,8 @@ _SETTINGS_MAX_STRING = 128
 _SAFE_INTEGER = 2**53
 DD_SQUAD_TITLE = "CUSA35521.dd_casual"
 DD_SQUAD_TITLES = frozenset((DD_SQUAD_TITLE, "CUSA35521.ranked_seasons", "CUSA35521.events",
-                            "CUSA35521.battle_royale"))
+                            "CUSA35521.battle_royale", "CUSA43942.dd_casual", "CUSA43942.dd_friend",
+                            "CUSA43942.ranked_seasons", "CUSA43942.events", "CUSA43942.battle_royale"))
 DD_SQUAD_MAX_BYTES = 4096
 _DD_ROSTER_SIZES = {"lineup": 9, "bench": 4, "starters": 5, "relief": 8}
 _DD_VIEW_HASH = re.compile(r"[a-f0-9]{64}")
@@ -266,6 +269,66 @@ def _check_settings_value(value: Any, depth: int) -> None:
             _check_settings_value(item, depth + 1)
         return
     raise invalid("settings", "unsupported value")  # pragma: no cover - JSON has no other types
+
+
+NOTE_MAX_CHARS = 1400
+_NOTE = re.compile(r"[A-Za-z0-9_-]{1,%d}" % NOTE_MAX_CHARS)
+_TAG_KEY = re.compile(r"[0-9a-f]{32,64}")
+#: A presence tag is the fingerprint of a key only its player holds (16 hex digits).
+TAG_CONTEXT = b"pvp-presence-tag:"
+_PRESENCE_NAME = re.compile(r"[A-Za-z0-9_ -]{1,%d}" % NAME_MAX_CHARS)
+
+
+def parse_note(body: dict[str, Any]) -> str:
+    """An opaque note for the other player: base64url text, never interpreted."""
+    check_fields(body, ("note",), ())
+    note = _pattern("note", body["note"], _NOTE, f"1-{NOTE_MAX_CHARS} unpadded base64url characters")
+    try:
+        decoded = base64.b64decode(note + "=" * (-len(note) % 4), altchars=b"-_", validate=True)
+    except ValueError:
+        raise ApiError(400, "invalid_note", "note must be unpadded base64url") from None
+    if base64.urlsafe_b64encode(decoded).decode("ascii").rstrip("=") != note:
+        raise ApiError(400, "invalid_note", "note must be canonical base64url")
+    return note
+
+
+def parse_presence_name(value: Any) -> str:
+    """A display name safe for the game's friend list."""
+    if value is None:
+        return DEFAULT_NAME
+    name = _pattern("name", value, _PRESENCE_NAME, f"1-{NAME_MAX_CHARS} of A-Z a-z 0-9 _ - and space")
+    if not name.strip():
+        raise ApiError(400, "invalid_name", "name must not be blank")
+    return name
+
+
+def presence_tag(key: str) -> str:
+    """The public tag a presence key proves: the first 16 hex digits of SHA-256(context | key)."""
+    return hashlib.sha256(TAG_CONTEXT + key.encode("ascii")).hexdigest()[:16]
+
+
+def parse_tag_key(value: Any) -> str:
+    """A presence's public tag, derived from the secret ``tag_key`` it sent; empty when absent.
+
+    The key never leaves the service and is not stored; only its fingerprint is listed. A
+    player who copies another player's tag cannot list or knock under it without the key.
+    Players send a key made for this service alone (the Show 24 server sends
+    HMAC-SHA256(its own key, "pvp-presence:" + service host), 64 hex digits), so one service
+    never learns what proves the player's tag on another.
+    """
+    if value is None:
+        return ""
+    return presence_tag(_pattern("tag_key", value, _TAG_KEY, "32-64 lower-case hex digits"))
+
+
+def parse_after(query: str) -> int:
+    """The ``after`` cursor of a notes request (default 0)."""
+    if not query:
+        return 0
+    name, _, value = query.partition("=")
+    if name != "after" or not value.isascii() or not value.isdigit() or len(value) > 6:
+        raise invalid("after", "must be a small non-negative integer")
+    return int(value)
 
 
 def parse_settings(value: Any, max_bytes: int) -> dict[str, Any]:

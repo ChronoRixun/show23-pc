@@ -42,6 +42,8 @@ class PairingService:
         self._stopped = False
         self.config = config
         self._clock = clock
+        #: A secret handed in by the caller (tests, embedding) counts as a configured one.
+        self._secret_configured = secret is not None or bool(config.secret_file)
         signer = TokenSigner(secret if secret is not None else load_secret(config.secret_file))
         self.registry = Registry(config, clock)
         self.relay = Relay(config, self.registry, signer, clock)
@@ -81,17 +83,19 @@ class PairingService:
         self.api.invite_codes = codes
         log.info("invite codes reloaded (%d codes)", 0 if codes is None else len(codes))
 
+    def _loopback_bind(self) -> bool:
+        try:
+            address = ipaddress.ip_address(self.config.bind_address)
+        except ValueError:
+            return False  # Require a numeric address to prove a bind is loopback.
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        return address.is_loopback
+
     def _tls_context(self) -> ssl.SSLContext | None:
         if not self.config.tls_enabled:
-            try:
-                address = ipaddress.ip_address(self.config.bind_address)
-            except ValueError:
-                pass  # Require a numeric address to prove a bind is loopback.
-            else:
-                if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-                    address = address.ipv4_mapped
-                if address.is_loopback:
-                    return None
+            if self._loopback_bind():
+                return None
             raise ConfigError("tls_cert and tls_key are required unless bind_address is a loopback IP")
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -107,6 +111,10 @@ class PairingService:
             raise RuntimeError("a PairingService can be started only once")
         config = self.config
         context = self._tls_context()
+        if not self._secret_configured and not self._loopback_bind():
+            # v8 review N4: a random per-run secret changes every token, relay key, presence mark
+            # and knock block id at each restart; a reachable service must keep one secret.
+            raise ConfigError("secret_file (PVP_SECRET_FILE) is required unless bind_address is a loopback IP")
         self.relay_port = await self.relay.start(config.bind_address, config.relay_port)
         self.api.relay_port = config.relay_public_port or self.relay_port
         # The listener accepts plain TCP; the API admits each connection

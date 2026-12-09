@@ -6,15 +6,18 @@
 from __future__ import annotations
 
 import base64
+import os
+import stat
 import unittest
 from unittest import mock
 
 from support import temp_path
 
+from pvp_service import config as config_module
 from pvp_service import protocol, relay_client
 from pvp_service.config import Config, ConfigError, load_invite_codes, load_secret
 from pvp_service.errors import ApiError
-from pvp_service.ratelimit import KeyedRateLimiter, TokenBucket, address_key
+from pvp_service.ratelimit import CapNotice, KeyedRateLimiter, TokenBucket, address_key
 from pvp_service.registry import Registry
 from pvp_service.tokens import ROLE_HOST, ROLE_JOIN, TokenSigner
 from pvp_service.validation import (
@@ -173,9 +176,15 @@ class ConfigTests(unittest.TestCase):
         Config(max_payload=10, relay_bytes_per_sec=protocol.PROVE_SIZE)
 
     def test_secret_is_generated_when_no_file_is_given(self) -> None:
-        first, second = load_secret(""), load_secret("")
+        # v7 review F6: a deployment without PVP_SECRET_FILE is warned in the log.
+        with self.assertLogs("pvp_service.config", "WARNING") as logs:
+            first, second = load_secret(""), load_secret("")
         self.assertGreaterEqual(len(first), 32)
         self.assertNotEqual(first, second)
+        self.assertEqual(len(logs.records), 2)
+        self.assertIn("PVP_SECRET_FILE is not set", logs.output[0])
+        self.assertIn("change at every restart", logs.output[0])
+        self.assertNotIn(first.hex(), "".join(logs.output))
 
     def test_secret_file_is_read_and_must_be_long_enough(self) -> None:
         path = temp_path(self.addCleanup, ".key")
@@ -187,6 +196,94 @@ class ConfigTests(unittest.TestCase):
         path.unlink()
         with self.assertRaises(ConfigError):
             load_secret(str(path))
+        path.write_bytes(b"s" * (config_module.MAX_SECRET_FILE_BYTES + 1))
+        with self.assertRaisesRegex(ConfigError, "at most"):
+            load_secret(str(path))
+        with self.assertRaises(ConfigError):            # a folder is not a secret file
+            load_secret(str(path.parent))
+
+    def test_secret_file_must_be_owner_only_on_posix(self) -> None:
+        """v7 review F6: on POSIX a secret file open to its group or others stops the start;
+        on Windows the mode bits say nothing about readers (the ACL does), so it is not checked."""
+        path = temp_path(self.addCleanup, ".key")
+        path.write_bytes(b"s" * 40)
+        real_fstat = os.fstat
+
+        def with_mode(mode):
+            def fstat(descriptor):
+                fields = list(real_fstat(descriptor))
+                fields[0] = stat.S_IFREG | mode
+                return os.stat_result(fields)
+            return fstat
+        with mock.patch.object(config_module.os, "name", "posix"):
+            for mode in (0o644, 0o640, 0o604, 0o660, 0o606, 0o610):
+                with self.subTest(mode=oct(mode)), mock.patch.object(config_module.os, "fstat", with_mode(mode)):
+                    with self.assertRaisesRegex(ConfigError, "chmod 600") as caught:
+                        load_secret(str(path))
+                    self.assertIn(f"{mode:04o}", str(caught.exception))
+            for mode in (0o600, 0o400):
+                with self.subTest(mode=oct(mode)), mock.patch.object(config_module.os, "fstat", with_mode(mode)):
+                    self.assertEqual(load_secret(str(path)), b"s" * 40)
+        with (mock.patch.object(config_module.os, "name", "nt"),
+              mock.patch.object(config_module.os, "fstat", with_mode(0o666))):
+            self.assertEqual(load_secret(str(path)), b"s" * 40)
+        if os.name == "posix":                        # the real thing, where it can be run
+            os.chmod(path, 0o644)
+            with self.assertRaisesRegex(ConfigError, "chmod 600"):
+                load_secret(str(path))
+            os.chmod(path, 0o600)
+            self.assertEqual(load_secret(str(path)), b"s" * 40)
+
+    def test_windows_start_names_the_acl_step(self) -> None:
+        """v8 review N3: the service cannot check a secret file's ACL on Windows, so every start
+        there logs the icacls step (service account, SYSTEM and Administrators only); POSIX hosts
+        are checked by mode instead and log nothing."""
+        path = temp_path(self.addCleanup, ".key")
+        path.write_bytes(b"s" * 40)
+        with mock.patch.object(config_module.os, "name", "nt"),                 self.assertLogs("pvp_service.config", "WARNING") as logs:
+            self.assertEqual(load_secret(str(path)), b"s" * 40)
+        line, = logs.output
+        self.assertIn("ACL is not checked on Windows", line)
+        self.assertIn(f'icacls "{path}" /inheritance:r /grant:r', line)
+        self.assertIn("*S-1-5-18:(F)", line)
+        self.assertIn("*S-1-5-32-544:(F)", line)
+        self.assertNotIn("s" * 40, line)
+        real_fstat = os.fstat
+
+        def owner_only(descriptor):
+            fields = list(real_fstat(descriptor))
+            fields[0] = stat.S_IFREG | 0o600
+            return os.stat_result(fields)
+        with (mock.patch.object(config_module.os, "name", "posix"),
+              mock.patch.object(config_module.os, "fstat", owner_only),
+              self.assertNoLogs("pvp_service.config", "WARNING")):
+            self.assertEqual(load_secret(str(path)), b"s" * 40)
+
+
+class BlockCapSettingTests(unittest.TestCase):
+    """v7 review F2: the per-/48 cap is a setting, larger by default, and its refusals are logged
+    at most once a minute per kind with the count since the last notice."""
+
+    def test_block48_cap_is_a_setting(self) -> None:
+        self.assertEqual(Config().block48_cap, 16)
+        self.assertEqual(Config.from_env({"PVP_BLOCK48_CAP": "64"}).block48_cap, 64)
+        for bad in ("0", "100001"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ConfigError, "block48_cap"):
+                Config.from_env({"PVP_BLOCK48_CAP": bad})
+        with self.assertRaisesRegex(ConfigError, "PVP_BLOCK48_CAP"):
+            Config.from_env({"PVP_BLOCK48_CAP": "many"})
+
+    def test_cap_notice_is_throttled_per_kind(self) -> None:
+        logger = mock.Mock()
+        notice = CapNotice(logger, interval=60.0)
+        notice.hit("presences", 16, 0.0)
+        notice.hit("presences", 16, 10.0)
+        notice.hit("presences", 16, 59.0)
+        notice.hit("matches", 16, 59.0)             # another kind has its own minute
+        self.assertEqual(logger.warning.call_count, 2)
+        notice.hit("presences", 16, 60.0)
+        self.assertEqual(logger.warning.call_count, 3)
+        self.assertEqual(logger.warning.call_args.args[1:], (16, "presences", 3))    # the two held back + this one
 
 
 class RateLimitTests(unittest.TestCase):
@@ -332,6 +429,40 @@ class RegistryTests(unittest.TestCase):
     def match(self, host: str, guest: str):
         game = self.registry.create(self.IDENTITY, "friend", {}, "h", owner=host)
         return self.registry.join(self.IDENTITY, "g", code=game.code, source=guest)
+
+    def test_ipv6_games_and_matches_are_also_counted_per_48(self) -> None:
+        """v6 combined review N1: rotating /64s inside one /48 gets at most PVP_BLOCK48_CAP waiting
+        games and matches (here 4; v7 review F2); IPv4 and other /48s are unaffected. A refusal by
+        the /48 cap names the network and is logged (without the block)."""
+        registry = Registry(Config(max_matches_per_address=2, max_games_per_address=2, block48_cap=4),
+                            lambda: self.now)
+        games = [registry.create(self.IDENTITY, "friend", {}, "h", owner=f"2001:db8:9:{i // 2 + 1}::/64")
+                 for i in range(4)]
+        with self.assertLogs("pvp_service.registry", "WARNING") as logs:
+            with self.assertRaises(ApiError) as caught:
+                registry.create(self.IDENTITY, "friend", {}, "h", owner="2001:db8:9:ff::/64")
+        self.assertEqual(caught.exception.code, "too_many_games")
+        self.assertIn("your network", caught.exception.message)
+        self.assertTrue(any("cap of 4 waiting games (PVP_BLOCK48_CAP)" in line for line in logs.output), logs.output)
+        self.assertNotIn("2001:db8", "".join(logs.output))
+        registry.create(self.IDENTITY, "friend", {}, "h", owner="2001:db8:a:1::/64")
+        registry.create(self.IDENTITY, "friend", {}, "h", owner="192.0.2.1")
+        # Matches: the four waiting games of the /48 are joined from four other /64s of it.
+        for index, game in enumerate(games):
+            if index < 4:
+                registry.join(self.IDENTITY, "g", code=game.code, source=f"2001:db8:9:{index + 10}::/64")
+        self.assertEqual(registry.matches_of("2001:db8:9:1::/64"), 2)
+        spare = registry.create(self.IDENTITY, "friend", {}, "h", owner="198.51.100.2")
+        with self.assertLogs("pvp_service.registry", "WARNING") as logs:
+            with self.assertRaises(ApiError) as caught:
+                registry.join(self.IDENTITY, "g", code=spare.code, source="2001:db8:9:fe::/64")
+        self.assertEqual(caught.exception.code, "too_many_matches")
+        self.assertIn("your network", caught.exception.message)
+        self.assertTrue(any("cap of 4 matches" in line for line in logs.output), logs.output)
+        registry.join(self.IDENTITY, "g", code=spare.code, source="2001:db8:b:1::/64")
+        registry.remove(games[0], "test")
+        again = registry.create(self.IDENTITY, "friend", {}, "h", owner="198.51.100.3")
+        registry.join(self.IDENTITY, "g", code=again.code, source="2001:db8:9:fe::/64")
 
     def test_matches_are_capped_per_source(self) -> None:
         self.match("a", "a")             # counts once for "a"

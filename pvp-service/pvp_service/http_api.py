@@ -35,24 +35,30 @@ from .config import Config
 from .errors import ApiError
 from .protocol import PROTOCOL_VERSION
 from .ratelimit import KeyedRateLimiter, address_key
+from .presence import KNOCKS_PER_TARGET_PER_MIN, MAX_DISMISS, STATUSES, Presence, PresenceBoard, block_key
 from .registry import REMOVED_DELETED, Game, Registry
 from .relay import Relay
-from .tokens import ROLE_HOST, ROLE_JOIN, TokenSigner, other_role
+from .tokens import ROLE_HOST, ROLE_JOIN, ROLE_PRESENCE, TokenSigner, other_role
 from .validation import (
     DD_SQUAD_MAX_BYTES,
     DD_SQUAD_TITLES,
     IDENTITY_FIELDS,
+    Identity,
     check_fields,
+    parse_after,
     parse_code,
     parse_game_id,
     parse_identity,
     parse_json_object,
     parse_mode,
     parse_name,
+    parse_note,
+    parse_presence_name,
     parse_result,
     parse_result_side,
     parse_settings,
     parse_squad,
+    parse_tag_key,
 )
 
 log = logging.getLogger(__name__)
@@ -92,7 +98,8 @@ _HOST = re.compile(
     rb"(?:\[[0-9A-Fa-f:.]+\]|(?:[A-Za-z0-9\-._~!$&'()*+,;=]|%[0-9A-Fa-f]{2})*)(?::[0-9]*)?"
 )
 
-_GAME_ROUTE = re.compile(r"/v1/games/([0-9a-f]{32})(?:/(heartbeat|result|squad(?:/ready)?))?")
+_GAME_ROUTE = re.compile(r"/v1/games/([0-9a-f]{32})(?:/(heartbeat|result|notes|squad(?:/ready)?))?")
+_PRESENCE_ROUTE = re.compile(r"/v1/presence/([0-9a-f]{32})(?:/(heartbeat|knock))?")
 
 
 class Request:
@@ -146,6 +153,7 @@ class HttpApi:
         self._relay = relay
         self._signer = signer
         self._clock = clock
+        self._presence = PresenceBoard(config, clock)
         self._origins = config.origins
         #: Invite codes required to create or join a game, or ``None`` when
         #: the option is off.  The service fills it from
@@ -154,6 +162,8 @@ class HttpApi:
         self._limit_all = KeyedRateLimiter(config.rate_requests_per_min)
         self._limit_create = KeyedRateLimiter(config.rate_create_per_min)
         self._limit_join = KeyedRateLimiter(config.rate_join_per_min)
+        #: Knocks per (source address, recipient): a new key or presence does not reset it.
+        self._limit_knock = KeyedRateLimiter(KNOCKS_PER_TARGET_PER_MIN)
         self._open = 0
         self._per_source: Counter[str] = Counter()
         self._transports: set[asyncio.BaseTransport] = set()
@@ -174,8 +184,9 @@ class HttpApi:
         return self._open
 
     def prune(self, now: float) -> None:
-        """Drop rate-limit entries that are no longer needed."""
-        for limiter in (self._limit_all, self._limit_create, self._limit_join):
+        """Drop expired presences and rate-limit entries."""
+        self._presence.sweep(now)
+        for limiter in (self._limit_all, self._limit_create, self._limit_join, self._limit_knock):
             limiter.prune(now)
 
     # ------------------------------------------------------------------
@@ -452,10 +463,14 @@ class HttpApi:
             body = self._json_body(request)
             self._rate_limit(self._limit_join, source, now)
             return 200, self._join(parse_json_object(body), source), {}
+        if path == "/v1/presence" or _PRESENCE_ROUTE.fullmatch(path) is not None:
+            return self._presence_route(request, source, now)
         match = _GAME_ROUTE.fullmatch(path)
         if match is None:
             raise ApiError(404, "not_found", "no such resource")
         game_id, action = match.groups()
+        if action == "notes":
+            return 200, self._notes(request, game_id), {}
         if action is None:
             self._allow(request, "DELETE")
             self._no_body(request)
@@ -508,17 +523,17 @@ class HttpApi:
         return request.body
 
     @staticmethod
-    def _rate_limited(wait: float) -> ApiError:
+    def _rate_limited(wait: float, message: str = "too many requests from this address") -> ApiError:
         seconds = max(1, int(wait + 0.999))
         return ApiError(
-            429, "rate_limited", "too many requests from this address",
+            429, "rate_limited", message,
             headers={"Retry-After": str(seconds)}, retry_after=seconds,
         )
 
-    def _rate_limit(self, limiter: KeyedRateLimiter, source: str, now: float) -> None:
+    def _rate_limit(self, limiter: KeyedRateLimiter, source: str, now: float, message: str | None = None) -> None:
         wait = limiter.check(source, now)
         if wait > 0:
-            raise self._rate_limited(wait)
+            raise self._rate_limited(wait, *(() if message is None else (message,)))
 
     def _authenticate(self, request: Request, game_id: str) -> tuple[Game, str]:
         """Return the game and the caller's role, or refuse.
@@ -540,12 +555,141 @@ class HttpApi:
                 headers={"WWW-Authenticate": "Bearer"},
             )
         token_game, role = verified
+        if role == ROLE_PRESENCE:
+            raise ApiError(403, "token_wrong_game", "the token belongs to another game")
         if not hmac.compare_digest(token_game, game_id):
             raise ApiError(403, "token_wrong_game", "the token belongs to another game")
         game = self._registry.get(game_id)
         if game is None:
             raise ApiError(404, "game_not_found", "this game no longer exists")
         return game, role
+
+    def _notes(self, request: Request, game_id: str) -> dict[str, Any]:
+        """POST leaves a note for the other player; GET reads the other player's notes."""
+        self._allow(request, "GET", "POST")
+        if request.method == "POST":
+            body = self._json_body(request)
+            game, role = self._authenticate(request, game_id)
+            return {"seq": self._registry.add_note(game, role, parse_note(parse_json_object(body)))}
+        self._no_body(request)
+        game, role = self._authenticate(request, game_id)
+        after = parse_after(request.query)
+        notes = game.notes[other_role(role)]
+        return {
+            "notes": [{"seq": index, "note": note}
+                      for index, note in enumerate(notes[after:], after + 1)],
+            "last": len(notes),
+        }
+
+    def _presence_token(self, request: Request, presence_id: str) -> Presence:
+        """The presence a request speaks for, or a refusal (same order as _authenticate)."""
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        verified = self._signer.verify(token.strip(" \t")) if scheme.lower() == "bearer" else None
+        if verified is None:
+            raise ApiError(
+                401, "token_invalid", "send a valid token as 'Authorization: Bearer <token>'",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        token_id, role = verified
+        if role != ROLE_PRESENCE or not hmac.compare_digest(token_id, presence_id):
+            raise ApiError(403, "token_wrong_presence", "the token belongs to something else")
+        presence = self._presence.get(presence_id)
+        if presence is None:
+            raise ApiError(404, "presence_not_found", "this player is no longer listed")
+        return presence
+
+    def _presence_route(self, request: Request, source: str, now: float) -> Response:
+        if request.path == "/v1/presence":
+            self._allow(request, "GET", "POST")
+            if request.method == "GET":
+                self._no_body(request)
+                # statuses=1 (optional): also list busy players, each row with its status. Without it
+                # the answer is what it always was: busy players are not listed, no status field.
+                identity, flags = self._query_identity_flags(request.query, ("statuses",))
+                statuses = flags.get("statuses") is not None
+                return 200, {"players": [
+                    {"presence_id": p.presence_id, "name": p.name, "tag": p.tag, "mark": p.mark,
+                     "age": int(now - p.created_at), **({"status": p.status} if statuses else {})}
+                    for p in self._presence.listed(identity, busy=statuses)
+                ]}, {}
+            body = parse_json_object(self._json_body(request))
+            self._rate_limit(self._limit_create, source, now)
+            optional = ("name", "tag_key") + (("invite",) if self.invite_codes is not None else ())
+            check_fields(body, IDENTITY_FIELDS, optional)
+            self._check_invite(body)
+            tag = parse_tag_key(body.get("tag_key"))
+            presence = self._presence.create(parse_identity(body), parse_presence_name(body.get("name")),
+                                             tag, source, self._signer.presence_mark(tag))
+            return 201, {
+                "presence_id": presence.presence_id,
+                "tag": presence.tag,
+                "mark": presence.mark,
+                # Tells a client that this service keeps presence statuses (heartbeat "status").
+                "status": presence.status,
+                "token": self._signer.issue(presence.presence_id, ROLE_PRESENCE),
+                "expires_in": int(self._config.idle_timeout),
+                "heartbeat_interval": self._config.heartbeat_interval,
+            }, {}
+        presence_id, action = _PRESENCE_ROUTE.fullmatch(request.path).groups()
+        if action == "knock":
+            # The caller proves its presence and its authority over the waiting game.
+            self._allow(request, "POST")
+            body = parse_json_object(self._json_body(request))
+            check_fields(body, ("from", "game_id", "code", "host_token"), ())
+            sender = self._presence_token(request, parse_game_id(body["from"]))
+            self._rate_limit(self._limit_join, source, now)
+            game_id, code = parse_game_id(body["game_id"]), parse_code(body["code"])
+            host_token = body["host_token"]
+            proof = self._signer.verify(host_token) if isinstance(host_token, str) else None
+            if proof is None or proof[1] != ROLE_HOST or not hmac.compare_digest(proof[0], game_id):
+                raise ApiError(403, "host_token_required", "send this game's host token")
+            target = self._presence.get(presence_id)
+            if target is None:
+                raise ApiError(404, "presence_not_found", "this player is no longer listed")
+            # Keyed by the source's block (an IPv6 /48), so the answer names the network (v7 review F2).
+            self._rate_limit(self._limit_knock, f"{block_key(source)}>{presence_id}", now,
+                             "too many invitations to this player from your network; try again shortly")
+            game = self._registry.waiting_friend_game(game_id, code)
+            if game is None:
+                raise ApiError(409, "game_not_waiting", "the invitation's game is not waiting for a guest")
+            if game.identity != sender.identity or game.identity != target.identity:
+                raise ApiError(409, "identity_mismatch", "the game and both players must be compatible")
+            self._presence.knock(target, sender, game_id, code, source,
+                                 self._signer.knock_block(target.presence_id, block_key(source)))
+            return 200, {"delivered": True}, {}
+        presence = self._presence_token(request, presence_id)
+        if action is None:
+            self._no_body(request)
+            self._allow(request, "DELETE")
+            self._presence.remove(presence)
+            return 200, {"deleted": True}, {}
+        self._allow(request, "POST")
+        if request.body:
+            # Optional {"dismiss": [game ids]}: knocks the recipient declines leave its slots.
+            # Optional {"status": "available" | "in_game"}: whether its player is free (unchanged
+            # when absent). Both are checked before either takes effect.
+            body = parse_json_object(self._json_body(request))
+            check_fields(body, (), ("dismiss", "status"))
+            dismiss = body.get("dismiss", [])
+            if not isinstance(dismiss, list) or len(dismiss) > MAX_DISMISS:
+                raise ApiError(400, "invalid_dismiss", f"dismiss must list up to {MAX_DISMISS} game ids",
+                               field="dismiss")
+            dismiss = [parse_game_id(game_id) for game_id in dismiss]
+            status = body.get("status")
+            if "status" in body and (not isinstance(status, str) or status not in STATUSES):
+                raise ApiError(400, "invalid_status", "status must be " + " or ".join(STATUSES), field="status")
+            self._presence.dismiss(presence, dismiss, self._friend_game_source)
+            if status is not None:
+                self._presence.set_status(presence, status)
+        return 200, {
+            "expires_in": int(self._config.idle_timeout),
+            "knocks": self._presence.touch(presence, self._registry.waiting_friend_game),
+        }, {}
+
+    def _friend_game_source(self, game_id: str) -> str | None:
+        """The source that created a live friend game (a dismissed knock's sender), or None."""
+        game = self._registry.get(game_id)
+        return game.owner if game is not None and game.code is not None else None
 
     def _squad(self, request: Request, game_id: str, *, ready: bool) -> dict[str, Any]:
         methods = ("POST",) if ready else ("GET", "POST")
@@ -590,6 +734,7 @@ class HttpApi:
             "status": "ok",
             "waiting_games": self._registry.waiting_count,
             "matches": self._registry.match_count,
+            "listed_players": len(self._presence),
             "relay_bound_sides": self._relay.bound_sides,
         }
 
@@ -685,22 +830,8 @@ class HttpApi:
         return matched
 
     def _list(self, query: str) -> dict[str, Any]:
-        try:
-            parsed = parse_qs(query, keep_blank_values=True, strict_parsing=True,
-                              max_num_fields=2 * len(IDENTITY_FIELDS))
-        except ValueError:
-            parsed = {}
-            if query:
-                raise ApiError(400, "invalid_request", "malformed query string") from None
-        fields: dict[str, Any] = {}
-        for name, values in parsed.items():
-            if name not in IDENTITY_FIELDS:
-                raise ApiError(400, "unknown_field", f"{name} is not accepted here", field=name)
-            if len(values) != 1:
-                raise ApiError(400, "invalid_field", f"{name}: given more than once", field=name)
-            fields[name] = values[0]
         now = self._clock()
-        games = self._registry.list_open(parse_identity(fields))
+        games = self._registry.list_open(self._query_identity(query))
         return {
             "games": [
                 {
@@ -712,6 +843,36 @@ class HttpApi:
                 for game in games
             ]
         }
+
+    @staticmethod
+    def _query_identity(query: str) -> Identity:
+        return HttpApi._query_identity_flags(query, ())[0]
+
+    @staticmethod
+    def _query_identity_flags(query: str, flags: tuple[str, ...]) -> tuple[Identity, dict[str, str]]:
+        """The identity in a query string, and the optional on-switches ``flags`` it names (each
+        given at most once, with the value 1)."""
+        try:
+            parsed = parse_qs(query, keep_blank_values=True, strict_parsing=True,
+                              max_num_fields=2 * (len(IDENTITY_FIELDS) + len(flags)))
+        except ValueError:
+            parsed = {}
+            if query:
+                raise ApiError(400, "invalid_request", "malformed query string") from None
+        fields: dict[str, Any] = {}
+        switches: dict[str, str] = {}
+        for name, values in parsed.items():
+            if name not in IDENTITY_FIELDS and name not in flags:
+                raise ApiError(400, "unknown_field", f"{name} is not accepted here", field=name)
+            if len(values) != 1:
+                raise ApiError(400, "invalid_field", f"{name}: given more than once", field=name)
+            if name in flags:
+                if values[0] != "1":
+                    raise ApiError(400, "invalid_field", f"{name} must be 1", field=name)
+                switches[name] = values[0]
+            else:
+                fields[name] = values[0]
+        return parse_identity(fields), switches
 
     def _status(self, game: Game, role: str, now: float) -> dict[str, Any]:
         """The heartbeat answer: what the caller's launcher needs to know."""
@@ -725,6 +886,8 @@ class HttpApi:
             # The host sees the joiner's own settings (null when it sent none); the
             # joiner already got the host's settings in its join answer.
             "peer_settings": game.join_settings if role == ROLE_HOST and game.matched else None,
+            # How many notes the other player has left (GET .../notes?after=N reads them).
+            "peer_notes": len(game.notes[peer_role]),
             # Whether each tunnel is verified at the relay right now.
             "relay_registered": self._registry.registered(game, role, now),
             "peer_relay_registered": self._registry.registered(game, peer_role, now),

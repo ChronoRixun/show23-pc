@@ -197,6 +197,28 @@ class TlsTests(CertificateTestCase):
             upgrade.assert_awaited_once()
             self.assertEqual(running.call(lambda: (len(api._tasks), len(api._transports))), (0, 0))
 
+    def test_non_loopback_binds_require_a_secret_file_before_either_listener(self) -> None:
+        """v8 review N4: like TLS, a reachable service refuses to start on a per-run random secret
+        (every token, relay key and presence mark would change at each restart)."""
+        for address in ("0.0.0.0", "192.0.2.1", "::"):
+            with self.subTest(address=address):
+                config = make_config(bind_address=address, tls_cert=self.cert, tls_key=self.key)
+                with self.assertLogs("pvp_service.config", "WARNING"):
+                    assert_rejected_start(self, config, "PVP_SECRET_FILE")
+        secret = temp_path(self.addCleanup, ".key")
+        secret.write_bytes(b"s" * 40)
+        config = make_config(bind_address="0.0.0.0", tls_cert=self.cert, tls_key=self.key,
+                             secret_file=str(secret))
+
+        async def starts():
+            service = PairingService(config)
+            loop = asyncio.get_running_loop()
+            with mock.patch.object(service.relay, "start", return_value=0) as udp,                     mock.patch.object(loop, "create_server", side_effect=OSError("no LAN socket in tests")):
+                with self.assertRaisesRegex(OSError, "no LAN socket"):
+                    await service.start()       # past both checks: it tried to listen
+                udp.assert_called_once()
+        asyncio.run(starts())
+
     def test_unreadable_certificate_stops_the_start(self) -> None:
         for cert, key in ((self.cert + ".missing", self.key), (self.cert, self.cert)):
             with self.subTest(cert=cert, key=key):
@@ -207,7 +229,7 @@ class TlsTests(CertificateTestCase):
         async def check():
             service = PairingService(make_config(
                 bind_address="0.0.0.0", tls_cert=self.cert, tls_key=self.key
-            ))
+            ), secret=b"s" * 32)
             loop = asyncio.get_running_loop()
             relay_start = service.relay.start
             create_server = loop.create_server

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 
 
 class TokenBucket:
@@ -86,6 +87,43 @@ class KeyedRateLimiter:
 
     def __len__(self) -> int:
         return len(self._buckets)
+
+
+def block_key(source: str) -> str:
+    """The wider block a source key belongs to: an IPv4 address stays itself, an IPv6 /64 key is
+    widened to its /48, the block a subscriber usually holds. Knock blocks and caps use it, and
+    presences, waiting games and matches are also counted per /48 (v6 combined review N1), so
+    rotating /64s (or /56s) inside one /48 escapes neither a dismissal nor a cap."""
+    if source.endswith("/64"):
+        try:
+            network = ipaddress.ip_network(source[:-3] + "/48", strict=False)
+        except ValueError:
+            return source
+        return f"{network.network_address}/48"
+    return source
+
+
+class CapNotice:
+    """Logs that a per-/48 cap (``PVP_BLOCK48_CAP``) refused something, at most once per
+    ``interval`` seconds for each kind, with the number of refusals since the last notice. The
+    block itself is not logged: player addresses stay out of the log (v7 review F2)."""
+
+    def __init__(self, logger: logging.Logger, interval: float = 60.0) -> None:
+        self._log = logger
+        self._interval = interval
+        self._last: dict[str, float] = {}
+        self._refused: dict[str, int] = {}
+
+    def hit(self, kind: str, cap: int, now: float) -> None:
+        self._refused[kind] = self._refused.get(kind, 0) + 1
+        last = self._last.get(kind)
+        if last is not None and now - last < self._interval:
+            return
+        self._last[kind] = now
+        self._log.warning(
+            "an IPv6 /48 reached its cap of %d %s (PVP_BLOCK48_CAP); %d refused since the last notice",
+            cap, kind, self._refused.pop(kind),
+        )
 
 
 def address_key(host: str) -> str:

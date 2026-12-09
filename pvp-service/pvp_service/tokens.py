@@ -30,7 +30,10 @@ ROLE_JOIN = "join"
 ROLES = (ROLE_HOST, ROLE_JOIN)
 
 _VERSION = 1
-_ROLE_CODES = {ROLE_HOST: 1, ROLE_JOIN: 2}
+#: Not a game role: the holder of a presence (see presence.py). Its tokens carry the
+#: presence id where a game token carries the game id, so neither works as the other.
+ROLE_PRESENCE = "presence"
+_ROLE_CODES = {ROLE_HOST: 1, ROLE_JOIN: 2, ROLE_PRESENCE: 3}
 _ROLE_NAMES = {code: name for name, code in _ROLE_CODES.items()}
 
 _GAME_ID_BYTES = 16
@@ -39,6 +42,10 @@ _PAYLOAD_BYTES = 2 + _GAME_ID_BYTES
 _TOKEN_CHARS = (_PAYLOAD_BYTES + _MAC_BYTES) * 4 // 3  # 48, no padding
 _DOMAIN = b"pvp-service/token/v1\x00"
 _RELAY_DOMAIN = b"pvp-service/relay-key/v3\x00"
+_MARK_DOMAIN = b"pvp-service/presence-mark/v1\x00"
+#: Hex digits of a presence mark (64 bits).
+MARK_DIGITS = 16
+_KNOCK_BLOCK_DOMAIN = b"pvp-service/knock-block/v1\x00"
 # Exactly the URL-safe alphabet: the decoder alone would also accept "+"
 # and "/", giving one token several spellings.
 _CANONICAL = re.compile(rb"[A-Za-z0-9_-]{%d}" % _TOKEN_CHARS)
@@ -60,6 +67,26 @@ class TokenSigner:
     def _mac(self, payload: bytes) -> bytes:
         digest = hmac.new(self._secret, _DOMAIN + payload, hashlib.sha256).digest()
         return digest[:_MAC_BYTES]
+
+    def presence_mark(self, tag: str) -> str:
+        """The mark a listed player is shown with: HMAC of the service secret over its tag (which
+        the key it holds proves), 16 hex digits, or "" without a tag. Players tell two equal names
+        apart by it. Unlike the tag, nobody can compute a mark without the secret, so a matching
+        mark cannot be ground offline; each try costs a rate-limited presence (v6 combined
+        review N3). It stays the same across restarts only with a secret file."""
+        if not tag:
+            return ""
+        digest = hmac.new(self._secret, _MARK_DOMAIN + tag.encode("ascii"), hashlib.sha256).hexdigest()
+        return digest[:MARK_DIGITS]
+
+    def knock_block(self, recipient: str, block: str) -> str:
+        """An opaque id of the network a knock came from (its ``block_key``: an IPv4 address or an
+        IPv6 /48), for one recipient: HMAC of the service secret over the recipient's presence id
+        and the block, 16 hex digits. The recipient counts knocks that end without a game per
+        sender network with it, so fresh presences or keys from one network share one count
+        (v7 review F1). It names no address, and two recipients cannot match their ids."""
+        message = _KNOCK_BLOCK_DOMAIN + recipient.encode("ascii") + b"\x00" + block.encode("utf-8")
+        return hmac.new(self._secret, message, hashlib.sha256).hexdigest()[:MARK_DIGITS]
 
     def relay_key(self, game_id: str, role: str) -> bytes:
         """The secret a tunnel proves to the relay for ``role`` in ``game_id``."""

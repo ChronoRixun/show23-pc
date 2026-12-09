@@ -12,6 +12,7 @@ told through ``on_removed`` when a game goes away.
 
 from __future__ import annotations
 
+import hmac
 import logging
 import secrets
 from collections import Counter
@@ -21,7 +22,7 @@ from typing import Any
 from .config import Config
 from .errors import ApiError
 from .protocol import ReplayWindow
-from .ratelimit import TokenBucket
+from .ratelimit import CapNotice, TokenBucket, block_key
 from .tokens import ROLE_HOST, ROLE_JOIN, ROLES, other_role
 from .settlement import LEFT_ON_REASONS, SidedReport, settle
 from .validation import CODE_ALPHABET, CODE_LENGTH, DD_SQUAD_TITLES, Identity, ResultReport
@@ -38,13 +39,17 @@ SINGLE_REPORT_WAIT = 20.0
 # Show 23 sends heartbeats at most 20 seconds apart during normal gameplay.
 # Allow two missed heartbeats plus jitter, and observe the full window after the claim.
 ACCUSATION_INACTIVITY_WAIT = 45.0
-GUARDED_RESULT_TITLES = DD_SQUAD_TITLES | {"CUSA35521", "CUSA35521.online_rated"}
+# Every squad-enabled title, including Show 24 DD Casual and DD Friend, uses guarded results,
+# as do the Online Rated titles of Show 23 and Show 24.
+GUARDED_RESULT_TITLES = DD_SQUAD_TITLES | {"CUSA35521", "CUSA35521.online_rated", "CUSA43942.online_rated"}
 
 # Reasons a game is removed; they appear in the log only.
 REMOVED_DELETED = "deleted"
 REMOVED_EXPIRED = "expired"      # nobody joined in time
 REMOVED_LIFETIME = "lifetime"    # the match hit its hard lifetime
 REMOVED_IDLE = "idle"            # no heartbeat and no relay traffic
+#: Notes one side may leave on one game (an invitation, its answer, a few status lines).
+MAX_NOTES_PER_SIDE = 32
 REMOVED_NO_RENDEZVOUS = "no_rendezvous"  # the tunnels never both arrived
 REMOVED_SHUTDOWN = "shutdown"
 
@@ -110,7 +115,7 @@ class Game:
         "game_id", "identity", "mode", "code", "settings", "host_name",
         "join_name", "join_settings", "owner", "joiner", "created_at", "joined_at",
         "last_activity", "rendezvous_done", "results", "result_sides", "sides", "squads", "squad_ready",
-        "first_result_at", "final_settlement",
+        "first_result_at", "final_settlement", "notes",
     )
 
     def __init__(
@@ -148,6 +153,8 @@ class Game:
         #: One immutable DD snapshot per role, kept in memory for the match.
         self.squads: dict[str, dict[str, Any]] = {}
         self.squad_ready: set[str] = set()
+        #: Opaque notes each role left for the other, in order; see add_note.
+        self.notes: dict[str, list[str]] = {role: [] for role in ROLES}
         #: The side (home/away) each reporting role played; see settlement.py.
         self.result_sides: dict[str, str] = {}
         self.sides = {role: Side(config, now) for role in ROLES}
@@ -174,8 +181,11 @@ class Registry:
         self._matches = 0
         #: Matches in progress per source key (creator or joiner).
         self._matches_by_source: Counter[str] = Counter()
+        #: Matches in progress per IPv6 /48 (block_key) that differs from its source key.
+        self._matches_by_block: Counter[str] = Counter()
         #: Called as ``on_removed(game, reason)`` after a game is dropped.
         self.on_removed: Callable[[Game, str], None] | None = None
+        self._cap_notice = CapNotice(log)
 
     # ------------------------------------------------------------------
     # Counts
@@ -262,6 +272,10 @@ class Registry:
                 self._matches_by_source[source] -= 1
                 if self._matches_by_source[source] <= 0:
                     del self._matches_by_source[source]
+            for block in self._match_blocks(game):
+                self._matches_by_block[block] -= 1
+                if self._matches_by_block[block] <= 0:
+                    del self._matches_by_block[block]
         if game.code is not None:
             self._codes.pop(game.code, None)
             if len(self._retired_codes) < _RETIRED_CODES_LIMIT:
@@ -283,12 +297,29 @@ class Registry:
         """The source keys a match counts against (one if both are equal)."""
         return {source for source in (game.owner, game.joiner) if source is not None}
 
+    @staticmethod
+    def _match_blocks(game: Game) -> set[str]:
+        """The IPv6 /48 blocks a match counts against (only blocks wider than their source key)."""
+        return {block for source in (game.owner, game.joiner)
+                if source is not None and (block := block_key(source)) != source}
+
+    def _matches_cap(self, source: str) -> str | None:
+        """Whether ``source`` (or its IPv6 /48) already takes part in as many matches as allowed:
+        ``max_matches_per_address`` per source key ("address"), ``block48_cap`` per /48 ("network";
+        v6 combined review N1, a setting since v7 review F2); ``None`` when it may take part."""
+        if self._matches_by_source[source] >= self._config.max_matches_per_address:
+            return "address"
+        block = block_key(source)
+        if block != source and self._matches_by_block[block] >= self._config.block48_cap:
+            return "network"
+        return None
+
     def matches_of(self, source: str) -> int:
         """Matches in progress that ``source`` takes part in."""
         return self._matches_by_source[source]
 
-    def _host_busy(self, game: Game) -> bool:
-        return self._matches_by_source[game.owner] >= self._config.max_matches_per_address
+    def _host_busy(self, game: Game) -> str | None:
+        return self._matches_cap(game.owner)
 
     def get(self, game_id: str) -> Game | None:
         return self._alive(self._games.get(game_id), self._clock())
@@ -348,15 +379,24 @@ class Registry:
             self.sweep(now)  # make room if anything is due
         if self.waiting_count >= self._config.max_waiting_games:
             raise ApiError(503, "service_full", "too many games are waiting; try later")
-        owned = sum(
-            1 for game in self._games.values()
-            if game.owner == owner and not game.matched
+        block = block_key(owner)
+        waiting = [
+            game for game in self._games.values()
+            if not game.matched and block_key(game.owner) == block
             and self._expiry_reason(game, now) is None
-        )
+        ]
+        owned = sum(1 for game in waiting if game.owner == owner)
         if owned >= self._config.max_games_per_address:
             raise ApiError(
                 429, "too_many_games",
                 "this address already has too many games waiting for an opponent",
+            )
+        # An IPv6 /48 holds at most block48_cap waiting games across its /64s (v6 combined review N1).
+        if block != owner and len(waiting) >= self._config.block48_cap:
+            self._cap_notice.hit("waiting games", self._config.block48_cap, now)
+            raise ApiError(
+                429, "too_many_games",
+                "your network has too many games waiting for an opponent right now; try again later",
             )
         game = Game(
             game_id=secrets.token_hex(16),
@@ -392,7 +432,14 @@ class Registry:
         in at most ``max_matches_per_address`` matches at once.
         """
         now = self._clock()
-        if self._matches_by_source[source] >= self._config.max_matches_per_address:
+        busy = self._matches_cap(source)
+        if busy == "network":
+            self._cap_notice.hit("matches", self._config.block48_cap, now)
+            raise ApiError(
+                429, "too_many_matches",
+                "your network already takes part in too many matches; try again later",
+            )
+        if busy:
             raise ApiError(
                 429, "too_many_matches",
                 "this address already takes part in too many matches",
@@ -426,10 +473,13 @@ class Registry:
             )
         if self._matches >= self._config.max_matches:
             raise ApiError(503, "service_full", "the relay is at capacity; try later")
-        if self._host_busy(game):
+        busy = self._host_busy(game)
+        if busy == "network":
+            self._cap_notice.hit("matches", self._config.block48_cap, now)
+        if busy:
             raise ApiError(
                 429, "too_many_matches",
-                "the host's address already takes part in too many matches",
+                f"the host's {busy} already takes part in too many matches",
             )
 
         game.join_name = name
@@ -440,12 +490,37 @@ class Registry:
         self._matches += 1
         for match_source in self._match_sources(game):
             self._matches_by_source[match_source] += 1
+        for block in self._match_blocks(game):
+            self._matches_by_block[block] += 1
         log.info("game %s matched", game.game_id[:8])
         return game
 
     # ------------------------------------------------------------------
     # Results
     # ------------------------------------------------------------------
+    def add_note(self, game: Game, role: str, note: str) -> int:
+        """Leave a note for the other player; returns its sequence number (from 1).
+
+        Notes exist only between two matched players and only for the life of
+        the game; the count per side is capped so a game cannot grow without bound.
+        """
+        if not game.matched:
+            raise ApiError(409, "not_matched", "this game has no second player yet")
+        notes = game.notes[role]
+        if len(notes) >= MAX_NOTES_PER_SIDE:
+            raise ApiError(409, "notes_full", "this side has left its maximum number of notes")
+        notes.append(note)
+        game.last_activity = self._clock()
+        return len(notes)
+
+    def waiting_friend_game(self, game_id: str, code: str) -> Game | None:
+        """Return the live friend game with this code while it is waiting for its guest."""
+        game = self.get(game_id)
+        if (game is not None and not game.matched and game.code is not None
+                and hmac.compare_digest(game.code, code)):
+            return game
+        return None
+
     def report_result(
         self, game: Game, role: str, report: ResultReport, side: str | None = None
     ) -> None:

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import logging
 import os
 import pathlib
 import sys
@@ -23,6 +24,10 @@ from pvp_service.api_client import ApiClient  # noqa: E402
 from pvp_service.background import BackgroundService  # noqa: E402
 from pvp_service.config import Config  # noqa: E402
 from pvp_service.relay_client import RelayClient  # noqa: E402
+
+# Test services run without PVP_SECRET_FILE on purpose: keep its start-up warning out of the
+# test output (test_tokens_and_config checks the warning itself).
+logging.getLogger("pvp_service.config").addHandler(logging.NullHandler())
 
 LOOPBACK = "127.0.0.1"
 
