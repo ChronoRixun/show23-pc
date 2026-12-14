@@ -30,6 +30,7 @@
 # Consumer 0xb79400 copies the first row's u64 low word and both u32s into the match context; with
 # no row it uses 0 / 0xffffffff / 0xffffffff.
 import asyncio
+import copy
 import hashlib
 import http.client
 import io
@@ -62,8 +63,12 @@ H2H_PORT = 3450                  # the game's head-to-head UDP port in both role
 VIRTUAL_PEER = '127.77.77.77'    # the peer as the game knows it (show23_versus_rule.h VirtualPeer)
 FIXTURE_WAIT = 3.0               # seconds the MatchResult waits for the runtime to take the fixture
 FIXTURE_LIFETIME = 300           # seconds a fixture stays valid for the runtime
-DD_EXCHANGE_WAIT = 18.0          # seconds the two local servers have to exchange their frozen squads
+DD_EXCHANGE_WAIT = 45.0          # seconds the two local servers have to exchange their frozen squads
 DD_EXCHANGE_POLL = 0.5
+DD_EXCHANGE_RETRY, DD_EXCHANGE_RETRY_MAX = 1.0, 4.0
+# Squad calls don't refresh the pairing game's idle timer.
+DD_EXCHANGE_HEARTBEAT = 15.0
+DD_CONFIRM_WAIT = 20.0
 
 
 # ---------------------------------------------------------------- wire helpers (little-endian)
@@ -710,10 +715,10 @@ class EventRotationEnded(ValueError):
     """The Event search or an unstarted fixture crossed the rotation boundary."""
 
 
-def _time_left(deadline):
+def _time_left(deadline, stage='request'):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise TimeoutError('pairing request deadline exceeded')
+        raise TimeoutError(f'pairing {stage} deadline exceeded')
     return remaining
 
 
@@ -724,7 +729,7 @@ def _pairing_addresses(host, port, deadline):
         pass
     # System DNS calls cannot be interrupted. Bound both the caller and the number
     # of lookups that can still be running after a caller has timed out.
-    if not _dns_slots.acquire(timeout=_time_left(deadline)):
+    if not _dns_slots.acquire(timeout=_time_left(deadline, 'DNS')):
         raise TimeoutError('pairing DNS deadline exceeded')
     try:
         lookup = _dns_pool.submit(socket.getaddrinfo, host, port, type=socket.SOCK_STREAM)
@@ -732,7 +737,7 @@ def _pairing_addresses(host, port, deadline):
         _dns_slots.release()
         raise
     lookup.add_done_callback(lambda _: _dns_slots.release())
-    return lookup.result(timeout=_time_left(deadline))
+    return lookup.result(timeout=_time_left(deadline, 'DNS'))
 
 
 class _PairingSocket(io.RawIOBase):
@@ -766,13 +771,29 @@ class _PairingSocket(io.RawIOBase):
         super().close()
 
 
+PAIRING_CONNECT_TIMEOUT = 10.0
+PAIRING_READ_TIMEOUT = 5.0
+PAIRING_SHUTDOWN_TIMEOUT = 4.0
+
+
 class PairingClient:
     """Blocking client for the pairing API (one request per connection, JSON in and out)."""
 
-    def __init__(self, host, port, source=None, timeout=5.0, tls=None):
+    def __init__(self, host, port, source=None, timeout=None, tls=None, *,
+                 connect_timeout=PAIRING_CONNECT_TIMEOUT, read_timeout=PAIRING_READ_TIMEOUT):
         self.host, self.port, self.timeout = host, port, timeout
+        self.connect_timeout, self.read_timeout = connect_timeout, read_timeout
         self.source = (source, 0) if source else None
         self.tls = tls                   # an ssl context from tls_context(), or None (loopback HTTP)
+
+    @property
+    def longest(self):
+        return self.timeout if self.timeout is not None else self.connect_timeout + self.read_timeout
+
+    def shortened(self, timeout):
+        short = copy.copy(self)
+        short.timeout = min(timeout, self.longest)
+        return short
 
     def connect(self, deadline):
         last_error = OSError('no address for the pairing service')
@@ -780,7 +801,7 @@ class PairingClient:
             sock = None
             try:
                 sock = socket.socket(family, kind, protocol)
-                sock.settimeout(_time_left(deadline))
+                sock.settimeout(_time_left(deadline, 'connect'))
                 if self.source is not None:
                     sock.bind(self.source)
                 sock.connect(address)
@@ -788,13 +809,13 @@ class PairingClient:
                 if sock is not None:
                     sock.close()
                 last_error = error
-                _time_left(deadline)
+                _time_left(deadline, 'connect')
                 continue
             try:
                 if self.tls is None:
                     connection = http.client.HTTPConnection(self.host, self.port)
                 else:
-                    sock.settimeout(_time_left(deadline))
+                    sock.settimeout(_time_left(deadline, 'connect'))
                     sock = self.tls.wrap_socket(sock, server_hostname=self.host)
                     pin = getattr(self.tls, 'pvp_pin', None)
                     if pin:
@@ -810,7 +831,7 @@ class PairingClient:
         raise last_error
 
     def request(self, method, path, body=None, token=None):
-        deadline = time.monotonic() + self.timeout
+        deadline = time.monotonic() + (self.connect_timeout if self.timeout is None else self.timeout)
         headers = {'Accept': 'application/json', 'Connection': 'close'}
         payload = None
         if body is not None:
@@ -820,6 +841,9 @@ class PairingClient:
             headers['Authorization'] = f'Bearer {token}'
         connection = self.connect(deadline)
         try:
+            _time_left(deadline, 'connect')
+            if self.timeout is None:
+                deadline = time.monotonic() + self.read_timeout
             connection.sock = _PairingSocket(connection.sock, deadline)
             connection.request(method, path, body=payload, headers=headers)
             # Retain ownership of the socket for the one reply, including its body.
@@ -895,6 +919,32 @@ class PairingClient:
 def error_code(answer):
     error = answer.get('error') if isinstance(answer, dict) else None
     return error.get('code', '?') if isinstance(error, dict) else '?'
+
+
+def retryable(status, answer):
+    return (status in (0, 429) or status >= 500) and error_code(answer) != 'invalid_response'
+
+
+class SearchBackoff:
+    """Space search calls while the pairing service is unanswered."""
+
+    def __init__(self, log):
+        self.log = log
+        self.wait = 0.0
+        self.misses = 0
+
+    def delay(self, status, answer, normal):
+        if retryable(status, answer):
+            self.misses += 1
+            if self.misses == 1:
+                self.log(f'pairing: search got no usable answer ({status} {error_code(answer)}); polling less often')
+            self.wait = min(8.0, self.wait * 2) if self.wait else 2.0
+        else:
+            if self.misses > 1:
+                self.log(f'pairing: search answered again after {self.misses} unanswered calls')
+            self.wait = 0.0
+            self.misses = 0
+        return max(normal, self.wait)
 
 
 # ---------------------------------------------------------------- the fixture for the runtime
@@ -997,6 +1047,7 @@ class Config:
         self.modes = frozenset(DEFAULT_MODES)
         # S6: TLS to a pairing service off this PC (OLSERVER_PVP_TLS_CA / OLSERVER_PVP_TLS_PIN).
         self.tls = tls
+        self.shutting_down = False
         self.ticket = ticket                    # ticket-shaped subrecord bytes for the descriptor
         self.descriptor_address, self.descriptor_port = descriptor_address, descriptor_port
         self.poll, self.list_every = poll, list_every
@@ -1153,8 +1204,9 @@ class Matcher:
         self.casual_watches = {}         # independent from a subsequent search on this connection
 
     async def call(self, what, *args):
+        client = self.client.shortened(PAIRING_SHUTDOWN_TIMEOUT) if self.cfg.shutting_down else self.client
         try:
-            return await asyncio.to_thread(getattr(self.client, what), *args)
+            return await asyncio.to_thread(getattr(client, what), *args)
         except PairingResponseError:
             return 0, {'error': {'code': 'invalid_response'}}
         except (OSError, http.client.HTTPException) as error:
@@ -1313,18 +1365,29 @@ class Matcher:
     async def _search(self, req, identity):
         settings = search_settings(req)
         self.settings = settings
+        backoff = SearchBackoff(self.log)
+        unanswered_join = False
         while True:
             self.require_current_event(req)
             status, answer = await self.call('join_quick', identity, self.name, settings)
             if status == 200:
                 await self.joined(req, answer, 'quick')
                 return
+            if retryable(status, answer):
+                if status == 0 and not unanswered_join:
+                    self.log('pairing: a quick join got no answer; it may have taken a game this copy cannot see')
+                    unanswered_join = True
+                await asyncio.sleep(backoff.delay(status, answer, self.cfg.poll))
+                continue
             if status != 404:
                 self.log(f'pairing: join quick -> {status} {error_code(answer)}; the search stays open')
                 return
             self.log('pairing: join quick -> 404 no_open_game; creating an open game')
             self.require_current_event(req)
             status, answer = await self.call('create', identity, settings, self.name)
+            if retryable(status, answer):
+                await asyncio.sleep(backoff.delay(status, answer, self.cfg.poll))
+                continue
             if status != 201:
                 self.log(f'pairing: create -> {status} {error_code(answer)}; the search stays open')
                 return
@@ -1334,6 +1397,20 @@ class Matcher:
             if not await self.wait_as_host_then_join(req, identity):
                 return
 
+    async def join_older(self, identity, game_id, req=None):
+        status, answer = await self.call('join_game', identity, game_id, self.name, self.settings)
+        if status != 0 or not retryable(status, answer):
+            return status, answer
+        listed, listing = await self.call('list_games', identity)
+        games = listing.get('games')
+        if listed != 200 or not isinstance(games, list) or not any(
+                isinstance(game, dict) and game.get('game_id') == game_id for game in games):
+            self.log(f'pairing: join of {game_id[:8]} got no answer and the game could not be verified open')
+            return status, answer
+        if req is not None:
+            self.require_current_event(req)
+        return await self.call('join_game', identity, game_id, self.name, self.settings)
+
     async def wait_as_host_then_join(self, req, identity):
         """After creating a game: wait as its host. When an older open game turned up, ours is given
         up and that one joined. True: start the search over (that join failed)."""
@@ -1341,8 +1418,7 @@ class Matcher:
         if moved is None:
             return False
         self.require_current_event(req)
-        status, answer = await self.call('join_game', identity, moved, self.name,
-                                         self.settings)
+        status, answer = await self.join_older(identity, moved, req)
         if status == 200:
             await self.joined(req, answer, f'older game {moved[:8]}')
             return False
@@ -1355,10 +1431,15 @@ class Matcher:
         game id of an older open game when this one was given up for it."""
         game_id, token, _ = self.game
         next_list = time.monotonic() + self.cfg.list_every
+        backoff = SearchBackoff(self.log)
+        delay = self.cfg.poll
         while True:
-            await asyncio.sleep(self.cfg.poll)
+            await asyncio.sleep(delay)
             self.require_current_event(req)
             status, answer = await self.call('heartbeat', game_id, token)
+            delay = backoff.delay(status, answer, self.cfg.poll)
+            if retryable(status, answer):
+                continue
             if status != 200:
                 self.log(f'pairing: heartbeat -> {status} {error_code(answer)}; game {game_id[:8]} is gone')
                 self.game = None
@@ -1447,18 +1528,36 @@ class Matcher:
         if mode == 'dd_casual':
             stadium_id = req.get('team2') if role == 'host' else host_stadium_id
         snapshot, own = req.get('frozen_squad') or self.cfg.dd_freeze()
-        code, answer = await self.call('put_squad', game_id, token, snapshot)
-        if code != 200 or answer.get('stored') is not True:
-            raise ValueError(f'DD snapshot upload failed ({code} {error_code(answer)})')
-        deadline = time.monotonic() + DD_EXCHANGE_WAIT
-        match = None
+        now = time.monotonic()
+        deadline, beat = now + DD_EXCHANGE_WAIT, now + DD_EXCHANGE_HEARTBEAT
+        stored, match, misses = False, None, 0
+
+        async def ask(what, failure, valid, *args):
+            nonlocal misses
+            code, answer = await self.call(what, game_id, token, *args)
+            if retryable(code, answer):
+                if not misses:
+                    self.log(f'DD squad exchange: {what} got no usable answer ({code} {error_code(answer)}); '
+                             'asking again')
+                misses += 1
+                return None
+            if code != 200 or not valid(answer):
+                raise ValueError(f'DD snapshot {failure} failed ({code} {error_code(answer)})')
+            misses = 0
+            return answer
+
         while time.monotonic() < deadline:
             self.require_current_event(req)
-            if match is None:
-                code, answer = await self.call('peer_squad', game_id, token)
-                if code != 200 or 'peer_squad' not in answer:
-                    raise ValueError(f'DD snapshot download failed ({code} {error_code(answer)})')
-                if answer['peer_squad'] is not None:
+            if time.monotonic() >= beat:
+                code, _ = await self.call('heartbeat', game_id, token)
+                if code in (401, 403, 404):
+                    raise ValueError(f'DD peer left during the squad exchange ({code})')
+                beat = time.monotonic() + DD_EXCHANGE_HEARTBEAT
+            if not stored:
+                stored = await ask('put_squad', 'upload', lambda a: a.get('stored') is True, snapshot) is not None
+            if stored and match is None:
+                answer = await ask('peer_squad', 'download', lambda a: 'peer_squad' in a)
+                if answer is not None and answer['peer_squad'] is not None:
                     peer = self.cfg.dd_restore(answer['peer_squad'])
                     if mode == EVENT_MODE:
                         if not self.cfg.event_validate_peer:
@@ -1477,17 +1576,26 @@ class Matcher:
                     elif mode == BR_MODE:
                         match = match._replace(mode=mode, br_run=req['br_run'])
             if match is not None:
-                code, answer = await self.call('ready_squad', game_id, token)
-                if code != 200 or type(answer.get('peer_ready')) is not bool:
-                    raise ValueError(f'DD snapshot readiness failed ({code} {error_code(answer)})')
-                if answer['peer_ready']:
+                answer = await ask('ready_squad', 'readiness', lambda a: type(a.get('peer_ready')) is bool)
+                if answer is not None and answer['peer_ready']:
                     self.dd_match = match
                     label = {RANKED_MODE: 'DD Ranked', EVENT_MODE: 'DD Events',
                              BR_MODE: 'Battle Royale'}.get(mode, 'DD Casual')
                     self.log(f'{label} {game_id[:8]}: both servers validated the squads (peer {peer_word:#010x})')
                     return
-            await asyncio.sleep(DD_EXCHANGE_POLL)
+            await asyncio.sleep(DD_EXCHANGE_POLL if misses == 0
+                                else min(DD_EXCHANGE_RETRY_MAX, DD_EXCHANGE_RETRY * 2 ** (misses - 1)))
         raise ValueError('timed out waiting for the peer to validate the DD squads')
+
+    async def confirm_dd_peer(self, game_id, token):
+        until = time.monotonic() + DD_CONFIRM_WAIT
+        wait = DD_EXCHANGE_RETRY
+        while True:
+            status, answer = await self.call('heartbeat', game_id, token)
+            if not retryable(status, answer) or time.monotonic() + wait >= until:
+                return status == 200 and answer.get('state') == 'matched'
+            await asyncio.sleep(wait)
+            wait = min(DD_EXCHANGE_RETRY_MAX, wait * 2)
 
     async def found(self, req, game_id, peer_role, peer_name, peer, relay=None, *, host_stadium_id=None):
         team, pitcher, record = peer
@@ -1515,7 +1623,18 @@ class Matcher:
                 body = match_result(False, 0, (0,) * 5, gid, (), session)
                 await self.send('olChallengeMatchResult', body, 'olChallengeMatchResult (DD squads unavailable)')
                 return False
-        await self.offer_fixture(game_id, peer_role, relay, peer_name)
+        fixture = await self.offer_fixture(game_id, peer_role, relay, peer_name)
+        if req['mode'] in DD_MODES and fixture is not None:
+            _, token, _ = self.game
+            if not await self.confirm_dd_peer(game_id, token):
+                self.log(f'{req["mode"]} {game_id[:8]}: peer could not be confirmed after the fixture')
+                self.cfg.game_control.matches.pop(game_id, None)
+                self.cfg.board.withdraw(game_id)
+                self.fixture_id = self.dd_match = self.game = None
+                await self.call('delete', game_id, token)
+                body = match_result(False, 0, (0,) * 5, gid, (), session)
+                await self.send('olChallengeMatchResult', body, 'olChallengeMatchResult (DD peer unavailable)')
+                return False
         self.require_current_event(req)
         opponent = pseudonym(game_id, peer_role)
         row = opponent_row(opponent, team, pitcher, peer_name, record)

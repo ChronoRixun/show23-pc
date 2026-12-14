@@ -16296,7 +16296,11 @@ def main():
                     f'identity {config.identity}, descriptor '
                     f'{config.descriptor_address}:{config.descriptor_port}')
             async with srv, web:
-                await asyncio.gather(srv.serve_forever(), web.serve_forever())
+                try:
+                    await asyncio.gather(srv.serve_forever(), web.serve_forever())
+                finally:
+                    if pvp:
+                        pvp[1].shutting_down = True
         try:
             asyncio.run(go())
         except KeyboardInterrupt:
