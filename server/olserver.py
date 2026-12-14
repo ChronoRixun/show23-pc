@@ -9870,6 +9870,8 @@ def decode_summary_record(data, *, include_stats=False, include_outs=False):
     r.take(26 * 4)      # counters are unrelated to innings (0xa70bf9)
     record = dict(game_type=game_type, outcome=outcome, uuid=uuid, sub_mode=sub_mode,
                   players=players, ids=ids, scheduled=scheduled, totals=totals,
+                  fielding_errors={side: stats[TEAM_STAT_WORDS['errors']]
+                                   for side, stats in aggregates.items()},
                   log=r.string(check_length=True))
     if include_stats or include_outs:
         stats = decode_game_stats(r, aggregates, ids, record, validate_only=not include_stats,
@@ -9944,6 +9946,27 @@ def full_line_score_innings(record):
     return None
 
 
+def walkoff_half_totals(record, inning, half, scores, hits, errors):
+    """Reconcile a final home half without a totals row against the completed game."""
+    if (inning not in scores['away'] or record['outcome'] != 'FINISHED'
+            or inning < record['scheduled']):
+        raise ValueError('missing half-inning totals')
+    plays, footer, _ = half.partition('^n^Game Log Legend^n^')
+    if not footer or not plays.removesuffix('^n^').strip() or '^n^Runs:' in plays:
+        raise ValueError('missing or malformed walk-off play-by-play')
+    home = record['totals']['home']
+    home_before = sum(scores['home'].values())
+    away = sum(scores['away'].values())
+    if (not home_before <= away < home['runs']
+            or inning > record['scheduled'] and home_before != away - scores['away'][inning]):
+        raise ValueError('missing totals for a half-inning without a walk-off')
+    half_hits = home['hits'] - hits['home']
+    field_errors = record.get('fielding_errors', {}).get('away', errors['away']) - errors['away']
+    if min(half_hits, field_errors) < 0:
+        raise ValueError('line score disagrees with aggregate')
+    return home['runs'] - home_before, half_hits, field_errors
+
+
 def decode_line_score(record, teams):
     by_name = {}
     for side, team in teams.items():
@@ -9954,8 +9977,9 @@ def decode_line_score(record, teams):
     hits = dict.fromkeys(SUMMARY_SIDES, 0)
     errors = dict.fromkeys(SUMMARY_SIDES, 0)
     sections = INNING_HEADER.split(record['log'])
+    innings = list(zip(sections[1::2], sections[2::2]))
     last = 0
-    for label, section in zip(sections[1::2], sections[2::2]):
+    for label, section in innings:
         inning = int(label)
         halves = BATTING_HEADER.split(section)
         if inning != last + 1 or (last and last not in scores['home']):
@@ -9963,9 +9987,14 @@ def decode_line_score(record, teams):
         for name, half in zip(halves[1::2], halves[2::2]):
             side = by_name.get(name.strip().casefold())
             totals = HALF_TOTALS.findall(half)
-            if side is None or inning in scores[side] or len(totals) != 1:
+            if side is None or inning in scores[side] or len(totals) > 1:
                 raise ValueError('unknown, repeated or incomplete half-inning')
-            runs, half_hits, field_errors = map(int, totals[0])
+            if totals:
+                runs, half_hits, field_errors = map(int, totals[0])
+            elif side == 'home' and inning == len(innings):
+                runs, half_hits, field_errors = walkoff_half_totals(record, inning, half, scores, hits, errors)
+            else:
+                raise ValueError('missing half-inning totals')
             scores[side][inning] = runs
             hits[side] += half_hits
             # VERIFIED 0x34b41b-0x34b579: errors are charged to the fielding side.
@@ -10101,7 +10130,8 @@ def summary_response(teams, record=None, innings=0, scores=None, errors=None, cr
     response = ET.Element('response')
     summary = node(response, 'arena_game_summary', attrs)
     game = {'innings': innings, 's_____99z9vvcviz_3': ''}  # 0xf96a6a7c, GUESS blank result detail
-    game.update({f'inning_{i}': i for i in range(1, 10)})
+    inning_columns = range(1, max(9, innings) + 1)
+    game.update({f'inning_{i}': i for i in inning_columns})
     for side in SUMMARY_SIDES:
         team = teams[side]
         totals = record['totals'][side] if record else {}
@@ -10109,7 +10139,7 @@ def summary_response(teams, record=None, innings=0, scores=None, errors=None, cr
                      f'{side}_player_id': record['players'][side] if record else 0,
                      f'{side}_runs': totals.get('runs', 0), f'{side}_hits': totals.get('hits', 0),
                      f'{side}_errors': errors.get(side, 0)})
-        for i in range(1, 10):
+        for i in inning_columns:
             game[f'{side}_runs_{i}'] = scores.get(side, {}).get(i, '-' if record else 0)
     node(summary, 'game', game)
     for side in SUMMARY_SIDES:
@@ -15299,12 +15329,19 @@ def h2h_record_result(view):
                'disputed': 'disputed'}.get(outcome, 'unconfirmed')
         counts[key] = counts.get(key, 0) + 1
     summary = view.get('summary') or {}
+    innings = summary.get('scheduled')
+    record = view.get('record')
+    if record and record['outcome'] == 'FINISHED' and view.get('teams'):
+        try:
+            innings, _, _ = decode_line_score(record, view['teams'])
+        except ValueError:
+            pass
     receipt = matches[view['match_id']] = {
         'at': int(time.time()), 'outcome': outcome, 'side': view['side'], 'role': view['role'],
         'mode': mode,
         'settlement': settlement, 'report': view.get('report'),
         'game': summary.get('uuid'), 'teams': summary.get('ids'), 'totals': summary.get('totals'),
-        'innings': summary.get('scheduled'),
+        'innings': innings,
     }
     if mode == 'dd_casual':
         settle_casual_rewards(state, receipt, view)
@@ -15322,10 +15359,12 @@ def h2h_record_result(view):
 def remember_paired_box(state, view, key):
     record = view.get('record')
     if record and view.get('teams'):
+        kept = {field: record[field] for field in ('uuid', 'outcome', 'sub_mode', 'players',
+                                                   'scheduled', 'totals', 'log')}
+        if 'fielding_errors' in record:
+            kept['fielding_errors'] = record['fielding_errors']
         state['h2h'][key] = {
-            'uuid': record['uuid'], 'teams': view['teams'],
-            'record': {field: record[field] for field in (
-                'uuid', 'outcome', 'sub_mode', 'players', 'scheduled', 'totals', 'log')},
+            'uuid': record['uuid'], 'teams': view['teams'], 'record': kept,
         }
 
 

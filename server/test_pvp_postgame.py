@@ -27,6 +27,7 @@ def score_bytes(record):
         totals = record['totals'][side]
         words = [0] * 35
         words[0], words[7], words[22] = totals['hits'], totals['runs'], record['pitching_outs'][side] // 3
+        words[ol.TEAM_STAT_WORDS['errors']] = record.get('fielding_errors', {}).get(side, 0)
         w.raw(struct.pack('<35I', *words))
     w.u8(26).raw(bytes(104)).string(record.get('log', ''))
     for _side in ol.SUMMARY_SIDES:

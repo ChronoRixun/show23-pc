@@ -635,6 +635,7 @@ def result_report(record, side):
         reason = 'finished'
     totals = record.get('totals', {})
     runs = {s: max(0, min(999, int(totals.get(s, {}).get('runs', 0)))) for s in ('home', 'away')}
+    # Both peers report the scheduled length for settlement, including games that went to extras.
     return {'home_score': runs['home'], 'away_score': runs['away'],
             'innings': max(0, min(99, int(record.get('scheduled', 0)))), 'reason': reason, 'side': side}
 
