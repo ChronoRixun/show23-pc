@@ -17,12 +17,12 @@ def score(outcome, *, home=1, away=0, scheduled=1, home_outs=3, away_outs=2, ful
     }
 
 
-def score_bytes(record):
-    w = ol.Writer().string('EXHIBITION').string(record['outcome']).string(GAME)
-    w.raw(bytes(16)).string('').raw(bytes(28))
-    for _side in ol.SUMMARY_SIDES:
-        w.u8(3).raw(bytes(24))
-    w.u32(8).u32(7).raw(bytes(8)).u32(record['scheduled']).raw(bytes(8))
+def score_bytes(record, *, game_type='EXHIBITION', game_id=GAME, sub_mode=0, players=(0, 0), teams=(8, 7)):
+    w = ol.Writer().string(game_type).string(record['outcome']).string(game_id)
+    w.u32(0).u32(sub_mode).u64(0).string('').raw(bytes(28))
+    for player in players:
+        w.u8(3).u64(player).raw(bytes(16))
+    w.u32(teams[0]).u32(teams[1]).raw(bytes(8)).u32(record['scheduled']).raw(bytes(8))
     for side in ol.SUMMARY_SIDES:
         totals = record['totals'][side]
         words = [0] * 35
@@ -34,7 +34,7 @@ def score_bytes(record):
         w.raw(bytes(8)).u8(5).raw(bytes(20)).u8(7).raw(bytes(32))
     for _ in range(3):
         w.string('').raw(bytes(12))
-    for team in (8, 7):
+    for team in teams:
         w.string('').u32(team).raw(bytes(8))
         for _ in range(3):
             w.u8(9).raw(bytes(36))

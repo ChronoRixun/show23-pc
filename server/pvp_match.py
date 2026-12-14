@@ -52,6 +52,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
 from urllib.parse import urlencode
+from uuid import UUID
 
 RECORD_SIZE = 170
 H2H_FIXED = 90                   # fixed fields between the ticket and the settings record
@@ -63,9 +64,10 @@ FRIEND_MODE = 'dd_friend'
 RANKED_MODE = 'ranked_seasons'
 EVENT_MODE = 'events'
 BR_MODE = 'battle_royale'
-DD_MODES = ('dd_casual', RANKED_MODE, EVENT_MODE, BR_MODE)
+DD_MODES = ('dd_casual', FRIEND_MODE, RANKED_MODE, EVENT_MODE, BR_MODE)
 UNKNOWN_ID = 0xffffffff          # what 0xb79400 uses when the result has no opponent row
 LOCAL_ACCOUNT_ID = 0x0123456789abcdef
+FRIEND_ACCOUNT_BASE = LOCAL_ACCOUNT_ID & ~0xffffffff
 TITLE, VERSION = 'CUSA35521', '01.00'
 H2H_PORT = 3450                  # the game's head-to-head UDP port in both roles
 VIRTUAL_PEER = '127.77.77.77'    # the peer as the game knows it (show23_versus_rule.h VirtualPeer)
@@ -84,7 +86,7 @@ PVP_ABANDON_SECONDS = 600
 PVP_ABANDON_CHECK_SECONDS = 10.0
 PVP_ABANDONED_MESSAGE = 'Your online game stopped responding. Press Stop to leave; nothing is recorded.'
 MODE_LABELS = {'online_rated': 'Online Rated', 'dd_casual': 'DD Casual', RANKED_MODE: 'DD Ranked',
-               EVENT_MODE: 'DD Events', BR_MODE: 'Battle Royale'}
+               EVENT_MODE: 'DD Events', BR_MODE: 'Battle Royale', FRIEND_MODE: 'DD Friend'}
 
 
 # ---------------------------------------------------------------- wire helpers (little-endian)
@@ -204,11 +206,13 @@ def h2h_mode_key(fixed, tail, menu_mode=None):
 
 
 def is_pairing_mode_key(mode):
-    return isinstance(mode, str) and mode in ('online_rated', *DD_MODES, FRIEND_MODE)
+    return isinstance(mode, str) and mode in ('online_rated', *DD_MODES)
 
 
-def parse_h2h(body, menu_mode=None):
+def parse_h2h(body, menu_mode=None, *, invite=False):
     """olChallengeRequestMatchH2H: ticket, fixed fields, settings record, tail."""
+    if invite and len(body) > 16384:
+        raise ValueError('friend search exceeds the size limit')
     r = _Reader(body)
     ticket = {'ids': (r.u64(), r.u64()), 'name': r.string(), 'expiry': r.string()}
     r.take(16)
@@ -226,9 +230,21 @@ def parse_h2h(body, menu_mode=None):
     team2, = struct.unpack_from('<I', fixed, TEAM_AT)
     pitcher, = struct.unpack_from('<I', fixed, PITCHER_AT)
     tail = body[start + H2H_FIXED + RECORD_SIZE:]
-    return {'ticket': ticket, 'ticket_size': start, 'fixed': fixed, 'team': team, 'team2': team2,
-            'pitcher': pitcher, 'rating': fixed[RATING_AT], 'record': record,
-            'tail': tail, 'mode': h2h_mode_key(fixed, tail, menu_mode)}
+    result = {'ticket': ticket, 'ticket_size': start, 'fixed': fixed, 'team': team, 'team2': team2,
+              'pitcher': pitcher, 'rating': fixed[RATING_AT], 'record': record,
+              'tail': tail, 'mode': h2h_mode_key(fixed, tail, menu_mode)}
+    if invite:
+        # The Invite writer appends two IDs and UUID text after the common 49-byte trailer.
+        trailer = _Reader(tail)
+        common = trailer.take(49)
+        ids = trailer.u64(), trailer.u64()
+        text = trailer.string()
+        if len(text) > 48 or trailer.p != len(tail):
+            raise ValueError('invalid friend search trailer')
+        key = UUID(text).hex
+        friend = fixed[MODE_FLAGS_AT] == 6 and not any(fixed[COOP_CONTEXT_AT:TEAM2_AT])
+        result.update(tail=common, mode=FRIEND_MODE if friend else 'unknown', ids=ids, key=key)
+    return result
 
 
 class ArenaMenuContext:
@@ -324,7 +340,7 @@ class ArenaMenuContext:
             self.deadline = now + self.WINDOW
         elif 0 < self.step < len(self.SEQUENCE) and name == self.SEQUENCE[self.step]:
             self.step += 1
-        else:
+        elif name != 'player.get_block_list':
             self.step = 0
 
     def take(self):
@@ -457,7 +473,7 @@ class GameControlBoard:
         self.abandoned_xp_match = None
 
     def register(self, game_id, role, own_name, peer_name, lifetime=FIXTURE_LIFETIME * 4, owner=None,
-                 casual=None):
+                 casual=None, participants=None):
         if role not in ('host', 'join'):
             raise ValueError('a match needs role host or join')
         now = self.clock()
@@ -468,7 +484,8 @@ class GameControlBoard:
                                  'owner': owner, 'casual': casual, 'game': getattr(owner, 'game', None),
                                  'started': False, 'control_ended': False, 'closed': False,
                                  'release_handle': None, 'last_progress': None, 'abandoned': False,
-                                 'names': {'host': host_name, 'join': join_name}}
+                                 'names': {'host': host_name, 'join': join_name},
+                                 'participants': participants}
 
     def answers(self, name, body):
         """(list of (message, payload, what), note) for one olGameRequest*Session."""
@@ -511,8 +528,9 @@ class GameControlBoard:
         out = [('olGameSession', session,
                 f'olGameSession (role {match["role"]}, endpoint {match["peer"]}:{match["port"]}, '
                 f'{len(session)} bytes)')]
+        ids = match.get('participants')
         for role, slot in (('host', HOST_SLOT), ('join', JOIN_SLOT)):
-            player = player_word(game_id, role)
+            player = ids[role] & 0xffffffff if ids is not None else player_word(game_id, role)
             body_out = player_announce(sid, slot, player, ANNOUNCE_PLATFORM, '', match['names'][role])
             out.append(('olGameSessionPlayerAnnounce', body_out,
                         f'olGameSessionPlayerAnnounce ({role}, slot {slot}, player {player:#010x}, '
@@ -685,6 +703,9 @@ def search_settings(req):
     stadium_id = req.get('team2')
     if req.get('mode') == 'dd_casual' and type(stadium_id) is int and 0 <= stadium_id <= 255:
         settings['stadium_id'] = stadium_id
+    elif req.get('mode') == FRIEND_MODE:
+        settings.update(mode=FRIEND_MODE, account=str(req['participants'][req['friend_role']]),
+                        stadium_id=stadium_id if type(stadium_id) is int and 0 <= stadium_id <= 255 else 0)
     return settings
 
 
@@ -920,9 +941,9 @@ class FriendDesk:
         self.platform = 'NSW'    # The guest uses the studio path for cross-platform challenges.
         self.tag_key = presence_key(key, service_host)
         self.friend_id = presence_tag(self.tag_key)
-        self.account_base = 0
+        self.account_base = FRIEND_ACCOUNT_BASE
         self.account = friend_account(self.friend_id, self.account_base)
-        self.login_account = LOCAL_ACCOUNT_ID
+        self.login_account = self.account
         self.owner = None
         self.presence = None
         self.statuses = False
@@ -937,6 +958,7 @@ class FriendDesk:
         self.service_host, self.met_path = service_host.lower(), met_path
         self.met = load_friend_met(met_path, self.service_host) if met_path is not None else {}
         self.seen, self.met_warned = {}, set()
+        self.warned_name = False
 
     def remember_met(self, name, tag):
         key = name_key(name)
@@ -1075,6 +1097,13 @@ def challenge_tail(options):
     packed = b''.join(struct.pack('<II', value, option) for value, option in options)
     return (bytes(CHALLENGE_ADDRESS) + u32(len(options)) + packed + bytes(8 * (CHALLENGE_SLOTS - len(options)) + 4)
             + b'\x10' + bytes(16))
+
+
+def challenge_innings(rest):
+    try:
+        return next(value for value, option in challenge_options(rest) if option == CHALLENGE_INNINGS)
+    except ValueError:
+        return None
 
 
 def deliver_challenge(payload, sender_name, sender_account, own_account_seen_by_sender, platform, *,
@@ -1579,12 +1608,19 @@ class Config:
             return self.fixture_wait
         return FIXTURE_WAIT_HOST if role == 'host' else FIXTURE_WAIT_JOIN
 
-    def identity_for_mode(self, mode):
+    def identity_for_mode(self, mode, key=None, *, innings=None):
         if not is_pairing_mode_key(mode):
             raise ValueError('unusable head-to-head mode key')
-        if mode == FRIEND_MODE and self.friend is None:
-            raise ValueError('DD Friend is disabled')
-        return {**self.identity, 'title': f'{self.identity["title"]}.{mode}'}
+        identity = {**self.identity, 'title': f'{self.identity["title"]}.{mode}'}
+        if mode == FRIEND_MODE:
+            if self.friend is None:
+                raise ValueError('DD Friend is disabled')
+            if key is not None:
+                if not PAIRING_ID.fullmatch(key) or type(innings) is not int or not 1 <= innings <= 9:
+                    raise ValueError('friend queue needs a challenge UUID and innings')
+                data = f'{identity["data_hash"]}:{key}:innings{innings}:match'
+                identity['data_hash'] = hashlib.sha256(data.encode('ascii')).hexdigest()
+        return identity
 
     def player_name(self):
         """Read the name published by the engine after the local server started."""
@@ -1639,6 +1675,10 @@ class Config:
         config.modes = frozenset(modes)
         if FRIEND_MODE in config.modes:
             work = Path(layout.work)
+            name = os.environ.get('BB_USER_NAME') or config.player_name()
+            if not re.fullmatch(r'[A-Za-z0-9_-]{3,16}', name):
+                raise ValueError('BB_USER_NAME must be 3–16 letters, digits, underscores or hyphens')
+            config.name, config.name_file = name, None
             config.friend = FriendDesk(persistent_friend_key(work / 'pvp-friend-key'), host,
                                        met_path=work / 'pvp-friend-met.json')
         return config
@@ -1718,6 +1758,7 @@ class Matcher:
         self.casual_watches = {}         # independent from a subsequent search on this connection
         self.friend_task = None
         self.friend_stop = asyncio.Event()
+        self.friend_search = None
 
     async def call(self, what, *args):
         client = self.client.shortened(PAIRING_SHUTDOWN_TIMEOUT) if self.cfg.shutting_down else self.client
@@ -1825,7 +1866,7 @@ class Matcher:
             if now >= until:
                 del desk.retiring[game]
                 await self.call('delete', *game)
-        if desk.engaged is not None:
+        if desk.engaged is not None and not desk.engaged.get('paired'):
             await self.friend_notes_step(desk, desk.engaged)
         if self.friend_stop.is_set():
             return
@@ -1979,6 +2020,8 @@ class Matcher:
 
     async def friend_notes_step(self, desk, engaged):
         status, answer = await self.call('heartbeat', *engaged['game'])
+        if engaged.get('paired'):
+            return
         gone = status in (401, 403, 404)
         now = time.monotonic()
         if now >= engaged['until'] or gone:
@@ -2037,6 +2080,7 @@ class Matcher:
                     await self.friend_release(desk, snub=True)
                     return
                 engaged['uuid'] = challenge['uuid'].hex()
+                engaged['innings'] = challenge_innings(challenge['rest'])
                 engaged['until'] = time.monotonic() + FRIEND_KNOCK_LIFETIME
                 await self.friend_note(desk, peer, case, 'DD Friend: challenge received', out)
             elif case == CHAT_WITHDRAW and reply is not None:
@@ -2109,6 +2153,10 @@ class Matcher:
                 or challenge['sender'] != desk.login_account or challenge['peer'] != row['account']
                 or challenge['uuid'] == bytes(16)):
             return False
+        if not desk.warned_name and (name := _Reader(challenge['name']).string()) != self.cfg.name:
+            self.log(f'DD Friend: the game uses {name!r}, pairing uses {self.cfg.name!r}. '
+                     f'Set BB_USER_NAME={self.cfg.name} for both processes.')
+            desk.warned_name = True
         note = encode_friend_note(CHAT_CHALLENGE, payload)
         if note is None:
             return False
@@ -2126,11 +2174,142 @@ class Matcher:
             if status == 200 and answer.get('delivered') is True:
                 desk.engaged = dict(role='challenger', game=game, peer=row['account'], peer_name=row['name'],
                                     listed_name=row['listed_name'], friend_id=row['friend_id'],
-                                    uuid=challenge['uuid'].hex(), accepted=False, cursor=0, outgoing=note,
+                                    uuid=challenge['uuid'].hex(), innings=challenge_innings(challenge['rest']),
+                                    accepted=False, cursor=0, outgoing=note,
                                     matched=False, until=time.monotonic() + FRIEND_KNOCK_ANSWER)
                 return True
         await self.call('delete', *game)
         return False
+
+    async def refuse_friend_search(self, reason):
+        self.log(f'DD Friend: {reason}')
+        empty = bytes(16)
+        session = descriptor(endpoint(self.cfg.descriptor_address, self.cfg.descriptor_port), empty, self.cfg.ticket)
+        await self.send('olChallengeMatchResult', match_result(False, 0, (0,) * 5, empty, (), session), reason)
+
+    async def on_invite(self, body):
+        """The challenger waits in the private queue. The invitee's search accepts it."""
+        desk = self.friend_desk()
+        if desk is None or self.cfg.control != CONTROL_STOCK:
+            await self.refuse_friend_search('friend play is unavailable on this connection')
+            return
+        try:
+            req = parse_h2h(body, invite=True)
+        except ValueError as error:
+            await self.refuse_friend_search(f'could not read the invite search ({error})')
+            return
+        async with desk.lock:
+            engaged = desk.engaged
+            key = engaged['uuid'] if engaged is not None else None
+            if (req['mode'] != FRIEND_MODE or req['ticket']['ids'][0] != desk.login_account or key is None
+                    or req['key'] not in (key, UUID(bytes_le=bytes.fromhex(key)).hex)
+                    or time.monotonic() >= engaged['until']):
+                await self.refuse_friend_search('no current DD friend challenge matches this search')
+                return
+            if self.friend_busy():
+                if self.friend_search is engaged and not self.result_sent:
+                    await self.send('olChallengeMatchingStatus', bytes(12), 'DD Friend: still searching')
+                else:
+                    await self.refuse_friend_search('a match or search is already active')
+                return
+            innings = engaged['innings']
+            if innings is None:
+                await self.refuse_friend_search('the challenge carries unsupported game settings')
+                return
+            host = engaged['role'] == 'challenger'
+            own, peer = desk.login_account, engaged['peer']
+            req.update(friend_role='host' if host else 'join', friend_innings=innings, friend_challenge=engaged,
+                       participants={'host': own if host else peer, 'join': peer if host else own})
+            if not host and not engaged['accepted']:
+                engaged['accepted'] = True
+                desk.remember_met(engaged['listed_name'], engaged['friend_id'])
+                await self.friend_post_note(engaged, CHAT_ACCEPT, u32(CHAT_ACCEPT))
+            self.friend_search = engaged
+            self.result_sent = False
+            await self.send('olChallengeMatchingStatus', bytes(12), 'DD Friend: searching')
+            self.task = asyncio.create_task(self.search_friend(req, desk, engaged, key))
+
+    async def open_friend_match(self, identity, role, settings):
+        """Keep the token long enough to release a private game if the search is cancelled."""
+        if role == 'host':
+            call = self.call('create', identity, settings, self.name)
+        else:
+            call = self.call('join_quick', identity, self.name, settings)
+        request = asyncio.create_task(call)
+        try:
+            return await asyncio.shield(request)
+        except asyncio.CancelledError:
+            status, answer = await request
+            if status == (201 if role == 'host' else 200) and (game := self.friend_game(answer, role)):
+                await self.call('delete', *game)
+            raise
+
+    async def search_friend(self, req, desk, engaged, key):
+        identity = self.cfg.identity_for_mode(FRIEND_MODE, key, innings=req['friend_innings'])
+        role = req['friend_role']
+        self.name = self.cfg.player_name()
+        settings = search_settings(req)
+        backoff = SearchBackoff(self.log)
+        cancelled = False
+        try:
+            while desk.engaged is engaged and time.monotonic() < engaged['until']:
+                status, answer = await self.open_friend_match(identity, role, settings)
+                if status == (201 if role == 'host' else 200):
+                    game = self.friend_game(answer, role)
+                    if game is None:
+                        raise ValueError('invalid private pairing session')
+                    self.game = (*game, role)
+                    if desk.engaged is not engaged:
+                        return
+                    self.relay = relay_of(answer, self.cfg.service[0])
+                    if role == 'host':
+                        await self.wait_as_host(req, identity)
+                    else:
+                        await self.joined(req, answer, 'friend invite')
+                    return
+                if (role == 'join' and status == 404) or (status != 0 and retryable(status, answer)):
+                    await asyncio.sleep(backoff.delay(status, answer, self.cfg.poll))
+                    continue
+                raise ValueError(f'private pairing request returned {status} {error_code(answer)}')
+            if desk.engaged is engaged:
+                await self.refuse_friend_search('the private wait expired')
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            if not self.result_sent and desk.engaged is engaged:
+                await self.refuse_friend_search(f'private search ended ({error})')
+        finally:
+            self.friend_search = None
+            if not cancelled and not self.result_sent:
+                game, self.game = self.game, None
+                if game is not None:
+                    self.cfg.game_control.matches.pop(game[0], None)
+                    self.cfg.board.withdraw(game[0])
+                    await self.call('delete', game[0], game[1])
+                self.fixture_id = self.dd_match = None
+                async with desk.lock:
+                    if desk.engaged is engaged:
+                        await self.friend_release(desk)
+
+    @staticmethod
+    def friend_peer_settings(req, settings, peer_role, values):
+        if (values is None or settings.get('mode') != FRIEND_MODE
+                or settings.get('account') != str(req['participants'][peer_role])):
+            raise ValueError('the private queue returned different participant or team settings')
+
+    async def finish_friend_challenge(self, req):
+        desk, engaged = self.friend_desk(), req['friend_challenge']
+        if desk is None:
+            return
+        async with desk.lock:
+            if desk.engaged is engaged:
+                desk.remember_met(engaged['listed_name'], engaged['friend_id'])
+                if engaged['role'] == 'challenger' and not engaged['accepted']:
+                    engaged['accepted'] = True
+                    await self.friend_note(desk, engaged['peer'], CHAT_ACCEPT, 'DD Friend: invitation accepted')
+                desk.engaged = None
+                desk.retiring[engaged['game']] = time.monotonic() + FRIEND_REPLY_GRACE
 
     async def on_request(self, body):
         self.searches += 1
@@ -2186,6 +2365,10 @@ class Matcher:
                 return
         await self.send('olChallengeMatchingStatus', bytes(12), 'olChallengeMatchingStatus (zeros: searching)')
         await self.stop('a new search')
+        desk = self.friend_desk()
+        if desk is not None:
+            async with desk.lock:
+                await self.friend_release(desk)
         self.result_sent = False
         self.task = asyncio.create_task(self.search(req))
 
@@ -2201,7 +2384,15 @@ class Matcher:
             self.log('H2H cancel after the MatchResult: the search is over; the match, the pairing '
                      'game and the fixture stay')
             return
+        friend_search = self.friend_search
         await self.stop('cancelled by the player')
+        desk = self.friend_desk()
+        if desk is not None:
+            async with desk.lock:
+                engaged = desk.engaged
+                if engaged is not None and (friend_search is None or engaged is friend_search):
+                    case = CHAT_WITHDRAW if engaged['role'] == 'challenger' else CHAT_REFUSE
+                    await self.friend_end_note(desk, engaged, case, u32(case))
 
     async def close(self):
         if self.friend_task is not None:
@@ -2252,6 +2443,9 @@ class Matcher:
         if ends:
             self.fixture_id = None
         if game is not None:
+            match = self.cfg.game_control.matches.get(game[0], {})
+            if ends and not self.result_sent and getattr(match.get('casual'), 'mode', None) == FRIEND_MODE:
+                self.cfg.game_control.matches.pop(game[0], None)
             if self.cfg.game_control.matches.get(game[0], {}).get('abandoned'):
                 self.release_control(game[0])
                 return
@@ -2370,8 +2564,14 @@ class Matcher:
         next_list = time.monotonic() + self.cfg.list_every
         backoff = SearchBackoff(self.log)
         delay = self.cfg.poll
+        friend = req.get('friend_challenge')
         while True:
             await asyncio.sleep(delay)
+            if friend is not None:
+                if self.cfg.friend.engaged is not friend:
+                    return None
+                if time.monotonic() >= friend['until']:
+                    raise ValueError('the private wait expired')
             self.require_current_event(req)
             status, answer = await self.call('heartbeat', game_id, token)
             delay = backoff.delay(status, answer, self.cfg.poll)
@@ -2380,18 +2580,26 @@ class Matcher:
             if status != 200:
                 self.log(f'pairing: heartbeat -> {status} {error_code(answer)}; game {game_id[:8]} is gone')
                 self.game = None
+                if friend is not None:
+                    raise ValueError('the private queue expired')
                 return None
             if answer.get('state') == 'matched':
                 peer = answer.get('peer_name') or 'Player'
                 peer_settings = answer.get('peer_settings') or {}
                 values = peer_from_settings(peer_settings)
+                if friend is not None:
+                    if self.cfg.friend.engaged is not friend:
+                        return None
+                    self.friend_peer_settings(req, peer_settings, 'join', values)
+                    friend['paired'] = True
+                    peer = friend['peer_name']
                 self.log(f'pairing: matched with {peer} (host of {game_id[:8]}), joiner settings '
                          + (f'team {values[0]} pitcher {values[1]:#x}' if values else 'none or unusable'))
                 await self.found(req, game_id, 'join', peer, values or (UNKNOWN_ID, UNKNOWN_ID, req['record']),
                                  self.relay)
                 await self.keep_alive(answer.get('heartbeat_interval') or 20)
                 return None
-            if time.monotonic() >= next_list:
+            if friend is None and time.monotonic() >= next_list:
                 next_list = time.monotonic() + self.cfg.list_every
                 older = await self.older_game(game_id, identity)
                 if older is not None:
@@ -2418,6 +2626,11 @@ class Matcher:
         peer = answer.get('host_name') or 'Player'
         settings = answer.get('settings') or {}
         values = peer_from_settings(settings)
+        friend = req.get('friend_challenge')
+        if friend is not None:
+            self.friend_peer_settings(req, settings, 'host', values)
+            friend['paired'] = True
+            peer = friend['peer_name']
         self.log(f'pairing: joined {game_id[:8]} ({how}); matched with {peer}, host settings '
                  + (f'team {values[0]} pitcher {values[1]:#x}' if values else 'unusable'))
         self.relay = relay_of(answer, self.cfg.service[0])
@@ -2425,7 +2638,7 @@ class Matcher:
                          self.relay, host_stadium_id=settings.get('stadium_id') if values else None)
         await self.keep_alive(answer.get('heartbeat_interval') or 20)
 
-    async def offer_fixture(self, game_id, peer_role, relay, peer_name='Player'):
+    async def offer_fixture(self, game_id, peer_role, relay, peer_name='Player', participants=None):
         """Publish the match for the runtime and wait briefly until it holds it."""
         if not self.cfg.fixtures:
             return None
@@ -2441,7 +2654,8 @@ class Matcher:
         if self.cfg.control == CONTROL_STOCK:
             if self.dd_match is not None:
                 self.dd_match.teams['away' if role == 'host' else 'home']['owner_name'] = peer_name
-            self.cfg.game_control.register(game_id, role, self.name, peer_name, owner=self, casual=self.dd_match)
+            self.cfg.game_control.register(game_id, role, self.name, peer_name, owner=self, casual=self.dd_match,
+                                           participants=participants)
         self.log(f'fixture {game_id[:8]} published: role {role}, relay {relay["host"]}:{relay["port"]}, '
                  f'control {self.cfg.control}')
         wait = self.cfg.fixture_wait_for(role)
@@ -2456,15 +2670,18 @@ class Matcher:
         if self.game is None or self.game[0] != game_id or not self.cfg.dd_freeze:
             raise ValueError('DD squad handler or pairing game is missing')
         _, token, role = self.game
-        peer_word = pseudonym(game_id, peer_role) & 0xffffffff
-        own_word = pseudonym(game_id, role) & 0xffffffff
+        req = req or {}
+        ids = req.get('participants')
+        peer_word = (ids[peer_role] if ids is not None else pseudonym(game_id, peer_role)) & 0xffffffff
+        own_word = (ids[role] if ids is not None else pseudonym(game_id, role)) & 0xffffffff
         if not peer_word or not own_word or peer_word == own_word:
             raise ValueError('DD participant keys are unusable')
-        req = req or {}
         mode = req.get('mode', 'dd_casual')
         stadium_id = None
         if mode == 'dd_casual':
             stadium_id = req.get('team2') if role == 'host' else host_stadium_id
+        elif mode == FRIEND_MODE:
+            stadium_id = search_settings(req)['stadium_id'] if role == 'host' else host_stadium_id
         snapshot, own = req.get('frozen_squad') or self.cfg.dd_freeze()
         now = time.monotonic()
         deadline, beat = now + DD_EXCHANGE_WAIT, now + DD_EXCHANGE_HEARTBEAT
@@ -2513,12 +2730,13 @@ class Matcher:
                                                event_week=req['event_week'])
                     elif mode == BR_MODE:
                         match = match._replace(mode=mode, br_run=req['br_run'])
+                    elif mode == FRIEND_MODE:
+                        match = match._replace(friend_innings=req['friend_innings'], friend_peer=req['participants'][peer_role])
             if match is not None:
                 answer = await ask('ready_squad', 'readiness', lambda a: type(a.get('peer_ready')) is bool)
                 if answer is not None and answer['peer_ready']:
                     self.dd_match = match
-                    label = {RANKED_MODE: 'DD Ranked', EVENT_MODE: 'DD Events',
-                             BR_MODE: 'Battle Royale'}.get(mode, 'DD Casual')
+                    label = MODE_LABELS[mode]
                     self.log(f'{label} {game_id[:8]}: both servers validated the squads (peer {peer_word:#010x})')
                     return
             if not stored:
@@ -2564,7 +2782,13 @@ class Matcher:
                 body = match_result(False, 0, (0,) * 5, gid, (), session)
                 await self.send('olChallengeMatchResult', body, 'olChallengeMatchResult (DD squads unavailable)')
                 return False
-        fixture = await self.offer_fixture(game_id, peer_role, relay, peer_name)
+        ids = req.get('participants')
+        if ids is not None:
+            fixture = await self.offer_fixture(game_id, peer_role, relay, peer_name, participants=ids)
+            if fixture is None or not self.cfg.board.taken(game_id):
+                raise ValueError('the runtime did not take the DD friend fixture')
+        else:
+            fixture = await self.offer_fixture(game_id, peer_role, relay, peer_name)
         if req['mode'] in DD_MODES and fixture is not None:
             _, token, _ = self.game
             if not await self.confirm_dd_peer(game_id, token):
@@ -2577,14 +2801,16 @@ class Matcher:
                 await self.send('olChallengeMatchResult', body, 'olChallengeMatchResult (DD peer unavailable)')
                 return False
         self.require_current_event(req)
-        opponent = pseudonym(game_id, peer_role)
+        opponent = ids[peer_role] if ids is not None else pseudonym(game_id, peer_role)
         row = opponent_row(opponent, team, pitcher, peer_name, record)
         # The result's u64 is the pairing host's id: the game copies it to challenge +0x270 and
         # Start / SyncUp compare it with the row's id (context +0xc vs +0x10): equal means "the
         # opponent hosts", so the joiner takes side 2 (away) and the host side 0 (home), as the
         # direct mode's host and joiner do.
-        host_id = pseudonym(game_id, 'host')
+        host_id = ids['host'] if ids is not None else pseudonym(game_id, 'host')
         body = match_result(True, host_id, (0, 0, 0, 0, 0), gid, [row], session)
+        if ids is not None:
+            await self.finish_friend_challenge(req)
         self.result_sent = True
         await self.send('olChallengeMatchResult', body,
                         f'olChallengeMatchResult (opponent {peer_name}, id {opponent:#018x}, team {team:#x}, '

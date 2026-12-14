@@ -159,7 +159,8 @@ PORT = 10000
 # The loopback address both listeners use (run --bind=127.x.y.z). Two copies of the game on one PC
 # each get their own server: copy B (BB_SHOW23_BIND=127.0.0.2) talks to the server on 127.0.0.2.
 BIND = '127.0.0.1'
-ACCOUNT_ID = 0x0123456789abcdef  # the emulator's local account id (scout_online.h)
+LOCAL_SESSION_FLAGS = 0x0123456789abcdef
+ACCOUNT_ID = LOCAL_SESSION_FLAGS  # the shared local account before PvP configuration
 USER_NAME = 'ScoutLocal'
 
 NAMES = {}
@@ -346,8 +347,8 @@ def auth_ticket(w):
 
 
 def session_ticket(w):
-    # two 64-bit numbers, name, expiry, 16 bytes, two blocks
-    return (w.u64(ACCOUNT_ID).u64(ACCOUNT_ID).string(USER_NAME).string(expiry())
+    # Account, capabilities (including cross-platform play), name, expiry, and authentication fields.
+    return (w.u64(ACCOUNT_ID).u64(LOCAL_SESSION_FLAGS).string(USER_NAME).string(expiry())
             .raw(b'SCOUT-SESS-TKT01').blob(b'scout-session').blob(b'scout-signature'))
 
 
@@ -1146,10 +1147,12 @@ MISSION_REROLL_FLAG = 'reward_flag_ab_dkxi'  # 0x35fa44, hash 0xbc667a79 gates G
 # Type-0 detail indexes the global slot vector. Keep one small ordered board.
 DAILY_SLOT_LIMIT = 10
 DD_CASUAL_SUBMODE = 1  # ARENA on both sides of the DD Casual game-control stream.
+DD_FRIEND_SUBMODE = 2
 DD_RANKED_SUBMODE = 0  # Arena Ranked, checked separately from the menu's matchmaking marker.
 DD_EVENT_SUBMODE = 9  # Native Events start at 0xb6c36e.
 DD_BR_SUBMODE = 7  # Native Gauntlet builder stores 7 at 0xb6b38e.
-DD_PAIRED_SUBMODES = (DD_RANKED_SUBMODE, DD_CASUAL_SUBMODE, DD_EVENT_SUBMODE, DD_BR_SUBMODE)
+DD_PAIRED_SUBMODES = (DD_RANKED_SUBMODE, DD_CASUAL_SUBMODE, DD_FRIEND_SUBMODE, DD_EVENT_SUBMODE, DD_BR_SUBMODE)
+FRIEND_MODE = 'dd_friend'
 RANKED_MODE = 'ranked_seasons'
 EVENT_MODE = 'events'
 BR_MODE = 'battle_royale'
@@ -3691,15 +3694,18 @@ def pitching_pxp(line, won):
     return thirds, ', '.join(labels)
 
 
-def measure_parallel_awards(state, record, won, *, card_ids=None):
+def measure_parallel_awards(state, record, won, *, card_ids=None, local_side=None):
     """Measure before the game or a staged Conquest battle consumes the match context."""
-    if (record['game_type'] != 'ARENA' or record['sub_mode'] not in (*MISSION_MODES, DD_RANKED_SUBMODE)
+    modes = (*MISSION_MODES, DD_RANKED_SUBMODE) if local_side is None else (DD_FRIEND_SUBMODE,)
+    if (record['game_type'] != 'ARENA' or record['sub_mode'] not in modes
             or record['outcome'] != 'FINISHED' or not record.get('stats')):
         return []
-    sides = [side for side in SUMMARY_SIDES if record['players'][side] == ACCOUNT_ID]
-    if len(sides) != 1:
-        return []
-    lines = record['stats'][sides[0]]['cards']
+    if local_side is None:
+        sides = [side for side in SUMMARY_SIDES if record['players'][side] == ACCOUNT_ID]
+        if len(sides) != 1:
+            return []
+        local_side, = sides
+    lines = record['stats'][local_side]['cards']
     appearances = [card['batting'].get('plate_appearances') for card in lines.values()]
     if not won and (any(type(pa) is not int or pa < 0 for pa in appearances) or sum(appearances) < 8):
         return []
@@ -3854,7 +3860,8 @@ def xp_grant_answer(body, *, casual_id=None, record_grants=True):
             if receipt is None:
                 pending = h2h.setdefault('casual_pending_xp', {})
                 pending[casual_id] = pending.get(casual_id, 0) + added
-            elif receipt.get('casual_game_credit') or receipt.get('ranked_game_credit'):
+            elif (receipt.get('casual_game_credit') or receipt.get('ranked_game_credit')
+                  or receipt.get('friend_game_credit')):
                 apply_casual_xp(state, receipt, added)
     elif casual_id is not None:
         state.get('h2h', {}).get('casual_pending_xp', {}).pop(casual_id, None)
@@ -9411,6 +9418,8 @@ class DDMatch(NamedTuple):
     event_week: int | None = None
     br_run: int | None = None
     stadium_id: int | None = None
+    friend_innings: int | None = None
+    friend_peer: int | None = None
 
 
 def dd_view_digest(view):
@@ -9595,25 +9604,32 @@ def h2h_dd_reply(req, match):
     q = params_of(req['params'])
     if not isinstance(q, dict):
         return None
-    label = {RANKED_MODE: 'DD Ranked', EVENT_MODE: 'DD Events', BR_MODE: 'Battle Royale'}.get(
+    label = {RANKED_MODE: 'DD Ranked', EVENT_MODE: 'DD Events', BR_MODE: 'Battle Royale',
+             FRIEND_MODE: 'DD Friend'}.get(
         match.mode, 'DD Casual')
     squad_type = {EVENT_MODE: EVENT_SQUAD_TYPE, BR_MODE: BR_SQUAD_TYPE}.get(match.mode, 0)
     types = (0, squad_type)
-    if req['name'] == 'game_option.view' and match.mode == 'dd_casual' and q.get('game_type') == 'ARENA':
+    if req['name'] == 'game_option.view' and match.mode in ('dd_casual', FRIEND_MODE) and q.get('game_type') == 'ARENA':
         stadium_id = match.stadium_id
+        options = DD_CASUAL_GAME_OPTIONS
+        if match.mode == FRIEND_MODE:
+            stadium_id = stadium_id if stadium_id in DD_UNLOCKED_STADIUM_IDS else 0
+            options = dict(options, innings=match.friend_innings)
         if type(stadium_id) is int and stadium_id in DD_UNLOCKED_STADIUM_IDS:
             response = ET.Element('response')
-            mini_node(response, 'game_options', **DD_CASUAL_GAME_OPTIONS, stadium_id=stadium_id)
+            mini_node(response, 'game_options', **options, stadium_id=stadium_id)
             return envelope(mini_xml(response)), f'{label}: home park {stadium_id}'
     if req['name'] == 'game_option.view' and match.mode == BR_MODE and q.get('game_type') == 'ARENAGAUNT':
         return envelope(h2h_options_xml(BR_INNINGS, 'All-Star')), 'Battle Royale: 3 innings, All-Star'
     if req['name'] == 'game_option.view' and match.mode == EVENT_MODE and q.get('game_type') == 'ARENAEVENT':
         event = EVENTS[match.event_id]
         return envelope(h2h_options_xml(event.innings, event.difficulty)), f'{label}: {event.innings} innings, {event.difficulty}'
-    if req['name'] == 'arena_team.view' and q.get('squad_type') in types and q.get('is_cpu_game') is False:
-        if q.get('player_id') == ACCOUNT_ID:
+    online = q.get('is_cpu_game') is False or (match.mode == FRIEND_MODE and q.get('is_cpu_game') is None)
+    if req['name'] == 'arena_team.view' and q.get('squad_type') in types and online:
+        player = q.get('player_id')
+        if player == ACCOUNT_ID or (match.mode == FRIEND_MODE and player == (ACCOUNT_ID & 0xffffffff)):
             return envelope(match.own_view), f'{label}: own squad'
-        if q.get('player_id') == match.peer_id:
+        if player == match.peer_id or (match.mode == FRIEND_MODE and player is not None and player == match.friend_peer):
             return envelope(match.peer_view), f'{label}: peer squad'
         return envelope(status=1, message=f'Unknown {label} player.'), 'refused'
     if (req['name'] == 'arena_squad.get_loading_screen'
@@ -9892,14 +9908,20 @@ def casual_score_record(data, match_id, match):
     own = 'home' if match.role == 'host' else 'away'
     other = 'away' if own == 'home' else 'home'
     peer = record['players'][other]
-    submode = {RANKED_MODE: DD_RANKED_SUBMODE, EVENT_MODE: DD_EVENT_SUBMODE, BR_MODE: DD_BR_SUBMODE}.get(
-        match.mode, DD_CASUAL_SUBMODE)
-    if (record['uuid'] != str(UUID(hex=match_id))
+    submode = {RANKED_MODE: DD_RANKED_SUBMODE, EVENT_MODE: DD_EVENT_SUBMODE, BR_MODE: DD_BR_SUBMODE,
+               FRIEND_MODE: DD_FRIEND_SUBMODE}.get(match.mode, DD_CASUAL_SUBMODE)
+    own_ids = (ACCOUNT_ID,)
+    peer_ids = (match.peer_id, match.peer_id | (0xffffffff00000000 if match.peer_id >> 31 else 0))
+    if match.mode == FRIEND_MODE:
+        record['uuid'] = str(UUID(record['uuid']))
+        own_ids = (ACCOUNT_ID, ACCOUNT_ID & 0xffffffff)
+        peer_ids = (match.peer_id, match.friend_peer)
+    if ((match.mode != FRIEND_MODE and record['uuid'] != str(UUID(hex=match_id)))
             or (record['game_type'], record['sub_mode']) != ('ARENA', submode)
             or any(record['ids'][side] != DD_TEAM_ID for side in SUMMARY_SIDES)
-            or record['players'][own] != ACCOUNT_ID
-            or peer not in (match.peer_id, match.peer_id | (0xffffffff00000000 if match.peer_id >> 31 else 0))
+            or record['players'][own] not in own_ids or peer not in peer_ids
             or not 1 <= record['scheduled'] <= 9
+            or (match.mode == FRIEND_MODE and record['scheduled'] != match.friend_innings)
             or (match.mode == EVENT_MODE and record['scheduled'] != EVENTS[match.event_id].innings)
             or (match.mode == BR_MODE and record['scheduled'] != BR_INNINGS)
             or any(record['totals'][side]['runs'] > 999 for side in SUMMARY_SIDES)):
@@ -10183,20 +10205,22 @@ def casual_game_summary(game_uuid, state, *, control=None):
     if not isinstance(game_uuid, str) or len(game_uuid) != 36:
         return None
     match_id = game_uuid.replace('-', '')
-    receipt = state.get('h2h', {}).get('matches', {}).get(match_id, {})
-    box = state.get('h2h', {}).get('latest_casual_box', {})
-    ranked_box = state.get('h2h', {}).get('latest_ranked_box', {})
-    if ranked_box.get('uuid') == game_uuid:
-        box = ranked_box
-    event_box = state.get('h2h', {}).get('latest_event_box', {})
-    if event_box.get('uuid') == game_uuid:
-        box = event_box
-    br_box = state.get('h2h', {}).get('latest_br_box', {})
-    if br_box.get('uuid') == game_uuid:
-        box = br_box
-    if box.get('uuid') == game_uuid:
+    h2h = state.get('h2h', {})
+    keys = ('latest_casual_box', 'latest_ranked_box', 'latest_event_box', 'latest_br_box', 'latest_friend_box')
+    box = next((h2h[key] for key in reversed(keys) if h2h.get(key, {}).get('uuid') == game_uuid), None)
+    if box is not None:
         record, teams = box['record'], box['teams']
-    elif control is not None and (match := control.matches.get(match_id)):
+        match_id = box.get('match_id', match_id)
+    elif control is not None:
+        match = control.matches.get(match_id)
+        if match is None:
+            for candidate, fixture in control.matches.items():
+                if (getattr(fixture['casual'], 'mode', None) == FRIEND_MODE
+                        and (fixture.get('score') or {}).get('uuid') == game_uuid):
+                    match_id, match = candidate, fixture
+                    break
+        if match is None:
+            return None
         record, casual = match.get('score'), match.get('casual')
         if not casual or not record or record['uuid'] != game_uuid:
             return None
@@ -10207,10 +10231,12 @@ def casual_game_summary(game_uuid, state, *, control=None):
         innings, scores, errors = decode_line_score(record, teams)
     except ValueError:
         innings, scores, errors = 0, {}, {}
+    receipt = h2h.get('matches', {}).get(match_id, {})
     winner = receipt.get('settlement', {}).get('winner')
     return summary_response(teams, record, innings, scores, errors, receipt.get('at', 0),
                             casual={'winner': winner if winner in SUMMARY_SIDES else None,
                                     'label': {DD_RANKED_SUBMODE: '1v1 Ranked', DD_EVENT_SUBMODE: 'Events',
+                                              DD_FRIEND_SUBMODE: 'DD Friend',
                                               DD_BR_SUBMODE: 'Battle Royale'}.get(
                                         record['sub_mode'], 'Casual'),
                                     'tickets': receipt.get('gameplay_tickets', 0) + receipt.get('mission_xp', 0)})
@@ -11063,6 +11089,7 @@ def live_module():
             spec.loader.exec_module(module)
             module.GAME_STAT_DIAGNOSTICS = GAME_STAT_DIAGNOSTICS
             module.active_title_content()
+            module.ACCOUNT_ID, module.USER_NAME, module.MINI_OWNERS = ACCOUNT_ID, USER_NAME, MINI_OWNERS
             module.COLLECTION, module.ROSTER_SOURCE = COLLECTION, ROSTER_SOURCE
             module.CARD_SOURCE = CARD_SOURCE
             module.read_unlock_setting = read_unlock_setting
@@ -13879,6 +13906,7 @@ _pvp = {}
 
 def pvp_setup():
     """(module, config) for the head-to-head search, or None when it is off."""
+    global ACCOUNT_ID, USER_NAME, MINI_OWNERS
     if 'config' not in _pvp:
         _pvp['config'] = None
         config_path = Path(HERE) / 'pvp.json'
@@ -13899,6 +13927,11 @@ def pvp_setup():
             _pvp['config'] = module.Config.from_environment(os.environ, BIND, ticket, USER_NAME, files, PORT)
         if _pvp['config'] is not None:
             _pvp['module'] = module
+            config = _pvp['config']
+            if config.friend is not None:
+                ACCOUNT_ID, USER_NAME = config.friend.login_account, config.name
+                MINI_OWNERS = (ACCOUNT_ID, *MINI_OWNERS[1:])
+                config.ticket = bytes(session_ticket(Writer()).b)
             _pvp['config'].on_settled = h2h_record_result
             _pvp['config'].dd_freeze = freeze_dd_squad
             _pvp['config'].dd_restore = restore_dd_squad
@@ -15306,10 +15339,12 @@ def h2h_record_result(view):
     if view['match_id'] in matches:
         return False
     mode = view.get('mode', 'online_rated')
-    if mode not in ('online_rated', 'dd_casual', RANKED_MODE, EVENT_MODE, BR_MODE):
+    if mode not in ('online_rated', 'dd_casual', FRIEND_MODE, RANKED_MODE, EVENT_MODE, BR_MODE):
         return False
     settlement = view.get('settlement') or {}
     status = settlement.get('status')
+    if mode == FRIEND_MODE and (settlement.get('final') is not True or view.get('record') is None):
+        return False
     if status == 'single':
         pairing = _pvp.get('module') or load_adjacent('pvp_match')
         if not pairing.single_result_ready(settlement, allow_legacy=mode == 'online_rated'):
@@ -15345,6 +15380,8 @@ def h2h_record_result(view):
     }
     if mode == 'dd_casual':
         settle_casual_rewards(state, receipt, view)
+    elif mode == FRIEND_MODE:
+        settle_friend_rewards(state, receipt, view)
     elif mode == RANKED_MODE:
         settle_ranked_rewards(state, receipt, view)
     elif mode == EVENT_MODE:
@@ -15366,6 +15403,22 @@ def remember_paired_box(state, view, key):
         state['h2h'][key] = {
             'uuid': record['uuid'], 'teams': view['teams'], 'record': kept,
         }
+
+
+def settle_friend_rewards(state, receipt, view):
+    receipt['sub_mode'] = DD_FRIEND_SUBMODE
+    remember_paired_box(state, view, 'latest_friend_box')
+    state['h2h']['latest_friend_box']['match_id'] = view['match_id']
+    record = view['record']
+    paid = (receipt['outcome'] in ('win', 'loss') and record['outcome'] == 'FINISHED'
+            and receipt['settlement'].get('decided_by') == 'score')
+    receipt['friend_game_credit'] = paid
+    gameplay_xp = state['h2h'].get('casual_pending_xp', {}).pop(view['match_id'], 0)
+    if paid:
+        apply_casual_xp(state, receipt, gameplay_xp)
+        awards = measure_parallel_awards(state, record, receipt['outcome'] == 'win',
+                                         card_ids=view.get('card_ids'), local_side=view['side'])
+        apply_parallel_awards(state, awards, DD_FRIEND_SUBMODE, view['match_id'])
 
 
 def grant_ranked_reward(state, pack, quantity, stubs):
@@ -15778,6 +15831,7 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 await send(build_auth_result(), 'olAuthLoginResultV3 (accepted)')
             elif name in ('olAccountLoginRequest', 'olAccountLoginWithFlagsRequest'):
                 log(f'[c{cid}] <- {name}: {hexdump(body, 96)}')
+                pvp_setup()
                 await send(build_account_response(), 'olAccountLoginResponse (accepted)')
             elif name == 'olQueryService':
                 log(f'[c{cid}] <- olQueryService: {hexdump(body, 48)}')
@@ -15807,6 +15861,8 @@ async def handle(reader, writer, log, opts, counter=[0]):
             elif (name == 'olChatMessage' and not game_control[0] and matcher[0] is not None
                   and matcher[0].friend_desk() is not None):
                 await matcher[0].on_chat(body)
+            elif name == 'olChallengeRequestMatchInvite' and not game_control[0] and (h2h := head_to_head()):
+                await h2h.on_invite(body)
             elif name in ('olChallengeRequestMatchH2H', 'olChallengeCancelRequest') and (h2h := head_to_head()):
                 if name == 'olChallengeRequestMatchH2H':
                     log(f'[c{cid}] <- {name} ({len(body)} bytes): {hexdump(body, len(body))}')
@@ -15870,6 +15926,9 @@ async def handle(reader, writer, log, opts, counter=[0]):
                             if decoded['game_type'] != 'EXHIBITION':
                                 raise ValueError('unexpected game type on the Rated game-control stream')
                         previous = control_match[1]
+                        if (previous is not None and getattr(match, 'mode', None) == FRIEND_MODE
+                                and previous['uuid'] != decoded['uuid']):
+                            raise ValueError('friend score record changed its game UUID')
                         if (previous is None or previous['outcome'] not in module.END_REASONS
                                 or decoded['outcome'] in module.END_REASONS):
                             fixture['score'] = decoded
@@ -16335,6 +16394,15 @@ def main():
             ROSTER_SOURCE = roster_option
     if cmd == 'play':
         sys.exit(load_adjacent('manual_mode').play_cli(LAYOUT, __file__, options, (PORT, WEB_PORT)))
+    elif cmd == 'friend-runtime-env':
+        if options or not LAYOUT.install:
+            sys.exit('usage: friend-runtime-env --install <folder>')
+        setup = pvp_setup()
+        if setup is None or setup[1].friend is None:
+            sys.exit(_pvp.get('error') or 'enable dd_friend in the installed server\'s pvp.json')
+        config = setup[1]
+        print(f'BB_LOCAL_ACCOUNT_ID={config.friend.login_account}')
+        print(f'BB_USER_NAME={config.name}')
     elif cmd == 'import-cards':
         if not LAYOUT.install or any(option != '--pictures' for option in options):
             sys.exit('usage: import-cards --install <folder> [--pictures]')

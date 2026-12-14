@@ -2,18 +2,21 @@
 
 import asyncio
 import json
+import os
 from pathlib import Path
 import struct
 import sys
 import tempfile
 import time
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from uuid import UUID
 import xml.etree.ElementTree as ET
 
 import olserver as ol
 import pvp_match as pm
+from test_pvp_postgame import score, score_bytes
+from test_pvp_slow_link import settings_record
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pvp-service'))
 from pvp_service.config import Config as ServiceConfig
@@ -41,6 +44,17 @@ def challenge(account, peer, key, **options):
 def chat_body(sender, peer, case, payload=None):
     payload = struct.pack('<I', case) if payload is None else payload
     return struct.pack('<BQBQQII', 0, sender, 0, peer, 0, case, len(payload)) + payload
+
+
+def invite_search(client, peer, key, *, park=7, little_endian=False):
+    fixed = bytearray(90)
+    fixed[41:46] = b'\x06\x02\x00\x00\x00'
+    struct.pack_into('<I', fixed, 46, park)
+    struct.pack_into('<II', fixed, 82, ol.DD_TEAM_ID, 0xffffffff)
+    text = str(UUID(bytes_le=key) if little_endian else UUID(bytes=key))
+    ticket = client.ticket
+    return (ticket + fixed + settings_record() + b'\x03' + bytes(48)
+            + struct.pack('<QQ', client.account_id, peer) + pm.string(text))
 
 
 class FriendCodecs(unittest.TestCase):
@@ -91,12 +105,32 @@ class FriendCodecs(unittest.TestCase):
         self.assertEqual(set(desk.snubbed), {'6' * 16, '6' * 32, 'block:test'})
         self.assertEqual(desk.dismiss, ['9' * 32])
 
+    def test_casual_menu_stays_ready_during_friend_refresh(self):
+        menu = pm.ArenaMenuContext()
+        for name in menu.SEQUENCE:
+            params = {'arena_team.view': {'squad_type': 0}, 'playnow_settings.view': {'type': 'GLOBAL'}}
+            menu.observe(name, json.dumps(params.get(name, {})))
+            menu.observe(FRIEND_REQUEST, '{"include_friends":true}')
+            if name != 'arena_team.view':
+                menu.observe('player.get_block_list', '{}')
+        self.assertEqual(menu.take(), 'dd_casual')
+
 
 class StudioClient:
     def __init__(self, reader, writer):
         self.reader, self.writer = reader, writer
         self.notifications = []
         self.request_id = 0
+
+    async def login(self):
+        await self.send('olAccountLoginRequest', b'')
+        reply = await self.receive('olAccountLoginResponse')
+        if reply[0] != 0:
+            raise AssertionError('studio login refused')
+        self.ticket = reply[1:]
+        ticket = ol.Reader(self.ticket)
+        self.account_id, self.flags, self.player_name = ticket.u64(), ticket.u64(), ticket.string()
+        return self
 
     async def send(self, name, body):
         self.writer.write(ol.chunk(ol.frame(name, body)))
@@ -151,15 +185,25 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
         path.write_text(json.dumps(dict(enabled=True, service_host='127.0.0.1',
                                         service_port=self.pairing.http_port, certificate_pin_file='pin.txt',
                                         **({'modes': [FRIEND_MODE]} if enabled else {}))), encoding='utf-8')
-        code_files = [ol.__file__, pm.__file__]
-        with patch.object(pm, 'runtime_data_hash', return_value='b' * 64):
-            cfg = pm.Config.from_runtime(path, '127.0.0.1', b'', player, code_files, 10000,
-                                         SimpleNamespace(work=root / 'work'))
+        (server_dir / 'pvp_match.py').write_bytes(Path(pm.__file__).read_bytes())
+        server = ol.load_adjacent('olserver')
+        server.HERE, server.WORK = str(server_dir), str(root / 'work')
+        server.STATE_FILE = str(root / 'work/state.json')
+        server.USER_NAME = player
+        server.LAYOUT = server.LAYOUT._replace(install=str(root), work=server.WORK, state=server.STATE_FILE)
+        Path(server.WORK).mkdir()
+        seed = 'a1' if player == 'HomeCopy' else 'b2'
+        if enabled:
+            (Path(server.WORK) / 'pvp-friend-key').write_text(seed * 16 + '\n', encoding='ascii')
+        server._IS_RELOAD = True
+        with (patch.object(server, 'load_adjacent', return_value=pm),
+              patch.object(pm, 'runtime_data_hash', return_value='b' * 64),
+              patch.dict(os.environ, {'BB_USER_NAME': player})):
+            _, cfg = server.pvp_setup()
         cfg.tls = None                        # the loopback fixture serves plain HTTP
         cfg.board, cfg.game_control = pm.FixtureBoard(), pm.GameControlBoard()
         cfg.friend_poll = cfg.friend_roster_poll = cfg.friend_heartbeat = 0.05
-        server = ol.load_adjacent('olserver')
-        server._pvp.update(module=pm, config=cfg)
+        cfg.poll = 0.05
         logs = []
         handlers = set()
 
@@ -175,9 +219,14 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
             if handlers:
                 await asyncio.wait_for(asyncio.gather(*handlers), 5)
 
+        async def connect():
+            client = StudioClient(*await asyncio.open_connection(*listener.sockets[0].getsockname()))
+            self.addAsyncCleanup(client.close)
+            return client
+
         self.addAsyncCleanup(stop)
-        client = StudioClient(*await asyncio.open_connection(*listener.sockets[0].getsockname()))
-        self.addAsyncCleanup(client.close)
+        client = await (await connect()).login()
+        client.connect, client.server = connect, server
         return client, cfg, logs
 
     async def friends(self, client, names):
@@ -195,6 +244,7 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
         client, cfg, _ = await self.copy('Solo', enabled=False)
         self.assertNotIn(FRIEND_MODE, cfg.modes)
         self.assertIsNone(cfg.friend)
+        self.assertFalse((Path(client.server.WORK) / 'pvp-friend-key').exists())
         await client.request('player.get_friend_list', {})
         self.assertIsNone((await client.request(FRIEND_REQUEST, {'include_friends': True})).find('./response/Friends'))
 
@@ -241,16 +291,16 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
         return (home, cfg_home, account_a), (away, cfg_away, account_b)
 
     async def begin_challenge(self, home, account_b, index, **values):
-        key = bytes([index]) * 16
-        await home.send('olChatMessage', chat_body(ol.ACCOUNT_ID, account_b, 0,
-                                                   challenge(ol.ACCOUNT_ID, account_b, key, **values)))
+        key = bytes(range(index, index + 16))
+        await home.send('olChatMessage', chat_body(home.account_id, account_b, 0,
+                                                   challenge(home.account_id, account_b, key, **values)))
         return key
 
     async def expect_chat(self, client, sender, case):
         body = await client.receive('olChatMessage')
         _, from_id, _, to_id, _, category, size = struct.unpack_from('<BQBQQII', body)
         self.assertEqual((from_id, to_id, category, size),
-                         (sender, ol.ACCOUNT_ID, CHAT_BASE + case, len(body) - 34))
+                         (sender, client.account_id, CHAT_BASE + case, len(body) - 34))
         if case:
             self.assertEqual(body[34:], struct.pack('<I', case))
         return body[34:]
@@ -261,12 +311,12 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
         delivered = await self.expect_chat(away, account_a, 0)
         self.assertIn(key, delivered)
         self.assertEqual(ol.Reader(delivered).string(), 'HomeCopy')
-        await away.send('olChatMessage', chat_body(ol.ACCOUNT_ID, account_a, 3))
+        await away.send('olChatMessage', chat_body(away.account_id, account_a, 3))
         await self.expect_chat(home, account_b, 3)
 
         await self.begin_challenge(home, account_b, 2)
         await self.expect_chat(away, account_a, 0)
-        await home.send('olChatMessage', chat_body(ol.ACCOUNT_ID, account_b, 1))
+        await home.send('olChatMessage', chat_body(home.account_id, account_b, 1))
         await self.expect_chat(away, account_a, 1)
 
     async def test_unavailable_settings_and_expiry(self):
@@ -282,3 +332,140 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
         await self.expect_chat(away, account_a, 1)
         self.assertIsNone(cfg_home.friend.engaged)
         self.assertIsNone(cfg_away.friend.engaged)
+
+    async def test_friend_login_retains_flags_and_shared_high_half(self):
+        home, home_cfg, _ = await self.copy('HomeCopy')
+        away, away_cfg, _ = await self.copy('AwayCopy')
+        base = ol.ACCOUNT_ID & ~0xffffffff
+        for client, cfg, name in ((home, home_cfg, 'HomeCopy'), (away, away_cfg, 'AwayCopy')):
+            word = pm.friend_account(cfg.friend.friend_id)
+            self.assertTrue(0 < word < 2 ** 31)
+            self.assertEqual(client.account_id, base | word)
+            self.assertEqual((client.flags, client.player_name), (ol.ACCOUNT_ID, name))
+        self.assertNotEqual(home.account_id, away.account_id)
+
+    async def wait_for_game(self, config):
+        async def wait():
+            while config.friend.owner.game is None:
+                await asyncio.sleep(0.02)
+            return config.friend.owner.game[0]
+        return await asyncio.wait_for(wait(), 5)
+
+    async def test_challenger_cancel_closes_the_private_wait(self):
+        (home, cfg_home, account_a), (away, _, account_b) = await self.challenge_copies()
+        key = await self.begin_challenge(home, account_b, 5)
+        await self.expect_chat(away, account_a, 0)
+        await home.send('olChallengeRequestMatchInvite', invite_search(home, account_b, key))
+        await home.receive('olChallengeMatchingStatus')
+        game_id = await self.wait_for_game(cfg_home)
+        self.assertIn(game_id, self.pairing.registry._games)
+        await home.send('olChallengeCancelRequest', b'\x50')
+        await self.expect_chat(away, account_a, 1)
+        self.assertNotIn(game_id, self.pairing.registry._games)
+
+    async def test_invite_search_hands_off_two_squads_and_settles_outside_rating(self):
+        (home, cfg_home, account_a), (away, cfg_away, account_b) = await self.challenge_copies()
+        for client, cfg, first in ((home, cfg_home, 100), (away, cfg_away, 200)):
+            self.install_squad(client.server, cfg, first)
+        key = await self.begin_challenge(home, account_b, 6, **{'83': 3})
+        await self.expect_chat(away, account_a, 0)
+
+        # A stale invite never enters a queue or replaces the current challenge.
+        await away.send('olChallengeRequestMatchInvite', invite_search(away, account_a, bytes(range(16))))
+        self.assertEqual((await away.receive('olChallengeMatchResult'))[0], 0)
+        await home.send('olChallengeRequestMatchInvite', invite_search(home, account_b, key))
+        self.assertEqual(await home.receive('olChallengeMatchingStatus'), bytes(12))
+        waiting_id = await self.wait_for_game(cfg_home)
+        self.assertEqual(self.pairing.registry._games[waiting_id].identity.title, 'CUSA35521.dd_friend')
+        service = pm.PairingClient('127.0.0.1', self.pairing.http_port)
+        status, the_lobby = await asyncio.to_thread(service.list_games, cfg_home.identity_for_mode(FRIEND_MODE))
+        self.assertEqual((status, the_lobby['games']), (200, []))
+        await away.send('olChallengeRequestMatchInvite', invite_search(away, account_a, key, little_endian=True))
+        self.assertEqual(await away.receive('olChallengeMatchingStatus'), bytes(12))
+
+        async def fixture(cfg):
+            while cfg.board.current is None:
+                await asyncio.sleep(0.02)
+            current = cfg.board.current
+            cfg.board.answer('have=' + current['match_id'])
+            return current
+
+        first, second = await asyncio.wait_for(asyncio.gather(fixture(cfg_home), fixture(cfg_away)), 8)
+        match_id = first['match_id']
+        self.assertEqual(match_id, waiting_id)
+        self.assertEqual((first['role'], second['role'], second['match_id']), ('host', 'join', match_id))
+        self.assertEqual(self.pairing.registry._games[match_id].squad_ready, {'host', 'join'})
+        await self.expect_chat(home, account_b, 6)
+        controls = []
+        for client, config, peer, expected_squad in ((home, cfg_home, account_b, 200), (away, cfg_away, account_a, 100)):
+            result = ol.Reader(await client.receive('olChallengeMatchResult'))
+            self.assertEqual((result.u8(), result.u64()), (1, account_a))
+            result.take(20)
+            self.assertEqual((result.take(16).hex(), result.u32(), result.u64()), (match_id, 1, peer))
+            result.take(8)
+            result.string()
+            result.take(170)
+            control = await client.connect()
+            await control.send('olGameRequestSession', result.take(result.left()))
+            await control.receive('olGameSession')
+            ids = [(await control.receive('olGameSessionPlayerAnnounce'))[20:28] for _ in range(2)]
+            self.assertEqual([int.from_bytes(word, 'little') for word in ids],
+                             [account_a & 0xffffffff, account_b & 0xffffffff])
+            params = {'squad_type': 0, 'is_cpu_game': False, 'player_id': peer & 0xffffffff}
+            squad = (await client.request('arena_team.view', params)).find('./response/arena_team')
+            self.assertIsNotNone(squad)
+            self.assertEqual(squad.get('name'), f'Club {expected_squad}')
+            self.assertEqual(config.game_control.matches[match_id]['casual'].mode, FRIEND_MODE)
+            options = await client.request('game_option.view', {'game_type': 'ARENA'})
+            self.assertEqual(options.find('./response/game_options').get('innings'), '3')
+            self.assertEqual(options.find('./response/game_options').get('stadium_id'), '7')
+            await client.send('olChallengeCancelRequest', b'\x50')
+            await client.request(FRIEND_REQUEST, {'include_friends': True})
+            controls.append((control, config))
+
+        self.assertIn(match_id, self.pairing.registry._games)
+        for control, config in controls:
+            for innings in (9, 3):
+                await control.send('olGameScoreInfo', bytes.fromhex(match_id) + score_bytes(
+                    score('FINISHED', scheduled=innings, home_outs=9, away_outs=6),
+                    game_type='ARENA', game_id=str(UUID(hex=match_id)),
+                    sub_mode=2, players=(account_a, account_b), teams=(ol.DD_TEAM_ID, ol.DD_TEAM_ID)))
+                await control.request('player.get_friend_list', {})
+                record = config.game_control.matches[match_id].get('score')
+                self.assertEqual(None if record is None else record['scheduled'], 3 if innings == 3 else None)
+            await control.close()
+
+        async def settlement(client):
+            while True:
+                state = client.server.load_state(migrate_team=False)
+                if match_id in state.get('h2h', {}).get('matches', {}):
+                    return state['h2h']
+                await asyncio.sleep(0.05)
+
+        for client, counter in ((home, 'wins'), (away, 'losses')):
+            h2h = await asyncio.wait_for(settlement(client), 8)
+            self.assertEqual(h2h[FRIEND_MODE], {counter: 1})
+            self.assertEqual(h2h['matches'][match_id]['report']['innings'], 3)
+            self.assertNotIn('rated', h2h)
+            self.assertNotIn('dd_casual', h2h)
+
+    def install_squad(self, server, cfg, first):
+        def snapshot(value):
+            ids = list(range(value, value + 26))
+            return dict(version=1, roster={'lineup': [[item, slot] for slot, item in enumerate(ids[:9], 1)],
+                                          'bench': ids[9:13], 'starters': ids[13:18], 'relief': ids[18:]},
+                        team={'name': f'Club {value}'}, captains=[0, 0], levels=[0] * 26, view_sha256='a' * 64)
+
+        def bind(own, peer, role, peer_id, mode, stadium):
+            def view(name):
+                return f'<response><arena_team name="{name}"/></response>'
+
+            own_name, peer_name = own['team']['name'], peer['team']['name']
+            home_name, away_name = (own_name, peer_name) if role == 'host' else (peer_name, own_name)
+            teams = {'home': {'name': home_name, 'location': ''}, 'away': {'name': away_name, 'location': ''}}
+            return server.DDMatch(peer_id, view(own_name), view(peer_name), '<response/>',
+                                  role, (), teams, mode, stadium_id=stadium)
+
+        cfg.dd_freeze = lambda: (snapshot(first), snapshot(first))
+        cfg.dd_restore = lambda value: value
+        cfg.dd_bind = bind
