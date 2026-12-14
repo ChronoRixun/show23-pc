@@ -6,7 +6,7 @@
 // main executable (size and SHA-256) and the preparation record of the boot image must match
 // version 01.00, or the boot stops. The game's own trust record is replaced in memory with the
 // local public CA, service names resolve to loopback, sockets are confined to loopback, and
-// the NP layer reports a fixed local account.
+// the NP layer reports the local account for this player.
 
 #include "core/show23.h"
 

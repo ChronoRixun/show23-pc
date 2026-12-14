@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "core/show23.h"
+
+#include <charconv>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace Show23 {
+u64 AccountId() {
+    static const u64 id = []() -> u64 {
+        const char* text = std::getenv("BB_LOCAL_ACCOUNT_ID");
+        if (!text) {
+            return LocalAccountId;
+        }
+        const char* end = text + std::strlen(text);
+        u32 value{};
+        const auto [ptr, error] = std::from_chars(text, end, value, 10);
+        if (error == std::errc{} && ptr == end && value >= 1 && value <= 0x7fffffffU) {
+            return value;
+        }
+        std::fprintf(stderr, "BB_LOCAL_ACCOUNT_ID ignored: use a decimal number from 1 to 2147483647\n");
+        return LocalAccountId;
+    }();
+    return id;
+}
+} // namespace Show23
