@@ -6077,7 +6077,7 @@ def program_moment_definition(parent, moment, situation, *, order=0):
               Name=moment['name'], Description=moment['description'], Large_Texture=authored_texture(moment['texture_name']),
               Order=order, StartDate=0, EndDate=0, Timed='false', TimeText='', Repeatable='true', NumGames=1,
               RewardsXp=0, RewardsStubs=moment['stubs'], RewardsItem=0,
-              UnlockCriteriaType=0, UnlockCriteriaDesc='', UnlockCriteriaDetail='{}',
+              UnlockCriteriaInitialState=2, UnlockCriteriaType=0, UnlockCriteriaDesc='', UnlockCriteriaDetail='{}',
               WinningCriteriaType=0, WinningCriteriaDetail=showdown_blue_criteria(field, target, mode=mode),
               LosingCriteriaType=0, LosingCriteriaDetail=losing,
               PerGameOptions=options, UserJerseyTeamId=user_club, OppJerseyTeamId=opponent,
@@ -6280,7 +6280,8 @@ def moment_browser_reply(method, query, content):
         for group in moment_browser_index(groups, query, 'group_ids'):
             texture = authored_texture(group['texture_name'])
             mini_node(container, 'Group', id=group['id'], name=group['name'], Description=group['description'],
-                      textureLarge=texture, textureSmall=texture, unlockCriteriaDesc='', unlockCriteriaDetail='{}',
+                      textureLarge=texture, textureSmall=texture, unlockCriteriaInitialState=2, unlockCriteriaType=0,
+                      unlockCriteriaDesc='', unlockCriteriaDetail='{}',
                       TimeText='', EndDate=0)
     elif method == 'view_sets':
         for group in moment_browser_index(groups, query, 'group_ids'):
@@ -6289,6 +6290,7 @@ def moment_browser_reply(method, query, content):
                 texture = authored_texture(row['texture_name'])
                 mini_node(container, 'Set', Id=row['id'], GroupId=group['id'], Name=row['name'],
                           Description=row['description'], TextureLarge=texture, TextureSmall=texture,
+                          UnlockCriteriaInitialState=2, UnlockCriteriaType=0, NumGames=len(row['moment_ids']),
                           UnlockCriteriaDesc='', UnlockCriteriaDetail='{}', TimeText='', EndDate=0)
     else:
         sets = {sid: row for group in groups.values() for sid, row in group['sets'].items()}
@@ -6310,12 +6312,12 @@ def moment_browser_reply(method, query, content):
                 for group in moment_browser_index(groups, query, 'group_ids'):
                     done = all(moment_browser_complete(state, mid)
                                for row in group['sets'].values() for mid in row['moment_ids'])
-                    mini_node(container, 'Group', group_id=group['id'], state=4 if done else 0)
+                    mini_node(container, 'Group', group_id=group['id'], state=4 if done else 2)
             else:
                 container = ET.SubElement(response, 'SinglesSetProgress')
                 for row in moment_browser_index(sets, query, 'set_ids'):
                     done = all(moment_browser_complete(state, mid) for mid in row['moment_ids'])
-                    mini_node(container, 'Set', set_id=row['id'], state=4 if done else 0)
+                    mini_node(container, 'Set', set_id=row['id'], state=4 if done else 2)
     return envelope(mini_xml(response)), 'moment browser'
 
 
@@ -6398,7 +6400,8 @@ def program_moment_reply(name, params):
         # OptionsList (0xc83f2a). Every replay needs index zero and fresh criteria.
         for row in selected:
             won = row['id'] in browser_ids and moment_browser_complete(state, row['id'])
-            mini_node(parent, 'Mission', mission_id=row['id'], state=4 if won else 0, games_completed=0,
+            mini_node(parent, 'Mission', mission_id=row['id'], state=4 if won else (2 if row['id'] in browser_ids else 0),
+                      games_completed=0,
                       data=MOMENT_EMPTY_TOTALS)
     else:
         for row in selected:
