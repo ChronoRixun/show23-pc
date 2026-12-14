@@ -8,8 +8,9 @@ import struct
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import UUID
 import xml.etree.ElementTree as ET
 
@@ -114,6 +115,78 @@ class FriendCodecs(unittest.TestCase):
             if name != 'arena_team.view':
                 menu.observe('player.get_block_list', '{}')
         self.assertEqual(menu.take(), 'dd_casual')
+
+
+class FriendPresenceRetry(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.cfg = pm.Config(('127.0.0.1', 1), {}, 'Local', '127.0.0.1', b'', '127.0.0.1', 10000)
+        self.desk = self.cfg.friend = pm.FriendDesk('f' * 32, 'localhost')
+        self.matcher = pm.Matcher(self.cfg, AsyncMock(), lambda _line: None)
+        clock = patch.object(pm, 'time', SimpleNamespace(monotonic=lambda: self.now))
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    async def step(self, now):
+        self.now = now
+        await self.matcher.friend_presence_step(self.desk, {})
+
+    async def test_registration_retries_before_the_roster_interval(self):
+        attempts, lists = [], []
+
+        async def call(name, *_args):
+            if name == 'list_presence':
+                lists.append(self.now)
+                return 200, {'players': []}
+            attempts.append(self.now)
+            if len(attempts) < 3:
+                return 503, {}
+            return 201, {'presence_id': 'a' * 32, 'token': 'token', 'tag': self.desk.friend_id,
+                         'status': pm.PRESENCE_AVAILABLE}
+
+        self.matcher.call = call
+        for now in range(7):
+            await self.step(now)
+        self.assertEqual(attempts, [0, 2, 6])
+        self.assertEqual(lists, [0])
+        self.assertIsNotNone(self.desk.presence)
+
+    async def test_heartbeat_retries_early_and_paces_pending_dismissals(self):
+        attempts = []
+        self.desk.presence = ('a' * 32, 'token')
+        self.desk.statuses = True
+        self.desk.beat_status = pm.PRESENCE_AVAILABLE
+        self.desk.beat_at = 0
+
+        async def call(name, *_args):
+            if name == 'list_presence':
+                return 200, {'players': []}
+            attempts.append((self.now, list(_args[2])))
+            if len(attempts) < 3:
+                return (0 if len(attempts) == 1 else 503), {}
+            return 200, {}
+
+        self.matcher.call = call
+        await self.step(20)
+        await self.step(21)
+        await self.step(22)
+        self.desk.dismiss.append('b' * 32)
+        for now in range(23, 27):
+            await self.step(now)
+        self.assertEqual(attempts, [(20, []), (22, []), (26, ['b' * 32])])
+        self.assertEqual(self.desk.dismiss, [])
+
+    async def test_busy_presence_uses_its_own_heartbeat_interval(self):
+        self.cfg.friend_heartbeat = 3
+        self.desk.presence = ('a' * 32, 'token')
+        self.desk.statuses = True
+        self.desk.beat_status = pm.PRESENCE_IN_GAME
+        self.desk.beat_at = 0
+        self.matcher.game = ('b' * 32, 'game', 'host')
+        self.matcher.call = AsyncMock(return_value=(200, {}))
+        await self.step(3)
+        self.matcher.call.assert_not_called()
+        await self.step(20)
+        self.matcher.call.assert_awaited_once_with('heartbeat_presence', 'a' * 32, 'token', [], pm.PRESENCE_IN_GAME)
 
 
 class StudioClient:

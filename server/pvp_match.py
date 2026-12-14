@@ -819,6 +819,7 @@ PAIRING_ID = re.compile('[a-f0-9]{32}')
 PRESENCE_NAME = re.compile('[A-Za-z0-9_ -]{1,24}')
 PRESENCE_AVAILABLE, PRESENCE_IN_GAME = 'available', 'in_game'
 FRIEND_HEARTBEAT, FRIEND_ROSTER_POLL = 20.0, 14.0
+FRIEND_BUSY_HEARTBEAT = 20.0
 FRIEND_LIST_LIMIT = 50
 FRIEND_NAME_TAG = 8
 FRIEND_MET_LIMIT = 256
@@ -1456,8 +1457,9 @@ def retryable(status, answer):
 class SearchBackoff:
     """Space search calls while the pairing service is unanswered."""
 
-    def __init__(self, log):
+    def __init__(self, log, activity='search'):
         self.log = log
+        self.activity = activity
         self.wait = 0.0
         self.misses = 0
 
@@ -1465,11 +1467,12 @@ class SearchBackoff:
         if retryable(status, answer):
             self.misses += 1
             if self.misses == 1:
-                self.log(f'pairing: search got no usable answer ({status} {error_code(answer)}); polling less often')
+                self.log(f'pairing: {self.activity} got no usable answer ({status} {error_code(answer)}); '
+                         'polling less often')
             self.wait = min(8.0, self.wait * 2) if self.wait else 2.0
         else:
             if self.misses > 1:
-                self.log(f'pairing: search answered again after {self.misses} unanswered calls')
+                self.log(f'pairing: {self.activity} answered again after {self.misses} unanswered calls')
             self.wait = 0.0
             self.misses = 0
         return max(normal, self.wait)
@@ -1759,6 +1762,8 @@ class Matcher:
         self.friend_task = None
         self.friend_stop = asyncio.Event()
         self.friend_search = None
+        self.presence_backoff = SearchBackoff(log, 'friend presence')
+        self.presence_retry_at = float('-inf')
 
     async def call(self, what, *args):
         client = self.client.shortened(PAIRING_SHUTDOWN_TIMEOUT) if self.cfg.shutting_down else self.client
@@ -1825,8 +1830,22 @@ class Matcher:
                 desk.retiring.clear()
                 desk.dismiss.clear()
 
+    def record_presence_attempt(self, desk, status, answer):
+        delay = self.presence_backoff.delay(status, answer, self.cfg.friend_poll)
+        now = time.monotonic()
+        if retryable(status, answer):
+            self.presence_retry_at = now + delay
+            desk.beat_at = float('-inf')
+        else:
+            self.presence_retry_at = float('-inf')
+            desk.beat_at = now
+
     async def friend_register(self, desk, identity):
+        now = time.monotonic()
+        if now < self.presence_retry_at or now - desk.beat_at < self.cfg.friend_roster_poll:
+            return
         status, answer = await self.call('create_presence', identity, self.cfg.player_name(), desk.tag_key)
+        self.record_presence_attempt(desk, status, answer)
         if status != 201:
             return
         presence, token = answer.get('presence_id'), answer.get('token')
@@ -1839,7 +1858,6 @@ class Matcher:
             self.log('DD Friend: the pairing service did not confirm this player\'s tag')
             return
         desk.presence = presence, token
-        desk.beat_at = time.monotonic()
         desk.beat_status = answer.get('status')
         desk.statuses = desk.beat_status in (PRESENCE_AVAILABLE, PRESENCE_IN_GAME)
 
@@ -1885,19 +1903,17 @@ class Matcher:
                 presence, desk.presence = desk.presence, None
                 await self.call('delete_presence', *presence)
             return
-        if desk.presence is None:
-            if busy or now - desk.beat_at < self.cfg.friend_roster_poll:
-                return
-            desk.beat_at = now
+        now = time.monotonic()
+        if desk.presence is None and not busy:
             await self.friend_register(desk, identity)
-            if desk.presence is None:
-                return
+            now = time.monotonic()
         status_now = (PRESENCE_IN_GAME if busy else PRESENCE_AVAILABLE) if desk.statuses else None
-        if (status_now != desk.beat_status or now - desk.beat_at >= self.cfg.friend_heartbeat
-                or desk.dismiss and not busy):
-            desk.beat_at = now
+        interval = FRIEND_BUSY_HEARTBEAT if busy else self.cfg.friend_heartbeat
+        due = status_now != desk.beat_status or now - desk.beat_at >= interval or (desk.dismiss and not busy)
+        if desk.presence is not None and due and now >= self.presence_retry_at:
             dismiss = desk.dismiss[:FRIEND_DISMISS_LIMIT]
             status, answer = await self.call('heartbeat_presence', *desk.presence, dismiss, status_now)
+            self.record_presence_attempt(desk, status, answer)
             if status == 200:
                 desk.beat_status = status_now
                 del desk.dismiss[:len(dismiss)]
