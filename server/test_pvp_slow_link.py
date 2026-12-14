@@ -76,7 +76,7 @@ class DeadlineSplit(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(matcher.client.timeout)
 
 
-class ScriptedPairing(unittest.IsolatedAsyncioTestCase):
+class PairingFixture:
     def setUp(self):
         self.now = 1000.0
         self.calls, self.pauses, self.lines, self.sent = [], [], [], []
@@ -117,17 +117,21 @@ class ScriptedPairing(unittest.IsolatedAsyncioTestCase):
         matcher.client = SimpleNamespace(**{what: method(what) for what in script})
         return matcher
 
+
+class ScriptedPairing(PairingFixture, unittest.IsolatedAsyncioTestCase):
     async def test_squad_upload_download_and_ready_retry_after_transient_errors(self):
         matcher = self.matcher({
             'put_squad': [TIMEOUT, TIMEOUT, STORED],
             'peer_squad': [(429, {}), (503, {}), (200, {'peer_squad': None}), PEER],
             'ready_squad': [TIMEOUT, (200, {'peer_ready': False}), READY],
+            'heartbeat': [MATCHED],
         })
         await matcher.exchange_dd_squads(GAME, 'join', {'mode': 'dd_casual', 'team2': 7})
         self.assertEqual(matcher.dd_match, ('own squad', ('peer squad', 'peer'), 'host',
                                            pm.player_word(GAME, 'join'), 'dd_casual', 7))
-        self.assertEqual(self.calls, ['put_squad'] * 3 + ['peer_squad'] * 4 + ['ready_squad'] * 3)
-        self.assertEqual(self.pauses, [1.0, 2.0, 1.0, 2.0, 0.5, 1.0, 0.5])
+        calls = [what for what in self.calls if what != 'heartbeat']
+        self.assertEqual(calls, ['put_squad'] * 3 + ['peer_squad'] * 4 + ['ready_squad'] * 3)
+        self.assertEqual(self.pauses, [1.0, 2.0, 4.0, 4.0, 2.0, 4.0, 2.0])
 
     async def test_squad_exchange_retries_past_the_old_limit_and_heartbeats(self):
         matcher = self.matcher({'put_squad': [TIMEOUT] * 6 + [STORED], 'peer_squad': [PEER],

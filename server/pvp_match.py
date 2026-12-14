@@ -44,7 +44,7 @@ import struct
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 
 RECORD_SIZE = 170
 H2H_FIXED = 90                   # fixed fields between the ticket and the settings record
@@ -64,7 +64,7 @@ VIRTUAL_PEER = '127.77.77.77'    # the peer as the game knows it (show23_versus_
 FIXTURE_WAIT = 3.0               # seconds the MatchResult waits for the runtime to take the fixture
 FIXTURE_LIFETIME = 300           # seconds a fixture stays valid for the runtime
 DD_EXCHANGE_WAIT = 45.0          # seconds the two local servers have to exchange their frozen squads
-DD_EXCHANGE_POLL = 0.5
+DD_EXCHANGE_POLL, DD_EXCHANGE_POLL_MISSED = 2.0, 4.0
 DD_EXCHANGE_RETRY, DD_EXCHANGE_RETRY_MAX = 1.0, 4.0
 # Squad calls don't refresh the pairing game's idle timer.
 DD_EXCHANGE_HEARTBEAT = 15.0
@@ -774,6 +774,55 @@ class _PairingSocket(io.RawIOBase):
 PAIRING_CONNECT_TIMEOUT = 10.0
 PAIRING_READ_TIMEOUT = 5.0
 PAIRING_SHUTDOWN_TIMEOUT = 4.0
+PAIRING_COUNT_WINDOW = 60.0
+
+
+class PairingLinks:
+    """TLS tickets and connection counts shared by a client and its shortened copies."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.context = self.session = None
+        self.reuse = True
+        self.start, self.opened, self.resumed, self.counted = None, 0, 0, []
+
+    def take_session(self, context):
+        with self.lock:
+            session, self.session = self.session, None
+            return session if self.reuse and self.context is context else None
+
+    def keep_session(self, context, session):
+        if session is None:
+            return
+        with self.lock:
+            if self.reuse:
+                self.context, self.session = context, session
+
+    def stop_reuse(self):
+        with self.lock:
+            self.reuse, self.session = False, None
+
+    def _roll(self, now):
+        if self.start is not None and now - self.start >= PAIRING_COUNT_WINDOW:
+            self.counted.append((self.opened, self.resumed))
+            self.start, self.opened, self.resumed = None, 0, 0
+
+    def count(self, *, resumed=False):
+        with self.lock:
+            if resumed:
+                self.resumed += 1
+                return
+            now = time.monotonic()
+            self._roll(now)
+            if self.start is None:
+                self.start = now
+            self.opened += 1
+
+    def counts(self):
+        with self.lock:
+            self._roll(time.monotonic())
+            counted, self.counted = self.counted, []
+            return counted
 
 
 class PairingClient:
@@ -785,6 +834,7 @@ class PairingClient:
         self.connect_timeout, self.read_timeout = connect_timeout, read_timeout
         self.source = (source, 0) if source else None
         self.tls = tls                   # an ssl context from tls_context(), or None (loopback HTTP)
+        self.links = PairingLinks()
 
     @property
     def longest(self):
@@ -804,6 +854,7 @@ class PairingClient:
                 sock.settimeout(_time_left(deadline, 'connect'))
                 if self.source is not None:
                     sock.bind(self.source)
+                self.links.count()
                 sock.connect(address)
             except OSError as error:
                 if sock is not None:
@@ -816,11 +867,18 @@ class PairingClient:
                     connection = http.client.HTTPConnection(self.host, self.port)
                 else:
                     sock.settimeout(_time_left(deadline, 'connect'))
-                    sock = self.tls.wrap_socket(sock, server_hostname=self.host)
+                    sock = self.tls.wrap_socket(sock, server_hostname=self.host,
+                                                session=self.links.take_session(self.tls))
+                    if sock.session_reused:
+                        self.links.count(resumed=True)
                     pin = getattr(self.tls, 'pvp_pin', None)
                     if pin:
-                        presented = hashlib.sha256(sock.getpeercert(binary_form=True) or b'').hexdigest()
-                        if presented != pin:
+                        certificate = sock.getpeercert(binary_form=True)
+                        if not certificate and sock.session_reused:
+                            self.links.stop_reuse()
+                            raise ssl.SSLError('a resumed pairing TLS session shows no certificate to pin; '
+                                               'session reuse is off for this service')
+                        if hashlib.sha256(certificate or b'').hexdigest() != pin:
                             raise ssl.SSLError('the pairing service certificate does not match OLSERVER_PVP_TLS_PIN')
                     connection = http.client.HTTPSConnection(self.host, self.port, context=self.tls)
                 connection.sock = sock
@@ -840,6 +898,7 @@ class PairingClient:
         if token is not None:
             headers['Authorization'] = f'Bearer {token}'
         connection = self.connect(deadline)
+        tls_sock = connection.sock if self.tls is not None else None
         try:
             _time_left(deadline, 'connect')
             if self.timeout is None:
@@ -849,6 +908,8 @@ class PairingClient:
             # Retain ownership of the socket for the one reply, including its body.
             with http.client.HTTPResponse(connection.sock, method=method) as response:
                 response.begin()
+                # TLS 1.3 delivers its session ticket after the handshake.
+                session = tls_sock.session if tls_sock is not None else None
                 if response.length is not None and response.length > MAX_PAIRING_JSON:
                     raise PairingResponseError('pairing response exceeds the JSON byte budget')
                 raw = response.read(MAX_PAIRING_JSON + 1)
@@ -865,6 +926,7 @@ class PairingClient:
             if not isinstance(data, dict):
                 raise PairingResponseError('pairing response must be a JSON object')
             _time_left(deadline)
+            self.links.keep_session(self.tls, session)
             return status, data
         finally:
             connection.close()
@@ -1211,6 +1273,14 @@ class Matcher:
             return 0, {'error': {'code': 'invalid_response'}}
         except (OSError, http.client.HTTPException) as error:
             return 0, {'error': {'code': f'unreachable ({type(error).__name__})'}}
+        finally:
+            self.log_connections()
+
+    def log_connections(self):
+        if isinstance(self.client, PairingClient):
+            for opened, resumed in self.client.links.counts():
+                self.log(f'pairing service: {opened} new connection{"s" if opened != 1 else ""} in the last minute'
+                         + (f' ({resumed} resumed a TLS session)' if self.client.tls is not None else ''))
 
     async def on_request(self, body):
         self.searches += 1
@@ -1583,8 +1653,11 @@ class Matcher:
                              BR_MODE: 'Battle Royale'}.get(mode, 'DD Casual')
                     self.log(f'{label} {game_id[:8]}: both servers validated the squads (peer {peer_word:#010x})')
                     return
-            await asyncio.sleep(DD_EXCHANGE_POLL if misses == 0
-                                else min(DD_EXCHANGE_RETRY_MAX, DD_EXCHANGE_RETRY * 2 ** (misses - 1)))
+            if not stored:
+                wait = min(DD_EXCHANGE_RETRY_MAX, DD_EXCHANGE_RETRY * 2 ** (misses - 1))
+            else:
+                wait = DD_EXCHANGE_POLL_MISSED if misses else DD_EXCHANGE_POLL
+            await asyncio.sleep(wait)
         raise ValueError('timed out waiting for the peer to validate the DD squads')
 
     async def confirm_dd_peer(self, game_id, token):
