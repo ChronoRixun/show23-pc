@@ -14258,16 +14258,21 @@ BR_TIER_PACKS = (
 )
 
 
+# 1.00 disc pack faces (CROSS/LIVE); Flawless Rewind has no base face and keeps the standard pack.
+BR_PACK_TEXTURES = {BR_FLAWLESS: 'CPACK_BR_FLAWLESS'}
+
+
 def br_choice_packs():
     definitions = zip(BR_CHOICES, ('Program Rewind Silver', 'Program Rewind Gold', 'Program Rewind Diamond',
                                    'Flawless Rewind', 'BR Flawless 12-0'),
                       ('Silver', 'Gold', 'Diamond', None, None), (4, 4, 4, 2, 1))
     packs = {}
     for pid, name, rarity, picks in definitions:
+        texture = BR_PACK_TEXTURES.get(pid, 'PACK_THESHOW')
         pool = BR_PROGRAM_REWIND_POOLS.get(pid)
         description = (f'Choose {picks} of {len(pool)} {rarity} Battle Royale Exclusive player items.'
                        if pool else f'Choose {picks} of 30 Diamond player items.')
-        packs[pid] = dict(id=pid, name=name, source='base', cost=0, texture='PACK_THESHOW',
+        packs[pid] = dict(id=pid, name=name, source='base', cost=0, texture=texture,
                           rounds=[{'picks': picks, 'options': pool}] if pool else [],
                           description=description, br_picks=picks, recorded_rewind=pool is not None)
     return packs
