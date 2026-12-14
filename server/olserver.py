@@ -11114,9 +11114,9 @@ SHOP_PACKS.update({
 })
 
 SHOP_BUNDLES = {
-    510051: ShopBundle('The Show 10 Packs', 'PACK_THESHOW', 10, 510063),
-    510052: ShopBundle('The Show 20 Packs', 'PACK_THESHOW', 20, 510064),
-    510053: ShopBundle('The Show 50 Packs', 'PACK_THESHOW', 50, 510065),
+    510051: ShopBundle('The Show 10 Packs', 'BOX10_THESHOW', 10, 510063),
+    510052: ShopBundle('The Show 20 Packs', 'BOX20_THESHOW', 20, 510064),
+    510053: ShopBundle('The Show 50 Packs', 'BOX50_THESHOW', 50, 510065),
 }
 
 # Featured UUIDs and pack art are from the event-pack study. The odds and
