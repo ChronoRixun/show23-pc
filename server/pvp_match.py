@@ -1762,6 +1762,7 @@ class Matcher:
         self.friend_task = None
         self.friend_stop = asyncio.Event()
         self.friend_search = None
+        self.friend_search_stop = asyncio.Event()
         self.presence_backoff = SearchBackoff(log, 'friend presence')
         self.presence_retry_at = float('-inf')
 
@@ -2029,14 +2030,22 @@ class Matcher:
         status, _ = await self.call('post_note', *engaged['game'], note)
         return status == 200
 
+    def stop_friend_wait(self, engaged):
+        if engaged is not None and self.friend_search is engaged and not self.result_sent:
+            self.friend_search_stop.set()
+            return True
+        return False
+
     async def friend_release(self, desk, *, snub=False):
         engaged, desk.engaged = desk.engaged, None
         if engaged is not None:
+            self.stop_friend_wait(engaged)
             if snub and engaged['role'] == 'invitee' and engaged['uuid'] is None:
                 self.friend_snub(desk, engaged)
             await self.call('delete', *engaged['game'])
 
     async def friend_end_note(self, desk, engaged, case, payload):
+        self.stop_friend_wait(engaged)
         if await self.friend_post_note(engaged, case, payload):
             desk.engaged = None
             desk.retiring[engaged['game']] = time.monotonic() + FRIEND_REPLY_GRACE
@@ -2052,8 +2061,11 @@ class Matcher:
         if now >= engaged['until'] or gone:
             if gone:
                 self.friend_strike(desk, engaged, 'its game ended')
+            waiting = self.stop_friend_wait(engaged)
             await self.friend_release(desk, snub=not gone)
-            if not engaged['accepted']:
+            if engaged['accepted'] and waiting:
+                await self.refuse_friend_search('the accepted invitation ended before matchmaking')
+            elif not engaged['accepted']:
                 if engaged['role'] == 'challenger':
                     await self.friend_note(desk, engaged['peer'], CHAT_UNAVAILABLE, 'DD Friend: invitation ended')
                 elif engaged['uuid'] is not None:
@@ -2115,10 +2127,15 @@ class Matcher:
                 await self.friend_release(desk)
             return
         if case == CHAT_REFUSE and payload == u32(CHAT_REFUSE) + u8(REFUSE_REASON_SETTINGS):
+            engaged['server_refused'] = True
             self.log('DD Friend: the peer server refused a game setting')
             return
-        if engaged['accepted'] or reply is None or case not in (CHAT_REVIEW, CHAT_ACCEPT, *CHAT_INVITEE_END):
+        if reply is None or case not in (CHAT_REVIEW, CHAT_ACCEPT, *CHAT_INVITEE_END):
             return
+        if engaged['accepted'] and case in (CHAT_REVIEW, CHAT_ACCEPT):
+            return
+        if case == CHAT_REFUSE and engaged.get('server_refused'):
+            case, reply = CHAT_UNAVAILABLE, u32(CHAT_UNAVAILABLE)
         if case == CHAT_ACCEPT:
             engaged['accepted'] = True
             desk.remember_met(engaged['listed_name'], engaged['friend_id'])
@@ -2250,6 +2267,7 @@ class Matcher:
                 desk.remember_met(engaged['listed_name'], engaged['friend_id'])
                 await self.friend_post_note(engaged, CHAT_ACCEPT, u32(CHAT_ACCEPT))
             self.friend_search = engaged
+            self.friend_search_stop.clear()
             self.result_sent = False
             await self.send('olChallengeMatchingStatus', bytes(12), 'DD Friend: searching')
             self.task = asyncio.create_task(self.search_friend(req, desk, engaged, key))
@@ -2269,6 +2287,12 @@ class Matcher:
                 await self.call('delete', *game)
             raise
 
+    async def pause_friend_search(self, delay):
+        try:
+            return await asyncio.wait_for(self.friend_search_stop.wait(), delay)
+        except asyncio.TimeoutError:
+            return False
+
     async def search_friend(self, req, desk, engaged, key):
         identity = self.cfg.identity_for_mode(FRIEND_MODE, key, innings=req['friend_innings'])
         role = req['friend_role']
@@ -2277,14 +2301,15 @@ class Matcher:
         backoff = SearchBackoff(self.log)
         cancelled = False
         try:
-            while desk.engaged is engaged and time.monotonic() < engaged['until']:
+            while (not self.friend_search_stop.is_set() and desk.engaged is engaged
+                   and time.monotonic() < engaged['until']):
                 status, answer = await self.open_friend_match(identity, role, settings)
                 if status == (201 if role == 'host' else 200):
                     game = self.friend_game(answer, role)
                     if game is None:
                         raise ValueError('invalid private pairing session')
                     self.game = (*game, role)
-                    if desk.engaged is not engaged:
+                    if self.friend_search_stop.is_set() or desk.engaged is not engaged:
                         return
                     self.relay = relay_of(answer, self.cfg.service[0])
                     if role == 'host':
@@ -2293,16 +2318,17 @@ class Matcher:
                         await self.joined(req, answer, 'friend invite')
                     return
                 if (role == 'join' and status == 404) or (status != 0 and retryable(status, answer)):
-                    await asyncio.sleep(backoff.delay(status, answer, self.cfg.poll))
+                    if await self.pause_friend_search(backoff.delay(status, answer, self.cfg.poll)):
+                        return
                     continue
                 raise ValueError(f'private pairing request returned {status} {error_code(answer)}')
-            if desk.engaged is engaged:
+            if not self.friend_search_stop.is_set() and desk.engaged is engaged:
                 await self.refuse_friend_search('the private wait expired')
         except asyncio.CancelledError:
             cancelled = True
             raise
         except (ValueError, OSError, KeyError, TypeError) as error:
-            if not self.result_sent and desk.engaged is engaged:
+            if not self.result_sent and not self.friend_search_stop.is_set() and desk.engaged is engaged:
                 await self.refuse_friend_search(f'private search ended ({error})')
         finally:
             self.friend_search = None
@@ -2591,8 +2617,11 @@ class Matcher:
         delay = self.cfg.poll
         friend = req.get('friend_challenge')
         while True:
-            await asyncio.sleep(delay)
-            if friend is not None:
+            if friend is None:
+                await asyncio.sleep(delay)
+            else:
+                if await self.pause_friend_search(delay):
+                    return None
                 if self.cfg.friend.engaged is not friend:
                     return None
                 if time.monotonic() >= friend['until']:

@@ -189,6 +189,84 @@ class FriendPresenceRetry(unittest.IsolatedAsyncioTestCase):
         self.matcher.call.assert_awaited_once_with('heartbeat_presence', 'a' * 32, 'token', [], pm.PRESENCE_IN_GAME)
 
 
+class FriendSearchLifecycle(unittest.IsolatedAsyncioTestCase):
+    async def test_older_peer_settings_refusal_reports_unavailable(self):
+        cfg = pm.Config(('127.0.0.1', 1), {}, 'Local', '127.0.0.1', b'', '127.0.0.1', 10000)
+        desk = cfg.friend = pm.FriendDesk('f' * 32, 'localhost')
+        matcher = pm.Matcher(cfg, AsyncMock(), lambda _line: None)
+        matcher.call = AsyncMock(return_value=(200, {}))
+        engaged = dict(role='challenger', peer=71, accepted=False, game=('c' * 32, 'signal'))
+        desk.engaged = engaged
+        refusal = pm.u32(pm.CHAT_REFUSE)
+        await matcher.friend_receive_note(desk, engaged, pm.CHAT_REFUSE, refusal + pm.u8(pm.REFUSE_REASON_SETTINGS))
+        matcher.send.assert_not_called()
+        await matcher.friend_receive_note(desk, engaged, pm.CHAT_REFUSE, refusal)
+        reply = pm.parse_chat(matcher.send.await_args.args[1])
+        self.assertEqual((reply['case'], reply['payload']), (pm.CHAT_UNAVAILABLE, pm.u32(pm.CHAT_UNAVAILABLE)))
+
+    async def test_terminal_challenge_replies_wake_the_private_search(self):
+        for end, role, accepted, frame in (
+            ('decline', 'challenger', False, pm.CHAT_REFUSE),
+            ('settings refused', 'challenger', False, pm.CHAT_UNAVAILABLE),
+            ('withdraw', 'invitee', True, pm.CHAT_WITHDRAW),
+            ('accepted expiry', 'challenger', True, None),
+        ):
+            with self.subTest(end=end):
+                cfg = pm.Config(('127.0.0.1', 1), {'title': pm.TITLE, 'data_hash': 'a' * 64}, 'Local',
+                                '127.0.0.1', b'', '127.0.0.1', 10000, poll=60,
+                                board=pm.FixtureBoard(), game_control=pm.GameControlBoard())
+                cfg.friend = desk = pm.FriendDesk('f' * 32, 'localhost')
+                send = AsyncMock()
+                matcher = pm.Matcher(cfg, send, lambda _line: None)
+                matcher.call = AsyncMock(return_value=(200, {}))
+                desk.owner = matcher
+                key, peer = 'b' * 32, 71
+                engaged = dict(role=role, game=('c' * 32, 'signal'), peer=peer, uuid=key,
+                               accepted=accepted, until=time.monotonic() + 60, paired=False)
+                desk.engaged = matcher.friend_search = engaged
+                pairing_role = 'host' if role == 'challenger' else 'join'
+                req = dict(mode=FRIEND_MODE, friend_role=pairing_role, friend_challenge=engaged, friend_innings=3,
+                           participants={pairing_role: desk.account}, fixed=bytes(90), record=settings_record(),
+                           team=10001, pitcher=0)
+                waiting = asyncio.Event()
+                original_wait = matcher.wait_as_host
+
+                async def wait_as_host(*args):
+                    waiting.set()
+                    return await original_wait(*args)
+
+                async def open_match(*_args):
+                    if role == 'invitee':
+                        waiting.set()
+                        return 404, {}
+                    return 201, {'game_id': 'd' * 32, 'host_token': 'pending'}
+
+                matcher.wait_as_host = wait_as_host
+                matcher.open_friend_match = open_match
+                matcher.task = asyncio.create_task(matcher.search_friend(req, desk, engaged, key))
+                try:
+                    await asyncio.wait_for(waiting.wait(), 2)
+                    if frame is None:
+                        engaged['until'] = 0
+                        await matcher.friend_notes_step(desk, engaged)
+                    else:
+                        await matcher.friend_receive_note(desk, engaged, frame, pm.u32(frame))
+                    await asyncio.wait_for(matcher.task, 1)
+                    self.assertIsNone(desk.engaged)
+                    self.assertIsNone(matcher.game)
+                    if pairing_role == 'host':
+                        matcher.call.assert_any_await('delete', 'd' * 32, 'pending')
+                    sent_name, body, _ = send.await_args.args
+                    if frame is None:
+                        self.assertEqual((sent_name, body[0]), ('olChallengeMatchResult', 0))
+                    else:
+                        self.assertEqual((sent_name, pm.parse_chat(body)['case']), ('olChatMessage', frame))
+                finally:
+                    if not matcher.task.done():
+                        matcher.task.cancel()
+                        await asyncio.gather(matcher.task, return_exceptions=True)
+
+
 class StudioClient:
     def __init__(self, reader, writer):
         self.reader, self.writer = reader, writer
