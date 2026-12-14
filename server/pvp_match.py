@@ -9,7 +9,7 @@
 # Stage S3 (reports/online/pvp-desk/in-game-s3.md): before the MatchResult goes out, the match is
 # published as a fixture on GET /__pvp/fixture (the server's loopback web port; FixtureBoard below).
 # A runtime started with --show23-pvp polls it and takes the match over. The server waits up to
-# FIXTURE_WAIT seconds for the runtime to take the fixture, then sends the MatchResult either way.
+# the role's fixture wait for the runtime to take it, then sends the MatchResult either way.
 #
 # Stage S5 (c2-s5.md): the fixture is {match_id, role, control, relay {host, port, credential},
 # expires_in}. The pairing service hands each side a relay credential; the runtime's tunnel carries
@@ -62,7 +62,9 @@ TITLE, VERSION = 'CUSA35521', '01.00'
 H2H_PORT = 3450                  # the game's head-to-head UDP port in both roles
 VIRTUAL_PEER = '127.77.77.77'    # the peer as the game knows it (show23_versus_rule.h VirtualPeer)
 SEARCH_HEARTBEAT, SEARCH_LIST = 5.0, 5.0
-FIXTURE_WAIT = 3.0               # seconds the MatchResult waits for the runtime to take the fixture
+# The joiner needs the host's next search heartbeat plus time for the relay setup.
+FIXTURE_WAIT_JOIN = SEARCH_HEARTBEAT + 5.0
+FIXTURE_WAIT_HOST = 8.0
 FIXTURE_LIFETIME = 300           # seconds a fixture stays valid for the runtime
 DD_EXCHANGE_WAIT = 45.0          # seconds the two local servers have to exchange their frozen squads
 DD_EXCHANGE_POLL, DD_EXCHANGE_POLL_MISSED = 2.0, 4.0
@@ -1064,7 +1066,7 @@ class FixtureBoard:
     def taken(self, match_id):
         return self.current is not None and self.current['match_id'] == match_id and self.have == match_id
 
-    async def wait_taken(self, match_id, timeout=FIXTURE_WAIT, step=0.05):
+    async def wait_taken(self, match_id, timeout, step=0.05):
         end = self.clock() + timeout
         while not self.taken(match_id):
             if self.clock() >= end:
@@ -1103,7 +1105,7 @@ def runtime_data_hash(layout):
 
 class Config:
     def __init__(self, service, identity, name, bind, ticket, descriptor_address, descriptor_port,
-                 poll=SEARCH_HEARTBEAT, list_every=SEARCH_LIST, fixtures=True, board=None, fixture_wait=FIXTURE_WAIT,
+                 poll=SEARCH_HEARTBEAT, list_every=SEARCH_LIST, fixtures=True, board=None, fixture_wait=None,
                  control=CONTROL_BYPASS, game_control=None, test_join_delay=0.0, tls=None):
         self.service, self.identity, self.name, self.bind = service, identity, name, bind
         self.name_file = None
@@ -1133,6 +1135,11 @@ class Config:
         self.br_prepare = None
         self.br_run_open = lambda _run: False
         self.br_validate_peer = None
+
+    def fixture_wait_for(self, role):
+        if self.fixture_wait is not None:
+            return self.fixture_wait
+        return FIXTURE_WAIT_HOST if role == 'host' else FIXTURE_WAIT_JOIN
 
     def identity_for_mode(self, mode):
         if not is_pairing_mode_key(mode):
@@ -1578,10 +1585,11 @@ class Matcher:
             self.cfg.game_control.register(game_id, role, self.name, peer_name, owner=self, casual=self.dd_match)
         self.log(f'fixture {game_id[:8]} published: role {role}, relay {relay["host"]}:{relay["port"]}, '
                  f'control {self.cfg.control}')
-        if await self.cfg.board.wait_taken(game_id, self.cfg.fixture_wait):
+        wait = self.cfg.fixture_wait_for(role)
+        if await self.cfg.board.wait_taken(game_id, wait):
             self.log(f'fixture {game_id[:8]} taken by the runtime')
         else:
-            self.log(f'fixture {game_id[:8]} not taken within {self.cfg.fixture_wait:g} s '
+            self.log(f'fixture {game_id[:8]} not taken within {wait:g} s '
                      '(runtime without --show23-pvp?); the MatchResult goes out anyway')
         return fixture
 
