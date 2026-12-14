@@ -41,8 +41,8 @@ All changes are for MLB The Show 23 and are off for other games unless stated.
   the install's local certificate authority, resolves the game's service names to loopback,
   confines its sockets to loopback and has the NP layer report a local account, so the
   game talks to the show23-pc server on the same PC. Nothing is written to disk.
-  For friend games, set `BB_LOCAL_ACCOUNT_ID` before launch to the player's decimal invite ID
-  (1 through 2147483647). Each player needs a different ID. The default is the shared account.
+  For friend games, set `BB_LOCAL_ACCOUNT_ID` before launch to the player's decimal account ID
+  (a positive number below 2^63). Each player needs a different ID. The default is the shared account.
   (`gpu/bbnet/show23_local.cpp`, `gpu/shim/core/show23.h`, the network and NP libraries under
   `gpu/shadps4/core/libraries/`, `src/probe.c`, `src/runtime_mlb.c`, `src/runtime_services.c`.)
 - **Graphics compatibility.** Shader recompiler and Vulkan renderer fixes for Show 23: texture

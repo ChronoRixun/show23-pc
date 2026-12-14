@@ -14,12 +14,12 @@ u64 AccountId() {
             return LocalAccountId;
         }
         const char* end = text + std::strlen(text);
-        u32 value{};
+        u64 value{};
         const auto [ptr, error] = std::from_chars(text, end, value, 10);
-        if (error == std::errc{} && ptr == end && value >= 1 && value <= 0x7fffffffU) {
+        if (error == std::errc{} && ptr == end && value >= 1 && value <= 0x7fffffffffffffffULL) {
             return value;
         }
-        std::fprintf(stderr, "BB_LOCAL_ACCOUNT_ID ignored: use a decimal number from 1 to 2147483647\n");
+        std::fprintf(stderr, "BB_LOCAL_ACCOUNT_ID ignored: use a positive decimal number below 2^63\n");
         return LocalAccountId;
     }();
     return id;

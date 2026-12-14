@@ -19,8 +19,8 @@ inline constexpr u16 LocalWebPort = 10080;
 bool LocalRequested();
 // The title and executable passed verification and the local CA is installed in the image.
 bool LocalActive();
-// NP account for this process. BB_LOCAL_ACCOUNT_ID accepts decimal invite IDs from 1 to
-// 2147483647. Without a valid override, keep the shared 64-bit LocalAccountId.
+// NP account for this process. BB_LOCAL_ACCOUNT_ID accepts a positive decimal account ID below
+// 2^63 (friend games keep the shared ID's high half). Without a valid override, keep LocalAccountId.
 u64 AccountId();
 // Loopback names for the game's service hosts; false for anything else.
 bool ResolveLoopback(std::string_view host, u32& address_nbo);
