@@ -174,7 +174,7 @@ class ScriptedPairing(PairingFixture, unittest.IsolatedAsyncioTestCase):
         matcher.joined = joined
         await matcher._search({'mode': 'online_rated', 'team': 1, 'pitcher': 2,
                                'fixed': bytes(pm.H2H_FIXED), 'record': settings_record()}, matcher.cfg.identity)
-        self.assertEqual(self.pauses, [2.0, 4.0, 8.0, 8.0])
+        self.assertEqual(self.pauses, [5.0, 5.0, 8.0, 8.0])
         self.assertEqual(self.calls, ['join_quick'] * 5 + ['joined'])
 
     async def test_known_unanswered_join_only_retries_if_its_game_is_still_open(self):

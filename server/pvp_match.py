@@ -61,6 +61,7 @@ LOCAL_ACCOUNT_ID = 0x0123456789abcdef
 TITLE, VERSION = 'CUSA35521', '01.00'
 H2H_PORT = 3450                  # the game's head-to-head UDP port in both roles
 VIRTUAL_PEER = '127.77.77.77'    # the peer as the game knows it (show23_versus_rule.h VirtualPeer)
+SEARCH_HEARTBEAT, SEARCH_LIST = 5.0, 5.0
 FIXTURE_WAIT = 3.0               # seconds the MatchResult waits for the runtime to take the fixture
 FIXTURE_LIFETIME = 300           # seconds a fixture stays valid for the runtime
 DD_EXCHANGE_WAIT = 45.0          # seconds the two local servers have to exchange their frozen squads
@@ -1102,7 +1103,7 @@ def runtime_data_hash(layout):
 
 class Config:
     def __init__(self, service, identity, name, bind, ticket, descriptor_address, descriptor_port,
-                 poll=1.0, list_every=3.0, fixtures=True, board=None, fixture_wait=FIXTURE_WAIT,
+                 poll=SEARCH_HEARTBEAT, list_every=SEARCH_LIST, fixtures=True, board=None, fixture_wait=FIXTURE_WAIT,
                  control=CONTROL_BYPASS, game_control=None, test_join_delay=0.0, tls=None):
         self.service, self.identity, self.name, self.bind = service, identity, name, bind
         self.name_file = None
@@ -1493,7 +1494,7 @@ class Matcher:
             await self.joined(req, answer, f'older game {moved[:8]}')
             return False
         self.log(f'pairing: join {moved[:8]} -> {status} {error_code(answer)}; starting over')
-        await asyncio.sleep(random.uniform(0.2, 2.0))
+        await asyncio.sleep(max(self.cfg.poll, random.uniform(0.2, 2.0)))
         return True
 
     async def wait_as_host(self, req, identity):
