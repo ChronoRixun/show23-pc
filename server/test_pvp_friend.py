@@ -190,6 +190,21 @@ class FriendPresenceRetry(unittest.IsolatedAsyncioTestCase):
 
 
 class FriendSearchLifecycle(unittest.IsolatedAsyncioTestCase):
+    async def test_oversized_rebuilt_challenge_releases_the_slot(self):
+        cfg = pm.Config(('127.0.0.1', 1), {}, 'Local', '127.0.0.1', b'', '127.0.0.1', 10000)
+        desk = cfg.friend = pm.FriendDesk('f' * 32, 'localhost')
+        matcher = pm.Matcher(cfg, AsyncMock(), lambda _line: None)
+        matcher.call = AsyncMock(return_value=(200, {}))
+        peer, game = 71, 'c' * 32
+        engaged = dict(role='invitee', game=(game, 'signal'), peer=peer, uuid=None, peer_name='P' * pm.CHAT_LIMIT,
+                       friend_id='1' * 16, presence_id='2' * 32, block=None, knock=game)
+        desk.engaged = engaged
+        payload = challenge(peer, desk.account, bytes(range(16)))
+        await matcher.friend_receive_note(desk, engaged, pm.CHAT_CHALLENGE, payload)
+        matcher.send.assert_not_called()
+        self.assertIsNone(desk.engaged)
+        matcher.call.assert_awaited_once_with('delete', game, 'signal')
+
     async def test_older_peer_settings_refusal_reports_unavailable(self):
         cfg = pm.Config(('127.0.0.1', 1), {}, 'Local', '127.0.0.1', b'', '127.0.0.1', 10000)
         desk = cfg.friend = pm.FriendDesk('f' * 32, 'localhost')

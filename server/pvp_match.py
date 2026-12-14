@@ -1129,7 +1129,10 @@ def deliver_challenge(payload, sender_name, sender_account, own_account_seen_by_
                    id_b=swap[c['id_b']], word_b=bytes(4), game_kind=FRIEND_GAME_KIND, flag=c['flag'],
                    peer=local_account, peer_name=string(local_name), peer_platform=string(platform),
                    third=c['third'], uuid=c['uuid'], rest=challenge_tail(options))
-    return build_challenge(rebuilt), rebuilt
+    out = build_challenge(rebuilt)
+    if len(out) > CHAT_LIMIT:
+        raise ValueError('rebuilt challenge exceeds the chat limit')
+    return out, rebuilt
 
 
 def reply_payload(case, payload):
