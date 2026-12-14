@@ -309,6 +309,25 @@ class FriendSearchLifecycle(unittest.IsolatedAsyncioTestCase):
                         await asyncio.gather(matcher.task, return_exceptions=True)
 
 
+class FriendSettlement(unittest.TestCase):
+    def test_settlement_saves_without_teams_and_leaves_the_prior_box_intact(self):
+        match_id = 'b' * 32
+        view = dict(mode=FRIEND_MODE, match_id=match_id, outcome='win', side='home', role='host',
+                    settlement={'status': 'agreed', 'final': True, 'decided_by': 'quit'},
+                    record={'outcome': 'QUIT_ON'}, teams=None)
+        for has_prior_box in (False, True):
+            with self.subTest(has_prior_box=has_prior_box):
+                prior_box = {'match_id': 'a' * 32}
+                h2h = {'latest_friend_box': prior_box.copy()} if has_prior_box else {}
+                state = {'h2h': h2h}
+                with patch.object(ol, 'load_state', return_value=state), patch.object(ol, 'save_state') as save:
+                    self.assertTrue(ol.h2h_record_result(view))
+                save.assert_called_once_with(state)
+                self.assertEqual(h2h[FRIEND_MODE], {'wins': 1})
+                self.assertEqual(h2h['matches'][match_id]['outcome'], 'win')
+                self.assertEqual(h2h.get('latest_friend_box'), prior_box if has_prior_box else None)
+
+
 class StudioClient:
     def __init__(self, reader, writer):
         self.reader, self.writer = reader, writer

@@ -15400,15 +15400,18 @@ def remember_paired_box(state, view, key):
                                                    'scheduled', 'totals', 'log')}
         if 'fielding_errors' in record:
             kept['fielding_errors'] = record['fielding_errors']
-        state['h2h'][key] = {
+        box = {
             'uuid': record['uuid'], 'teams': view['teams'], 'record': kept,
         }
+        state['h2h'][key] = box
+        return box
 
 
 def settle_friend_rewards(state, receipt, view):
     receipt['sub_mode'] = DD_FRIEND_SUBMODE
-    remember_paired_box(state, view, 'latest_friend_box')
-    state['h2h']['latest_friend_box']['match_id'] = view['match_id']
+    box = remember_paired_box(state, view, 'latest_friend_box')
+    if box is not None:
+        box['match_id'] = view['match_id']
     record = view['record']
     paid = (receipt['outcome'] in ('win', 'loss') and record['outcome'] == 'FINISHED'
             and receipt['settlement'].get('decided_by') == 'score')
