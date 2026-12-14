@@ -444,8 +444,9 @@ class GameControlBoard:
         host_name, join_name = (own_name, peer_name) if role == 'host' else (peer_name, own_name)
         self.matches[game_id] = {'role': role, 'peer': VIRTUAL_PEER, 'port': H2H_PORT,
                                  'until': now + lifetime,
-                                 'owner': owner, 'casual': casual, 'game': owner.game if casual else None,
-                                 'started': False, 'closed': False,
+                                 'owner': owner, 'casual': casual, 'game': getattr(owner, 'game', None),
+                                 'started': False, 'control_ended': False, 'closed': False,
+                                 'release_handle': None,
                                  'names': {'host': host_name, 'join': join_name}}
 
     def answers(self, name, body):
@@ -459,7 +460,7 @@ class GameControlBoard:
                      'olGameSessionDenied (request not understood)')], f'request not understood ({error})'
         sid = request['session_id']
         match = self.matches.get(sid.hex())
-        if match is None or match['until'] <= self.clock() or match['closed']:
+        if match is None or match['until'] <= self.clock() or match['control_ended']:
             return [('olGameSessionDenied', string('local server: no such match'),
                      'olGameSessionDenied (unknown match)')], f'no match {sid.hex()[:8]} on this server'
         game_id = sid.hex()
@@ -472,8 +473,8 @@ class GameControlBoard:
         if br_run is not None and not match['started'] and not match['owner'].cfg.br_run_open(br_run):
             return [('olGameSessionDenied', string('Battle Royale entry closed'),
                      'olGameSessionDenied (Battle Royale entry closed)')], 'Battle Royale entry closed'
+        match['started'] = True
         if match['casual'] is not None:
-            match['started'] = True
             self.casual_xp_match = (game_id, None)
             if getattr(match['casual'], 'mode', None) == EVENT_MODE:
                 match['owner'].event_post_game_match = game_id
@@ -499,11 +500,8 @@ class GameControlBoard:
         record it sent on it (or None). The pairing Matcher that found the match settles it."""
         match = self.matches.get(match_id or '')
         owner = match.get('owner') if match else None
-        if owner is not None:
-            if match['casual'] is not None:
-                if match['closed']:
-                    return
-                match['closed'] = True
+        if owner is not None and not match['control_ended']:
+            match['control_ended'] = True
             if self.casual_id() == match_id:
                 self.casual_xp_match = (match_id, self.clock() + SETTLE_WAIT)
             await owner.game_over(match_id, match['role'], record, casual=match['casual'], game=match['game'])
@@ -550,12 +548,29 @@ SETTLE_WAIT = 60.0        # seconds a reporter waits for the other side's report
 SETTLE_SINGLE_WAIT = 20.0  # ... when its own report already settles the match (a leaver)
 SETTLE_POLL = 2.0
 SETTLE_LINGER = 6.0       # seconds before deleting a settled pairing game (the peer's next poll)
+POSTGAME_LINGER = 45.0
 PEER_DEPARTURE_REASONS = ('quit_on', 'forfeit_on', 'concede_on', 'disconnected_on')
 
 
 def side_of(role):
     """The pairing host plays home (side 0), the joiner away (in-game-s3.md)."""
     return 'home' if role == 'host' else 'away'
+
+
+def completed_score(record):
+    """Require exact outs on both sides before treating a departure as a played result."""
+    scheduled = record.get('scheduled')
+    outs = record.get('pitching_outs', {})
+    top, bottom = outs.get('home'), outs.get('away')
+    if (type(scheduled) is not int or not 1 <= scheduled <= 99
+            or type(top) is not int or type(bottom) is not int):
+        return False
+    if top < scheduled * 3 or top % 3 or not top - 3 <= bottom <= top:
+        return False
+    home, away = (record['totals'][side]['runs'] for side in ('home', 'away'))
+    # Equal outs with an away lead could also mean a lead taken before the first out in extras.
+    return home > away or (away > home and bottom == top
+                           and record.get('full_line_score_innings') == top // 3)
 
 
 def result_report(record, side):
@@ -566,6 +581,8 @@ def result_report(record, side):
     reason = END_REASONS.get(record.get('outcome', ''))
     if reason is None:
         return None
+    if reason in PEER_DEPARTURE_REASONS and completed_score(record):
+        reason = 'finished'
     totals = record.get('totals', {})
     runs = {s: max(0, min(999, int(totals.get(s, {}).get('runs', 0)))) for s in ('home', 'away')}
     return {'home_score': runs['home'], 'away_score': runs['away'],
@@ -1362,10 +1379,15 @@ class Matcher:
         await self.stop('cancelled by the player')
 
     async def close(self):
-        self.dd_match = None
         game = self.game
         if (game is not None and self.result_sent and game[0] not in self.settled
                 and self.cfg.control == CONTROL_STOCK):
+            match = self.cfg.game_control.matches.get(game[0], {})
+            report = result_report(match.get('score'), side_of(game[2]))
+            if (match.get('release_handle') is not None
+                    or report and report['reason'] == 'finished' and not match.get('control_ended')):
+                return  # The independent control stream or settlement still owns the match.
+            self.dd_match = None
             # The match may still be on, or just over: the other side's server settles it with its
             # own report (a copy that vanished never reports), so the pairing game is left to it
             # and expires by itself. This side still learns the settlement if it can.
@@ -1398,8 +1420,10 @@ class Matcher:
         if ends:
             self.fixture_id = None
         if game is not None:
-            if why == 'a new search' and self.watch_casual_end(game):
-                return  # Let the old fixture settle while the new search proceeds.
+            if why == 'a new search':
+                if (self.cfg.game_control.matches.get(game[0], {}).get('release_handle') is not None
+                        or self.watch_casual_end(game)):
+                    return  # Let the old fixture settle while the new search proceeds.
             status, answer = await self.call('delete', game[0], game[1])
             self.log(f'pairing: DELETE game {game[0][:8]} ({why}) -> {status}'
                      + ('' if status == 200 else f' {error_code(answer)}'))
@@ -1755,22 +1779,40 @@ class Matcher:
                 self.casual_watches.pop(game_id, None)
         task.add_done_callback(forget)
 
+    def release_control(self, match_id):
+        match = self.cfg.game_control.matches.get(match_id)
+        if match is None or match['closed']:
+            return
+        match['closed'] = True
+        if match['release_handle'] is not None:
+            match['release_handle'].cancel()
+            match['release_handle'] = None
+        if self.fixture_id == match_id:
+            self.cfg.board.withdraw(match_id)
+            self.fixture_id = self.dd_match = None
+
     async def game_over(self, match_id, role, record, *, casual=None, game=None):
         """The game closed the match's game-control stream with ``record`` as its last word."""
-        game = game if casual is not None else self.game
+        game = game if game is not None else self.game
         if game is None or game[0] != match_id or match_id in self.settled:
+            self.release_control(match_id)
             self.log(f'result {match_id[:8]}: the pairing game is no longer held here; not reported')
             return
-        if self.game == game:
-            self.dd_match = None
         report = result_report(record, side_of(role))
+        match = self.cfg.game_control.matches.get(match_id)
+        if match is not None and not match['closed']:
+            if report and report['reason'] == 'finished' and not self.cfg.shutting_down:
+                match['release_handle'] = asyncio.get_running_loop().call_later(
+                    POSTGAME_LINGER, self.release_control, match_id)
+            else:
+                self.release_control(match_id)
         if report is None:
             self.log(f'result {match_id[:8]}: the last score record has no final outcome '
                      f'({(record or {}).get("outcome", "none")!r}); nothing reported')
             if casual is not None:
                 self.start_casual_watch(game, casual, record=record)
             return
-        attempts = 3 if casual is not None else 1
+        attempts = 3 if casual is not None or report['reason'] == 'finished' else 1
         for attempt in range(attempts):
             status, answer = await self.call('report_result', game[0], game[1], report)
             if status not in (0, 429) and status < 500:
@@ -1806,7 +1848,7 @@ class Matcher:
             code, answer = await self.call('settlement_status', game_id, token)
             if code == 200:
                 settlement = answer.get('settlement') or settlement
-            elif casual is None or code in (401, 403, 404):
+            elif code in (401, 403, 404) or (casual is None and not retryable(code, answer)):
                 break       # deleted by the other side (it saw the final word) or expired
         if status == 'single' and not single_ready:
             settlement = {}
@@ -1840,6 +1882,8 @@ class Matcher:
                 if view['mode'] == BR_MODE:
                     return view  # Hold the fixture after a failed local save.
         self.settled.add(game_id)
+        if self.cfg.game_control.matches.get(game_id, {}).get('control_ended'):
+            self.release_control(game_id)
         if (report is not None and outcome != 'unconfirmed'
                 and self.game is not None and self.game[0] == game_id):
             await asyncio.sleep(SETTLE_LINGER)
@@ -1852,7 +1896,11 @@ class Matcher:
         (in S2 nothing registers with the relay, so the service drops it after its rendezvous time)."""
         while self.game is not None:
             await asyncio.sleep(min(float(interval), 20.0))
+            if self.game is None:
+                return
             game_id, token, role = self.game
+            if self.cfg.game_control.matches.get(game_id, {}).get('closed'):
+                return
             status, answer = await self.call('heartbeat', game_id, token)
             if status != 200:
                 self.log(f'pairing: heartbeat ({role}) -> {status} {error_code(answer)}; game {game_id[:8]} ended')

@@ -9715,25 +9715,32 @@ def read_stat_box(r, side, team_id, words, diagnostics):
                 diagnostics.append(f'{side} {label} {fields[index]}={value} vs aggregate={words[index]}')
 
 
-def read_card_game_stats(r, team_id):
+def read_card_game_stats(r, team_id, *, project=True):
     # Native 0xa6fe90 writes the two item IDs, the team, variable-length injury
     # text and compact batting/pitching blocks. Duplicate rows are ambiguous.
     cards = {}
-    for _ in range(stat_vector_count(r)):
+    count = stat_vector_count(r)
+    outs = 0 if count else None
+    for _ in range(count):
         item, _, team, lookup = struct.unpack('<iiQi', r.take(20))
-        if item <= 0 or item != lookup or team != team_id or item in cards:
-            raise ValueError('ambiguous game stat card or team')
         r.take(35)
         r.string(check_length=True)
-        batting = struct.unpack('<17h29B', r.take(63))
-        pitching = struct.unpack('<22h22B', r.take(66))
+        batting_raw, pitching_raw = r.take(63), r.take(66)
         r.string(check_length=True)
+        if not project:
+            row_outs, = struct.unpack_from('<h', pitching_raw, 2 * CARD_PITCHING_WORDS['pitching_outs'])
+            outs = outs + row_outs if outs is not None and row_outs >= 0 else None
+            continue
+        if item <= 0 or item != lookup or team != team_id or item in cards:
+            raise ValueError('ambiguous game stat card or team')
+        batting = struct.unpack('<17h29B', batting_raw)
+        pitching = struct.unpack('<22h22B', pitching_raw)
         bat = {field: batting[index] for field, index in CARD_BATTING_WORDS.items()}
         pitch = {field: pitching[index] for field, index in CARD_PITCHING_WORDS.items()}
         cards[item] = {'batting': bat, 'pitching': pitch}
-    if not cards:
+    if project and not cards:
         raise ValueError('empty game stat card vector')
-    return cards
+    return cards if project else outs
 
 
 def validate_pitching_bonuses(cards, side, diagnostics):
@@ -9758,7 +9765,7 @@ def validate_pitching_bonuses(cards, side, diagnostics):
             diagnostics.append(f'{side} card {item} dropped holds={line.pop("holds")}')
 
 
-def decode_game_stats(r, aggregates, ids, record):
+def decode_game_stats(r, aggregates, ids, record, *, validate_only=False, include_outs=False):
     """Validate the optional tail independently of the accepted result header."""
     diagnostics = GAME_STAT_DIAGNOSTICS.get()
     if diagnostics is None:
@@ -9778,12 +9785,19 @@ def decode_game_stats(r, aggregates, ids, record):
             read_stat_box(r, side, ids[side], aggregates[side], diagnostics)
         r.take(37)              # game metadata, 0xa6eb00
         challenge = r.u32()     # active challenge at metadata +37, 0xa6ec44–4b
-        if record['game_type'] == 'ARENA' and record['sub_mode'] == 8:
+        if not validate_only and record['game_type'] == 'ARENA' and record['sub_mode'] == 8:
             record['conquest_challenge_id'] = challenge
         sides = {}
+        pitching_outs = {}
         for side in SUMMARY_SIDES:
-            cards = read_card_game_stats(r, ids[side])
             words = aggregates[side]
+            cards = read_card_game_stats(r, ids[side], project=not validate_only)
+            if validate_only:
+                # The team aggregate tracks whole innings only. For settlement the compact rows
+                # give exact outs, even when Rated supplies no usable card identifiers.
+                if cards is not None and cards // 3 == words[22]:
+                    pitching_outs[side] = cards
+                continue
             team = {field: words[index] for field, index in TEAM_STAT_WORDS.items()}
             totals = dict(team, pitching_outs=words[22])
             for field, total in totals.items():
@@ -9808,15 +9822,19 @@ def decode_game_stats(r, aggregates, ids, record):
                     for line in pitches) and (saves := sum(line['saves'] for line in pitches)) <= 1):
                 team['saves'] = saves
             sides[side] = {'team': team, 'cards': cards}
+            if 'pitching_outs' in team:
+                pitching_outs[side] = team['pitching_outs']
         if r.left():
             raise ValueError('unexpected bytes after game stat records')
+        if include_outs:
+            record['pitching_outs'] = pitching_outs
         return sides
     except (ValueError, struct.error) as error:
         diagnostics.append(f'dropped stat tail: {error}')
         return None
 
 
-def decode_summary_record(data, *, include_stats=False):
+def decode_summary_record(data, *, include_stats=False, include_outs=False):
     # VERIFIED writer order 0xb33633-0xb339d3. Strings have the same two lengths as
     # service messages (0xa74c50); enforce both lengths on this attachment.
     r = Reader(data)
@@ -9848,8 +9866,14 @@ def decode_summary_record(data, *, include_stats=False):
     record = dict(game_type=game_type, outcome=outcome, uuid=uuid, sub_mode=sub_mode,
                   players=players, ids=ids, scheduled=scheduled, totals=totals,
                   log=r.string(check_length=True))
-    if include_stats:
-        record['stats'] = decode_game_stats(r, aggregates, ids, record)
+    if include_stats or include_outs:
+        stats = decode_game_stats(r, aggregates, ids, record, validate_only=not include_stats,
+                                  include_outs=include_outs)
+        if include_stats:
+            record['stats'] = stats
+    outs = record.get('pitching_outs', {})
+    if 'home' in outs and outs['home'] == outs.get('away') and totals['away']['runs'] > totals['home']['runs']:
+        record['full_line_score_innings'] = full_line_score_innings(record)
     return record
 
 
@@ -9857,7 +9881,7 @@ def casual_score_record(data, match_id, match):
     """Accept stats only from the game-control session that owns this DD fixture."""
     if data[:16].hex() != match_id or len(data) > 1024 * 1024:
         raise ValueError('wrong Casual score session or record size')
-    record = decode_summary_record(data[16:], include_stats=True)
+    record = decode_summary_record(data[16:], include_stats=True, include_outs=True)
     own = 'home' if match.role == 'host' else 'away'
     other = 'away' if own == 'home' else 'home'
     peer = record['players'][other]
@@ -9892,6 +9916,27 @@ def casual_completed_innings(record):
             break
         complete += 1
     return complete
+
+
+def full_line_score_innings(record):
+    """Corroborate the full score in batting order, including two clubs with the same name."""
+    sections = INNING_HEADER.split(record['log'].partition('^n^Game Log Legend')[0])
+    score = {side: [0, 0] for side in SUMMARY_SIDES}
+    innings = list(zip(sections[1::2], sections[2::2]))
+    for inning, (label, section) in enumerate(innings, 1):
+        halves = BATTING_HEADER.split(section)[2::2]
+        if int(label) != inning or len(halves) != 2:
+            return None
+        for side, half in zip(('away', 'home'), halves):
+            rows = HALF_TOTALS.findall(half)
+            if len(rows) != 1:
+                return None
+            score[side][0] += int(rows[0][0])
+            score[side][1] += int(rows[0][1])
+    if all(score[side] == [record['totals'][side][field] for field in ('runs', 'hits')]
+           for side in SUMMARY_SIDES):
+        return len(innings)
+    return None
 
 
 def decode_line_score(record, teams):
@@ -15626,7 +15671,7 @@ async def handle(reader, writer, log, opts, counter=[0]):
                                     summary = envelope(xml), 'DD PvP: paired summary'
                         else:
                             active = board.matches.get(board.casual_id())
-                            if active and active['closed']:
+                            if active and active['control_ended']:
                                 board.casual_xp_match = None
                     text, kind = (summary or event_post_game or h2h_dd_reply(req, dd_match)
                                   or h2h_test_options(req) or h2h_player_info(req)
@@ -15724,17 +15769,22 @@ async def handle(reader, writer, log, opts, counter=[0]):
                     # S4 (c2-s4.md): the record is the upload codec's game record after the session
                     # id; the last one the game sends before it closes the stream is the result.
                     try:
-                        _, cfg = pvp_setup()
+                        module, cfg = pvp_setup()
                         fixture = cfg.game_control.matches.get(control_match[0], {})
                         match = fixture.get('casual')
                         if match is not None:
                             decoded = casual_score_record(body, control_match[0], match)
-                            fixture['score'] = decoded
                         else:
-                            decoded = decode_summary_record(body[16:])
+                            if body[:16].hex() != control_match[0] or len(body) > 1024 * 1024:
+                                raise ValueError('wrong Rated score session or record size')
+                            decoded = decode_summary_record(body[16:], include_outs=True)
                             if decoded['game_type'] != 'EXHIBITION':
                                 raise ValueError('unexpected game type on the Rated game-control stream')
-                        control_match[1] = decoded
+                        previous = control_match[1]
+                        if (previous is None or previous['outcome'] not in module.END_REASONS
+                                or decoded['outcome'] in module.END_REASONS):
+                            fixture['score'] = decoded
+                            control_match[1] = decoded
                         totals = decoded['totals']
                         log(f'[c{cid}]    score record: {decoded["game_type"]} {decoded["outcome"] or "-"}, '
                             f'home {decoded["ids"]["home"]} {totals["home"]["runs"]} - away '
