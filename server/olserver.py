@@ -14259,7 +14259,8 @@ BR_TIER_PACKS = (
 
 
 # 1.00 disc pack faces (CROSS/LIVE); Flawless Rewind has no base face and keeps the standard pack.
-BR_PACK_TEXTURES = {BR_FLAWLESS: 'CPACK_BR_FLAWLESS'}
+BR_PACK_TEXTURES = {_BR_SILVER: 'CPACK_BR_PRO_SILVER', _BR_GOLD: 'CPACK_BR_PRO_GOLD',
+                    _BR_DIAMOND: 'CPACK_BR_PRO_DIAMOND', BR_FLAWLESS: 'CPACK_BR_FLAWLESS'}
 
 
 def br_choice_packs():
