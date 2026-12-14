@@ -2621,16 +2621,20 @@ class Matcher:
         backoff = SearchBackoff(self.log)
         delay = self.cfg.poll
         friend = req.get('friend_challenge')
+        desk = self.friend_desk() if friend is not None else None
+        if friend is not None and desk is None:
+            return None
         while True:
-            if friend is None:
+            if desk is None:
                 await asyncio.sleep(delay)
             else:
                 if await self.pause_friend_search(delay):
                     return None
-                if self.cfg.friend.engaged is not friend:
-                    return None
-                if time.monotonic() >= friend['until']:
-                    raise ValueError('the private wait expired')
+                async with desk.lock:
+                    if desk.engaged is not friend or self.friend_search_stop.is_set():
+                        return None
+                    if time.monotonic() >= friend['until']:
+                        raise ValueError('the private wait expired')
             self.require_current_event(req)
             status, answer = await self.call('heartbeat', game_id, token)
             delay = backoff.delay(status, answer, self.cfg.poll)
@@ -2646,12 +2650,15 @@ class Matcher:
                 peer = answer.get('peer_name') or 'Player'
                 peer_settings = answer.get('peer_settings') or {}
                 values = peer_from_settings(peer_settings)
-                if friend is not None:
-                    if self.cfg.friend.engaged is not friend:
-                        return None
-                    self.friend_peer_settings(req, peer_settings, 'join', values)
-                    friend['paired'] = True
-                    peer = friend['peer_name']
+                if desk is not None:
+                    async with desk.lock:
+                        if desk.engaged is not friend or self.friend_search_stop.is_set():
+                            return None
+                        if time.monotonic() >= friend['until']:
+                            raise ValueError('the private wait expired')
+                        self.friend_peer_settings(req, peer_settings, 'join', values)
+                        friend['paired'] = True
+                        peer = friend['peer_name']
                 self.log(f'pairing: matched with {peer} (host of {game_id[:8]}), joiner settings '
                          + (f'team {values[0]} pitcher {values[1]:#x}' if values else 'none or unusable'))
                 await self.found(req, game_id, 'join', peer, values or (UNKNOWN_ID, UNKNOWN_ID, req['record']),

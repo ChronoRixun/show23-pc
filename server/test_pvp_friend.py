@@ -217,6 +217,64 @@ class FriendPresenceRetry(unittest.IsolatedAsyncioTestCase):
 
 
 class FriendSearchLifecycle(unittest.IsolatedAsyncioTestCase):
+    async def test_private_host_checks_invite_under_lock_before_and_after_heartbeat(self):
+        for after_heartbeat in (False, True):
+            with self.subTest(after_heartbeat=after_heartbeat):
+                cfg = pm.Config(('127.0.0.1', 1), {}, 'Local', '127.0.0.1', b'', '127.0.0.1', 10000)
+                desk = cfg.friend = pm.FriendDesk('f' * 32, 'localhost')
+                matcher = pm.Matcher(cfg, AsyncMock(), lambda _line: None)
+                desk.owner = matcher
+                matcher.game = ('a' * 32, 'private', 'host')
+                peer = 71
+                engaged = {'until': time.monotonic() + 60, 'peer_name': 'Peer', 'paired': False}
+                desk.engaged = engaged
+                req = dict(mode=FRIEND_MODE, friend_challenge=engaged, participants={'join': peer},
+                           record=settings_record())
+                settings = dict(mode=FRIEND_MODE, account=str(peer), record=[settings_record().hex()],
+                                team=10001, pitcher=0)
+                pause_reached, heartbeat_started = asyncio.Event(), asyncio.Event()
+                response = asyncio.get_running_loop().create_future()
+
+                async def pause(_delay):
+                    pause_reached.set()
+                    return False
+
+                async def heartbeat(*_args):
+                    heartbeat_started.set()
+                    return await response
+
+                matcher.pause_friend_search = pause
+                matcher.call = heartbeat
+                matcher.found = AsyncMock()
+                matcher.keep_alive = AsyncMock()
+                task = None
+                try:
+                    if after_heartbeat:
+                        task = asyncio.create_task(matcher.wait_as_host(req, {}))
+                        await asyncio.wait_for(heartbeat_started.wait(), 2)
+                    await asyncio.wait_for(desk.lock.acquire(), 2)
+                    try:
+                        if after_heartbeat:
+                            response.set_result((200, {'state': 'matched', 'peer_settings': settings}))
+                        else:
+                            task = asyncio.create_task(matcher.wait_as_host(req, {}))
+                            await asyncio.wait_for(pause_reached.wait(), 2)
+                        await asyncio.sleep(0)
+                        if not after_heartbeat:
+                            self.assertFalse(heartbeat_started.is_set())
+                        matcher.found.assert_not_called()
+                        desk.engaged = None
+                    finally:
+                        desk.lock.release()
+                    self.assertIsNone(await asyncio.wait_for(task, 2))
+                    self.assertFalse(engaged['paired'])
+                    matcher.found.assert_not_called()
+                finally:
+                    if task is not None:
+                        if not task.done():
+                            task.cancel()
+                        await asyncio.gather(task, return_exceptions=True)
+
     async def test_private_search_retries_an_unanswered_socket_call(self):
         for role, success in (('host', 201), ('join', 200)):
             with self.subTest(role=role):
