@@ -122,7 +122,7 @@ class FriendPresenceRetry(unittest.IsolatedAsyncioTestCase):
         self.cfg = pm.Config(('127.0.0.1', 1), {}, 'Local', '127.0.0.1', b'', '127.0.0.1', 10000)
         self.desk = self.cfg.friend = pm.FriendDesk('f' * 32, 'localhost')
         self.matcher = pm.Matcher(self.cfg, AsyncMock(), lambda _line: None)
-        clock = patch.object(pm, 'time', SimpleNamespace(monotonic=lambda: self.now))
+        clock = patch.object(pm, 'time', SimpleNamespace(monotonic=lambda: self.now, time=time.time))
         clock.start()
         self.addCleanup(clock.stop)
 
@@ -187,6 +187,33 @@ class FriendPresenceRetry(unittest.IsolatedAsyncioTestCase):
         self.matcher.call.assert_not_called()
         await self.step(20)
         self.matcher.call.assert_awaited_once_with('heartbeat_presence', 'a' * 32, 'token', [], pm.PRESENCE_IN_GAME)
+
+    async def test_registration_rejects_oversized_presence_tokens(self):
+        self.now = 0
+        self.matcher.call = AsyncMock(return_value=(201, {
+            'presence_id': 'a' * 32, 'token': 't' * 2049, 'tag': self.desk.friend_id,
+        }))
+        await self.matcher.friend_register(self.desk, {})
+        self.assertFalse(self.desk.presence is not None, 'retained an oversized presence token')
+
+    async def test_missing_challenged_peer_remains_listed_until_the_invite_ends(self):
+        peer, = pm.presence_rows([{'tag': '1' * 16, 'presence_id': '2' * 32, 'name': 'Peer'}],
+                                  self.desk.friend_id, self.desk.account_base).values()
+        account = peer['account']
+        self.desk.rows = {account: peer}
+        self.desk.engaged = {'peer': account}
+        self.matcher.call = AsyncMock(return_value=(200, {'players': []}))
+        await self.matcher.friend_update_list(self.desk, {}, 0)
+        self.assertEqual(self.desk.rows, {account: peer})
+        self.matcher.send.assert_not_called()
+
+        self.desk.engaged = None
+        await self.matcher.friend_update_list(self.desk, {}, 1, force=True)
+        self.assertEqual(self.desk.rows, {})
+        self.matcher.send.assert_awaited_once()
+
+    def test_friend_names_use_caseless_matching(self):
+        self.assertEqual(pm.name_key(' Straße '), pm.name_key('STRASSE'))
 
 
 class FriendSearchLifecycle(unittest.IsolatedAsyncioTestCase):

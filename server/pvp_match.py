@@ -874,7 +874,7 @@ def push_notification(internal_type):
 
 
 def name_key(name):
-    return name.strip().lower()
+    return name.strip().casefold()
 
 
 def friend_mark(row):
@@ -1854,7 +1854,7 @@ class Matcher:
             return
         presence, token = answer.get('presence_id'), answer.get('token')
         if (not isinstance(presence, str) or not PAIRING_ID.fullmatch(presence)
-                or not isinstance(token, str) or not token):
+                or not isinstance(token, str) or not 0 < len(token) <= 2048):
             self.log('DD Friend: invalid presence response')
             return
         if answer.get('tag') != desk.friend_id:
@@ -1885,6 +1885,8 @@ class Matcher:
                     desk.seen[key] = tag
             while len(desk.seen) > FRIEND_MET_LIMIT:
                 desk.seen.pop(next(iter(desk.seen)))
+            if desk.engaged is not None and (peer := desk.engaged['peer']) in desk.rows:
+                rows.setdefault(peer, desk.rows[peer])
             changed = friend_list_shown(rows) != friend_list_shown(desk.rows)
             desk.rows = rows
             if notify and changed:
