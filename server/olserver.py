@@ -9122,11 +9122,14 @@ def card_art():
         row['texture'] for index in (content.collections or {}).values() for row in index.values()
         if not Path(LAYOUT.base, 'CROSS', 'LIVE', row['texture'] + '.WEBP').is_file()))
     collections = authored_preview_art(UPDATE_DIR, collection_textures, 'collection', 521400)
+    events = event_banner_art(UPDATE_DIR)
     gear = equipment_faces()
     return {'entries': (players['entries'] + packs['entries'] + affinity['entries'] + conquest['entries']
-                        + showdown['entries'] + gear['entries'] + program['entries'] + collections['entries']),
+                        + showdown['entries'] + gear['entries'] + program['entries'] + collections['entries']
+                        + events['entries']),
             'files': ChainMap(players['files'], packs['files'], affinity['files'], conquest['files'],
-                              showdown['files'], gear['files'], program['files'], collections['files']),
+                              showdown['files'], gear['files'], program['files'], collections['files'],
+                              events['files']),
             'override': players['override']}
 
 
@@ -14490,6 +14493,21 @@ EVENTS = {event.id: event for event in (
             track=((5, ('Lance Lynn', 'Signature', None), 1), (20, ('Xander Bogaerts', 'Signature', None), 1))),
 )}
 EVENT_ROTATION = tuple(EVENTS)
+# Events dashboard banner (event@texture). The 1.00 disc has one generic 1024x512 banner; the
+# 1.21 update has the retail banners, served when an update folder is present.
+EVENT_BANNER_FALLBACK = 'EVENT_TECHTEST'
+EVENT_BANNERS = {'moonshot-forever': 'EVENT_MOONSHOT_MILEHIGH', 'april-monthly-awards': 'EVENT_APRILMONTHLYAWARDS',
+                 'kaiju-part-1': 'EVENT_KAIJU_THECITY'}
+
+
+def event_banner_art(update_dir):
+    return authored_preview_art(update_dir, tuple(dict.fromkeys(EVENT_BANNERS.values())), 'event', 521700)
+
+
+def event_banner(event):
+    name = EVENT_BANNERS.get(event.id)
+    served = {entry[0] for entry in event_banner_art(UPDATE_DIR)['entries']}
+    return name if name in served else EVENT_BANNER_FALLBACK
 
 
 def events_enabled():
@@ -14680,7 +14698,7 @@ def event_dashboard(state, event, end=EVENT_END):
     mini_node(events, 'squad', wins=run.get('wins', 0), losses=run.get('losses', 0), cum_wins=wins)
     ET.SubElement(events, 'rewards')
     detail = mini_node(events, 'event', name=event.title, id=event.id, description=event_description(event, end),
-                       texture='PACK_THESHOW', ovr_limit=event.team_max, stadium_id=0, program_id=EVENT_PROGRAM_ID,
+                       texture=event_banner(event), ovr_limit=event.team_max, stadium_id=0, program_id=EVENT_PROGRAM_ID,
                        end_time=end, innings=event.innings, difficulty=event.difficulty, tickets_earned=wins,
                        **{f'cumu_num_{i}': n for i, n in enumerate(preview, 1)})
     streaks = ET.SubElement(detail, 'streak_rewards')
