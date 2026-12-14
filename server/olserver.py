@@ -3806,7 +3806,7 @@ def queue_profile_xp(profile, amount):
     profile['pending_xp'] = profile.get('pending_xp', 0) + amount
 
 
-def xp_grant_answer(body, *, casual_id=None):
+def xp_grant_answer(body, *, casual_id=None, record_grants=True):
     # 0x16c6ac0: count, 18 bytes per entry, and two u64s at the end (zero and send time).
     r = Reader(body)
     n = r.u32()
@@ -3837,7 +3837,7 @@ def xp_grant_answer(body, *, casual_id=None):
         if t == newest_t:
             newest_counts[identity] += 1
         if idx < len(XP_GRANT):
-            if not diagnostic:
+            if record_grants and not diagnostic:
                 added += XP_GRANT[idx]
         else:
             unknown += 1
@@ -3845,16 +3845,19 @@ def xp_grant_answer(body, *, casual_id=None):
 
     if n:
         p['grant_mark'] = {'time': newest_t, 'counts': dict(newest_counts)}
-    if casual_id is None:
-        queue_profile_xp(p, added)
-    elif added:
-        h2h = state.setdefault('h2h', {})
-        receipt = h2h.get('matches', {}).get(casual_id)
-        if receipt is None:
-            pending = h2h.setdefault('casual_pending_xp', {})
-            pending[casual_id] = pending.get(casual_id, 0) + added
-        elif receipt.get('casual_game_credit') or receipt.get('ranked_game_credit'):
-            apply_casual_xp(state, receipt, added)
+    if record_grants:
+        if casual_id is None:
+            queue_profile_xp(p, added)
+        elif added:
+            h2h = state.setdefault('h2h', {})
+            receipt = h2h.get('matches', {}).get(casual_id)
+            if receipt is None:
+                pending = h2h.setdefault('casual_pending_xp', {})
+                pending[casual_id] = pending.get(casual_id, 0) + added
+            elif receipt.get('casual_game_credit') or receipt.get('ranked_game_credit'):
+                apply_casual_xp(state, receipt, added)
+    elif casual_id is not None:
+        state.get('h2h', {}).get('casual_pending_xp', {}).pop(casual_id, None)
     p.setdefault('xp', 0)
     level, prog, into, need = up_levels(p['xp'])
     # Reader 0x16c72c0, consumer 0xb14ad0: accepted clears the queue, cap_seconds 0 means no cap.
@@ -3866,6 +3869,8 @@ def xp_grant_answer(body, *, casual_id=None):
     note += f'{n} grants, {counted} new, {added:+d} XP, total {p["xp"]}, level {level + 1}'
     if casual_id is not None:
         note += f', DD Casual {casual_id[:8]} (settlement gated)'
+    if not record_grants:
+        note += ', abandoned match'
     if diagnostic:
         note += ', Blue Test diagnostic'
     if unknown:
@@ -15597,6 +15602,13 @@ async def handle(reader, writer, log, opts, counter=[0]):
     # when no olServerPing came for 30 s (c2-round1.md run 1), so it is pinged every 10 s.
     game_control = [False]
     control_match = [None, None]   # C2: the match id of this game-control stream, its last decoded record
+    stall_task = None
+
+    async def check_match_progress(board, match_id, period):
+        while True:
+            await asyncio.sleep(period)
+            if board.check_progress(match_id):
+                return
 
     async def pinger():
         try:
@@ -15673,6 +15685,9 @@ async def handle(reader, writer, log, opts, counter=[0]):
                             active = board.matches.get(board.casual_id())
                             if active and active['control_ended']:
                                 board.casual_xp_match = None
+                            abandoned = board.matches.get(board.abandoned_xp_match)
+                            if abandoned and abandoned['control_ended']:
+                                board.abandoned_xp_match = None
                     text, kind = (summary or event_post_game or h2h_dd_reply(req, dd_match)
                                   or h2h_test_options(req) or h2h_player_info(req)
                                   or conquest_transport_reply(conquest_receipts, req, opts['reply'], game_data))
@@ -15713,8 +15728,12 @@ async def handle(reader, writer, log, opts, counter=[0]):
                     live = live_module()
                     fn = live.xp_grant_answer if live is not None else xp_grant_answer
                     setup = pvp_setup()
-                    casual_id = setup[1].game_control.casual_id() if setup else None
-                    answer, note = fn(body, casual_id=casual_id)
+                    board = setup[1].game_control if setup else None
+                    casual_id = board.casual_id() if board else None
+                    if board and board.xp_abandoned(control_match[0]):
+                        answer, note = xp_grant_answer(body, casual_id=casual_id, record_grants=False)
+                    else:
+                        answer, note = fn(body, casual_id=casual_id)
                 except Exception as e:
                     answer, note = None, f'xp grant answer failed: {e!r}'
                 if _reload['note']:
@@ -15748,6 +15767,8 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 answers, note = config.game_control.answers(name, body)
                 if not control_match[0] and answers and answers[0][0] == 'olGameSession':
                     control_match[0] = module.parse_game_request(body)['session_id'].hex()
+                    stall_task = asyncio.create_task(check_match_progress(config.game_control, control_match[0],
+                                                                          module.PVP_ABANDON_CHECK_SECONDS))
                 log(f'[c{cid}] <- {name} ({len(body)} bytes, game control: {note}): {hexdump(body, len(body))}')
                 for message, payload, what in answers:
                     await send(frame(message, payload), what)
@@ -15759,6 +15780,10 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 log(f'[c{cid}] <- {name} on the game-control stream ({len(body)} bytes): '
                     + hexdump(body, 96 if seen[name] <= 3 else 24))
                 if name == 'olGameScoreInfo' and control_match[0]:
+                    module, cfg = pvp_setup()
+                    if not cfg.game_control.score_progress(control_match[0], body):
+                        log(f'[c{cid}]    score record ignored (inactive, abandoned or wrong match)')
+                        continue
                     try:
                         where = os.path.dirname(log.f.name) if getattr(log, 'f', None) else WORK
                         os.makedirs(where, exist_ok=True)
@@ -15769,7 +15794,6 @@ async def handle(reader, writer, log, opts, counter=[0]):
                     # S4 (c2-s4.md): the record is the upload codec's game record after the session
                     # id; the last one the game sends before it closes the stream is the result.
                     try:
-                        module, cfg = pvp_setup()
                         fixture = cfg.game_control.matches.get(control_match[0], {})
                         match = fixture.get('casual')
                         if match is not None:
@@ -15807,6 +15831,8 @@ async def handle(reader, writer, log, opts, counter=[0]):
         log(f'[c{cid}] connection error: {e}')
     finally:
         ping_task.cancel()
+        if stall_task is not None:
+            stall_task.cancel()
         if game_control[0] and control_match[0] and pvp_setup():
             # The game closed the match's game-control stream: its last record settles the match.
             _, config = pvp_setup()
@@ -15882,6 +15908,15 @@ async def handle_web(reader, writer, log):
                 data = b'enabled\n' if pvp_setup() else b'disabled\n'
                 writer.write((f'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n'
                               f'Content-Length: {len(data)}\r\nConnection: close\r\n\r\n').encode() + data)
+                await writer.drain()
+                return
+            if path.partition('?')[0] == '/__pvp/match' and method == 'GET':
+                setup = pvp_setup()
+                obj = setup[1].game_control.match_status() if setup else {'state': 'none'}
+                data = json.dumps(obj).encode()
+                writer.write((f'HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n'
+                              f'Cache-Control: no-store\r\nContent-Length: {len(data)}\r\n'
+                              'Connection: close\r\n\r\n').encode() + data)
                 await writer.drain()
                 return
             if path.partition('?')[0] == '/__pvp/fixture' and method == 'GET':
@@ -16351,6 +16386,7 @@ def main():
                 finally:
                     if pvp:
                         pvp[1].shutting_down = True
+                        pvp[1].game_control.abandoned = None
         try:
             asyncio.run(go())
         except KeyboardInterrupt:

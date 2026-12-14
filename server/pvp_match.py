@@ -72,6 +72,11 @@ DD_EXCHANGE_RETRY, DD_EXCHANGE_RETRY_MAX = 1.0, 4.0
 # Squad calls don't refresh the pairing game's idle timer.
 DD_EXCHANGE_HEARTBEAT = 15.0
 DD_CONFIRM_WAIT = 20.0
+PVP_ABANDON_SECONDS = 600
+PVP_ABANDON_CHECK_SECONDS = 10.0
+PVP_ABANDONED_MESSAGE = 'Your online game stopped responding. Press Stop to leave; nothing is recorded.'
+MODE_LABELS = {'online_rated': 'Online Rated', 'dd_casual': 'DD Casual', RANKED_MODE: 'DD Ranked',
+               EVENT_MODE: 'DD Events', BR_MODE: 'Battle Royale'}
 
 
 # ---------------------------------------------------------------- wire helpers (little-endian)
@@ -434,6 +439,9 @@ class GameControlBoard:
         self.clock = clock
         self.matches = {}
         self.casual_xp_match = None
+        self.active_match_id = None
+        self.abandoned = None
+        self.abandoned_xp_match = None
 
     def register(self, game_id, role, own_name, peer_name, lifetime=FIXTURE_LIFETIME * 4, owner=None,
                  casual=None):
@@ -446,7 +454,7 @@ class GameControlBoard:
                                  'until': now + lifetime,
                                  'owner': owner, 'casual': casual, 'game': getattr(owner, 'game', None),
                                  'started': False, 'control_ended': False, 'closed': False,
-                                 'release_handle': None,
+                                 'release_handle': None, 'last_progress': None, 'abandoned': False,
                                  'names': {'host': host_name, 'join': join_name}}
 
     def answers(self, name, body):
@@ -460,7 +468,7 @@ class GameControlBoard:
                      'olGameSessionDenied (request not understood)')], f'request not understood ({error})'
         sid = request['session_id']
         match = self.matches.get(sid.hex())
-        if match is None or match['until'] <= self.clock() or match['control_ended']:
+        if match is None or match['until'] <= self.clock() or match['control_ended'] or match['abandoned']:
             return [('olGameSessionDenied', string('local server: no such match'),
                      'olGameSessionDenied (unknown match)')], f'no match {sid.hex()[:8]} on this server'
         game_id = sid.hex()
@@ -473,7 +481,11 @@ class GameControlBoard:
         if br_run is not None and not match['started'] and not match['owner'].cfg.br_run_open(br_run):
             return [('olGameSessionDenied', string('Battle Royale entry closed'),
                      'olGameSessionDenied (Battle Royale entry closed)')], 'Battle Royale entry closed'
-        match['started'] = True
+        if not match['started']:
+            match['started'] = True
+            match['last_progress'] = self.clock()
+            self.active_match_id = game_id
+            self.abandoned = self.abandoned_xp_match = None
         if match['casual'] is not None:
             self.casual_xp_match = (game_id, None)
             if getattr(match['casual'], 'mode', None) == EVENT_MODE:
@@ -495,12 +507,50 @@ class GameControlBoard:
         return out, f'match {game_id[:8]} as {match["role"]}'
 
 
+    def match_status(self):
+        return dict(self.abandoned) if self.abandoned else {'state': 'none'}
+
+    def xp_abandoned(self, match_id=None):
+        if match_id is not None:
+            return self.matches.get(match_id, {}).get('abandoned', False)
+        return self.abandoned_xp_match is not None
+
+    def score_progress(self, match_id, body):
+        match = self.matches.get(match_id)
+        if match is None or len(body) <= 16 or body[:16].hex() != match_id:
+            return False
+        self.check_progress(match_id)
+        if match['abandoned'] or match['control_ended']:
+            return False
+        match['last_progress'] = self.clock()
+        return True
+
+    def check_progress(self, match_id):
+        match = self.matches.get(match_id)
+        if (match is None or match['control_ended'] or match['abandoned'] or match['last_progress'] is None
+                or self.clock() - match['last_progress'] < PVP_ABANDON_SECONDS
+                or (match.get('score') or {}).get('outcome') in END_REASONS):
+            return False
+        match['abandoned'] = True
+        owner = match['owner']
+        if owner is not None and not owner.cfg.shutting_down:
+            mode = getattr(match['casual'], 'mode', 'online_rated')
+            label = MODE_LABELS[mode]
+            if match_id == self.active_match_id:
+                self.abandoned = {'state': 'abandoned', 'mode': mode, 'label': label,
+                                  'match': match_id[:8], 'since': int(time.time()), 'message': PVP_ABANDONED_MESSAGE}
+                self.abandoned_xp_match = match_id
+            owner.log(f'{label} match {match_id[:8]} abandoned: no game result for '
+                      f'{PVP_ABANDON_SECONDS / 60:g} min; nothing recorded')
+        return True
+
     async def game_over(self, match_id, record):
         """The game closed the match's game-control stream; ``record`` is the last decoded score
         record it sent on it (or None). The pairing Matcher that found the match settles it."""
         match = self.matches.get(match_id or '')
         owner = match.get('owner') if match else None
         if owner is not None and not match['control_ended']:
+            self.check_progress(match_id)
             match['control_ended'] = True
             if self.casual_id() == match_id:
                 self.casual_xp_match = (match_id, self.clock() + SETTLE_WAIT)
@@ -523,7 +573,7 @@ class GameControlBoard:
         for game_id, fixture in self.matches.items():
             match = fixture['casual']
             if (all(getattr(match, key, None) == value for key, value in entry.items())
-                    and fixture['started'] and fixture['until'] > now
+                    and fixture['started'] and not fixture['abandoned'] and fixture['until'] > now
                     and game_id not in fixture['owner'].settled):
                 return True
         return False
@@ -1382,7 +1432,11 @@ class Matcher:
         game = self.game
         if (game is not None and self.result_sent and game[0] not in self.settled
                 and self.cfg.control == CONTROL_STOCK):
+            self.cfg.game_control.check_progress(game[0])
             match = self.cfg.game_control.matches.get(game[0], {})
+            if match.get('abandoned'):
+                await self.stop('abandoned')
+                return
             report = result_report(match.get('score'), side_of(game[2]))
             if (match.get('release_handle') is not None
                     or report and report['reason'] == 'finished' and not match.get('control_ended')):
@@ -1420,6 +1474,9 @@ class Matcher:
         if ends:
             self.fixture_id = None
         if game is not None:
+            if self.cfg.game_control.matches.get(game[0], {}).get('abandoned'):
+                self.release_control(game[0])
+                return
             if why == 'a new search':
                 if (self.cfg.game_control.matches.get(game[0], {}).get('release_handle') is not None
                         or self.watch_casual_end(game)):
@@ -1759,7 +1816,8 @@ class Matcher:
 
     def watch_casual_end(self, game):
         fixture = self.cfg.game_control.matches.get(game[0], {})
-        if fixture.get('started') and fixture.get('casual') and game[0] not in self.settled:
+        if (fixture.get('started') and fixture.get('casual') and not fixture.get('abandoned')
+                and game[0] not in self.settled):
             self.start_casual_watch(game, fixture['casual'], record=fixture.get('score'))
             return True
         return False
@@ -1793,13 +1851,17 @@ class Matcher:
 
     async def game_over(self, match_id, role, record, *, casual=None, game=None):
         """The game closed the match's game-control stream with ``record`` as its last word."""
+        match = self.cfg.game_control.matches.get(match_id)
+        if match is not None and match['abandoned']:
+            self.release_control(match_id)
+            self.log(f'result {match_id[:8]}: match abandoned, nothing recorded')
+            return
         game = game if game is not None else self.game
         if game is None or game[0] != match_id or match_id in self.settled:
             self.release_control(match_id)
             self.log(f'result {match_id[:8]}: the pairing game is no longer held here; not reported')
             return
         report = result_report(record, side_of(role))
-        match = self.cfg.game_control.matches.get(match_id)
         if match is not None and not match['closed']:
             if report and report['reason'] == 'finished' and not self.cfg.shutting_down:
                 match['release_handle'] = asyncio.get_running_loop().call_later(
@@ -1838,6 +1900,8 @@ class Matcher:
         start = time.monotonic()
         settlement = settlement or {}
         while True:
+            if self.cfg.game_control.matches.get(game_id, {}).get('abandoned'):
+                return
             status = settlement.get('status')
             waited = time.monotonic() - start
             single_ready = status == 'single' and single_result_ready(
@@ -1845,6 +1909,8 @@ class Matcher:
             if status in ('disputed', 'agreed') or single_ready or waited >= SETTLE_WAIT:
                 break
             await asyncio.sleep(SETTLE_POLL)
+            if self.cfg.game_control.matches.get(game_id, {}).get('abandoned'):
+                return
             code, answer = await self.call('settlement_status', game_id, token)
             if code == 200:
                 settlement = answer.get('settlement') or settlement
