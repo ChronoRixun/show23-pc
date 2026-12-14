@@ -77,8 +77,9 @@ bool WriteFsr4Fallback() {
 
 bool NeedsFsr4Guard(unsigned vendor, std::string_view device_name, bool accelerated_int8,
                     std::uint64_t device_local_bytes) {
-    constexpr std::uint64_t EightGiB = 8ULL << 30;
-    if (device_local_bytes && device_local_bytes < EightGiB) {
+    // Cards sold as 8 GB report slightly under 8 GiB; only the 6 GB class and below are guarded.
+    constexpr std::uint64_t GuardBelow = 7680ULL << 20;
+    if (device_local_bytes && device_local_bytes < GuardBelow) {
         return true;
     }
     constexpr unsigned Nvidia = 0x10de;
@@ -230,6 +231,9 @@ void ConfigureFsr4Guard(unsigned vendor, std::string_view device_name, bool acce
                         std::uint64_t device_local_bytes, bool fsr4_supported,
                         bool fsr411_supported) {
     const bool slow = NeedsFsr4Guard(vendor, device_name, accelerated_int8, device_local_bytes);
+    std::printf("Upscaler: FSR 4 guard %s (%.*s, %llu MiB device-local, fast INT8 %s)\n",
+                slow ? "on" : "off", static_cast<int>(device_name.size()), device_name.data(),
+                static_cast<unsigned long long>(device_local_bytes >> 20), accelerated_int8 ? "yes" : "no");
     fsr4_guard_warning = slow && fsr4_supported;
     const bool supported_choice =
         fsr4_supported && (saved_upscaler == UpscalerFsr4 ||

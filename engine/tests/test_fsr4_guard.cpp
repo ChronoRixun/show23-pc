@@ -98,6 +98,24 @@ int main(int argc, char** argv) {
         CHECK(Read(path) == prefs);
     }
 
+    // Cards sold as 8 GB report a little under 8 GiB and keep FSR 4; the 6 GB class is guarded.
+    constexpr std::uint64_t MiB = 1ULL << 20;
+    for (const int selected : {UpscalerFsr4, UpscalerFsr411}) {
+        const auto prefs = std::string{"upscaler="} + UpscalerName(selected) + "\n";
+        std::ofstream{path, std::ios::binary} << prefs;
+        Start(Nvidia, "GeForce RTX 5050 Laptop GPU", true, 8151 * MiB);
+        CHECK(settings.upscaler == selected);
+        CHECK(!Fsr4GuardWarning());
+        CHECK(!Fsr4GuardNotice());
+        CHECK(Read(path) == prefs);
+    }
+    Start(Amd, "Radeon", true, 8151 * MiB);
+    CHECK(!Fsr4GuardWarning());
+    Start(Nvidia, "GeForce RTX 5060 Ti", true, 7680 * MiB);
+    CHECK(!Fsr4GuardWarning());
+    Start(Nvidia, "GeForce RTX 5060 Ti", true, 7679 * MiB);
+    CHECK(Fsr4GuardWarning());
+
     std::ofstream{path} << "upscaler=off\n";
     Start(Nvidia, "GeForce GTX 1080 Ti", true, 11 * GiB);
     CHECK(settings.upscaler == UpscalerOff);
