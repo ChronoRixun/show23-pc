@@ -425,12 +425,19 @@ if (WIN32)
     target_link_libraries(pascal-interp-test PRIVATE onecore)
 endif()
 
-# bbport: FSR 4 benchmark outside the game (tools/fsr4_bench.cpp): ninja -C out/gpu fsr4-bench.
 add_executable(upscaler-support-test EXCLUDE_FROM_ALL ../tests/test_upscaler_support.cpp
     shim/bbport_settings.cpp)
 target_include_directories(upscaler-support-test PRIVATE shim)
 target_compile_options(upscaler-support-test PRIVATE -UNDEBUG)
 
+add_executable(fsr4-guard-test EXCLUDE_FROM_ALL ../tests/test_fsr4_guard.cpp
+    shim/bbport_settings.cpp)
+target_include_directories(fsr4-guard-test PRIVATE shim)
+target_compile_options(fsr4-guard-test PRIVATE -Wall -Wextra -Werror)
+enable_testing()
+add_test(NAME test_fsr4_guard COMMAND fsr4-guard-test "${CMAKE_CURRENT_BINARY_DIR}/fsr4-guard.ini")
+
+# bbport: FSR 4 benchmark outside the game (tools/fsr4_bench.cpp): ninja -C out/gpu fsr4-bench.
 add_executable(fsr4-bench EXCLUDE_FROM_ALL tools/fsr4_bench.cpp
     shadps4/video_core/renderer_vulkan/fsr411/fsr411.cpp)
 target_include_directories(fsr4-bench PRIVATE shadps4/video_core/renderer_vulkan/fsr411)
