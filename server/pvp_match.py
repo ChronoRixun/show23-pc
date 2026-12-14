@@ -2322,7 +2322,7 @@ class Matcher:
                     else:
                         await self.joined(req, answer, 'friend invite')
                     return
-                if (role == 'join' and status == 404) or (status != 0 and retryable(status, answer)):
+                if (role == 'join' and status == 404) or retryable(status, answer):
                     if await self.pause_friend_search(backoff.delay(status, answer, self.cfg.poll)):
                         return
                     continue

@@ -217,6 +217,35 @@ class FriendPresenceRetry(unittest.IsolatedAsyncioTestCase):
 
 
 class FriendSearchLifecycle(unittest.IsolatedAsyncioTestCase):
+    async def test_private_search_retries_an_unanswered_socket_call(self):
+        for role, success in (('host', 201), ('join', 200)):
+            with self.subTest(role=role):
+                cfg = pm.Config(('127.0.0.1', 1), {'title': pm.TITLE, 'data_hash': 'a' * 64}, 'Local',
+                                '127.0.0.1', b'', '127.0.0.1', 10000,
+                                board=pm.FixtureBoard(), game_control=pm.GameControlBoard())
+                desk = cfg.friend = pm.FriendDesk('f' * 32, 'localhost')
+                matcher = pm.Matcher(cfg, AsyncMock(), lambda _line: None)
+                key = 'b' * 32
+                engaged = {'game': ('c' * 32, 'signal'), 'until': time.monotonic() + 60}
+                desk.engaged = matcher.friend_search = engaged
+                req = dict(mode=FRIEND_MODE, friend_role=role, friend_innings=3, participants={role: desk.account},
+                           fixed=bytes(90), record=settings_record(), team=10001, pitcher=0)
+                matcher.open_friend_match = AsyncMock(side_effect=[
+                    (0, {'error': {'code': 'unreachable (TimeoutError)'}}),
+                    (success, {'game_id': 'd' * 32, f'{role}_token': 'private'}),
+                ])
+                matcher.pause_friend_search = AsyncMock(return_value=False)
+                matcher.wait_as_host = AsyncMock()
+                matcher.joined = AsyncMock()
+                matcher.call = AsyncMock(return_value=(200, {}))
+
+                await matcher.search_friend(req, desk, engaged, key)
+                self.assertEqual(matcher.open_friend_match.await_count, 2)
+                matcher.pause_friend_search.assert_awaited_once_with(max(cfg.poll, 2.0))
+                continuation = matcher.wait_as_host if role == 'host' else matcher.joined
+                continuation.assert_awaited_once()
+                matcher.send.assert_not_called()
+
     async def test_oversized_rebuilt_challenge_releases_the_slot(self):
         cfg = pm.Config(('127.0.0.1', 1), {}, 'Local', '127.0.0.1', b'', '127.0.0.1', 10000)
         desk = cfg.friend = pm.FriendDesk('f' * 32, 'localhost')
