@@ -245,15 +245,21 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(FRIEND_MODE, cfg.modes)
         self.assertIsNone(cfg.friend)
         self.assertFalse((Path(client.server.WORK) / 'pvp-friend-key').exists())
-        await client.request('player.get_friend_list', {})
+        self.assertIsNone((await client.request('player.get_friend_list', {})).find('./response/Friends'))
         self.assertIsNone((await client.request(FRIEND_REQUEST, {'include_friends': True})).find('./response/Friends'))
 
     async def test_sign_in_roster_pushes_busy_and_removal(self):
         home, cfg_home, _ = await self.copy('HomeCopy')
-        self.assertIsNone((await home.request('player.get_friend_list', {})).find('./response/Friends'))
-        await self.friends(home, [])
+        self.assertIsNotNone((await home.request('player.get_friend_list', {})).find('./response/Friends'))
+
+        async def wait_for_presence():
+            while cfg_home.friend.presence is None:
+                await asyncio.sleep(0.02)
+
+        await asyncio.wait_for(wait_for_presence(), 5)
         away, cfg_away, _ = await self.copy('AwayCopy')
-        self.assertIsNone((await away.request('player.get_friend_list', {})).find('./response/Friends'))
+        initial, = (await away.request('player.get_friend_list', {})).findall('./response/Friends/FriendEntry')
+        self.assertEqual((initial.get('Username'), int(initial.get('AcctId'))), ('HomeCopy', home.account_id))
         pushed = ol.Reader(await home.receive('olPushNotificationMessage'))
         self.assertEqual((pushed.u32(), pushed.u32(), pushed.u32(), pushed.u8(), pushed.string()),
                          (1, 0, 0xffffffff, 0, ''))
@@ -262,6 +268,8 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(pushed.u32(), time.time())
         self.assertEqual(pushed.left(), 0)
         entry, = await self.friends(home, ['AwayCopy'])
+        refreshed, = (await home.request('player.get_friend_list', {})).findall('./response/Friends/FriendEntry')
+        self.assertEqual(refreshed.attrib, entry.attrib)
         self.assertEqual(entry.get('AreFriends'), 'true')
         self.assertEqual(entry.get('Presence'), '1')
         self.assertEqual(int(entry.get('AcctId')), cfg_away.friend.account)

@@ -15643,11 +15643,12 @@ def h2h_rating(state):
     return max(0, 1500 + 10 * (rated.get('wins', 0) - rated.get('losses', 0)))
 
 
-def friend_list_reply(desk, query):
+def friend_list_reply(desk, name, query):
     response = ET.Element('response')
     friends = ET.SubElement(response, 'Friends')
-    rows = (sorted(desk.rows.values(), key=lambda row: (row['name'].lower(), row['account']))
-            if isinstance(query, dict) and query.get('include_friends') is True else ())
+    include_friends = (name == 'player.get_friend_list'
+                       or isinstance(query, dict) and query.get('include_friends') is True)
+    rows = sorted(desk.rows.values(), key=lambda row: (row['name'].lower(), row['account'])) if include_friends else ()
     for row in rows:
         entry = mini_node(friends, 'FriendEntry', Username=row['name'], Icon='', IsInvite='false',
                           IsMyInvite='false', AreFriends='true', IsBlocked='false', AcctId=row['account'],
@@ -15769,10 +15770,9 @@ async def handle(reader, writer, log, opts, counter=[0]):
                     friend_reply = None
                     if (not game_control[0] and req['name'] in ('player.get_friend_list', 'player.mlbts_get_friend_list')
                             and (h2h := head_to_head()) is not None):
-                        h2h.friend_seen()
-                        desk = h2h.friend_desk()
-                        if req['name'] == 'player.mlbts_get_friend_list' and desk is not None:
-                            friend_reply = friend_list_reply(desk, params_of(req['params']))
+                        desk = await h2h.friend_refresh()
+                        if desk is not None:
+                            friend_reply = friend_list_reply(desk, req['name'], params_of(req['params']))
                     dd_match = matcher[0].dd_match if matcher[0] is not None else None
                     summary = None
                     event_post_game = None

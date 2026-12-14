@@ -1790,6 +1790,15 @@ class Matcher:
     def friend_busy(self):
         return bool(self.task and not self.task.done() or self.game is not None)
 
+    async def friend_refresh(self):
+        self.friend_seen()
+        desk = self.friend_desk()
+        if desk is not None and desk.listed_at == float('-inf'):
+            async with desk.lock:
+                await self.friend_update_list(desk, self.cfg.identity_for_mode(FRIEND_MODE),
+                                              time.monotonic(), notify=False)
+        return desk
+
     async def friend_presence(self, desk):
         identity = self.cfg.identity_for_mode(FRIEND_MODE)
         try:
@@ -1834,7 +1843,7 @@ class Matcher:
         desk.beat_status = answer.get('status')
         desk.statuses = desk.beat_status in (PRESENCE_AVAILABLE, PRESENCE_IN_GAME)
 
-    async def friend_update_list(self, desk, identity, now, *, force=False):
+    async def friend_update_list(self, desk, identity, now, *, force=False, notify=True):
         if not force and now - desk.listed_at < self.cfg.friend_roster_poll:
             return
         desk.listed_at = now
@@ -1856,7 +1865,7 @@ class Matcher:
                 desk.seen.pop(next(iter(desk.seen)))
             changed = friend_list_shown(rows) != friend_list_shown(desk.rows)
             desk.rows = rows
-            if changed:
+            if notify and changed:
                 await self.send('olPushNotificationMessage', push_notification(1),
                                 f'DD Friend: {len(rows)} listed, list changed')
 
