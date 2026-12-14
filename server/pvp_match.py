@@ -32,19 +32,23 @@
 import asyncio
 import copy
 import hashlib
+import hmac
 import http.client
 import io
 import json
 import os
 import random
 import re
+import secrets
 import socket
 import ssl
 import struct
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
+from urllib.parse import urlencode
 
 RECORD_SIZE = 170
 H2H_FIXED = 90                   # fixed fields between the ticket and the settings record
@@ -52,6 +56,7 @@ TEAM_AT, TEAM2_AT, PITCHER_AT, RATING_AT = 46, 82, 86, 33   # offsets in the fix
 MODE_FLAGS_AT = 41
 COOP_CONTEXT_AT = 66
 DEFAULT_MODES = ('online_rated', 'dd_casual')
+FRIEND_MODE = 'dd_friend'
 RANKED_MODE = 'ranked_seasons'
 EVENT_MODE = 'events'
 BR_MODE = 'battle_royale'
@@ -191,7 +196,7 @@ def h2h_mode_key(fixed, tail, menu_mode=None):
 
 
 def is_pairing_mode_key(mode):
-    return isinstance(mode, str) and mode in ('online_rated', *DD_MODES)
+    return isinstance(mode, str) and mode in ('online_rated', *DD_MODES, FRIEND_MODE)
 
 
 def parse_h2h(body, menu_mode=None):
@@ -778,6 +783,107 @@ _dns_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='pairing-dns')
 _dns_slots = BoundedSemaphore(2)
 
 
+# ---------------------------------------------------------------- DD Friends List
+FRIEND_ID = re.compile('[a-f0-9]{16}')
+FRIEND_KEY = re.compile('[a-f0-9]{32}')
+PAIRING_ID = re.compile('[a-f0-9]{32}')
+PRESENCE_NAME = re.compile('[A-Za-z0-9_ -]{1,24}')
+PRESENCE_AVAILABLE, PRESENCE_IN_GAME = 'available', 'in_game'
+FRIEND_HEARTBEAT, FRIEND_ROSTER_POLL = 20.0, 14.0
+FRIEND_LIST_LIMIT = 50
+
+
+def friend_account(friend_id, base=0):
+    """The low word is positive when the game reads the Friends List selection as signed."""
+    word = int.from_bytes(hashlib.sha256(f'friend:{friend_id}'.encode()).digest()[:4], 'little')
+    return base | (word & 0x7fffffff or 1)
+
+
+def presence_tag(tag_key):
+    return hashlib.sha256(b'pvp-presence-tag:' + tag_key.encode('ascii')).hexdigest()[:16]
+
+
+def presence_key(key, service_host):
+    """Give each pairing host a different key and keep the installation key local."""
+    return hmac.new(key.encode('ascii'), b'pvp-presence:' + service_host.lower().encode('ascii'),
+                    hashlib.sha256).hexdigest()
+
+
+def persistent_friend_key(path):
+    """Publish a complete identity once, including when two processes start together."""
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+            candidate = Path(directory) / path.name
+            descriptor = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, 'w', encoding='ascii') as handle:
+                handle.write(secrets.token_hex(16) + '\n')
+            try:
+                if os.name == 'nt':
+                    candidate.rename(path)
+                else:
+                    path.hardlink_to(candidate)
+            except FileExistsError:
+                pass
+    if os.name != 'nt' and path.stat().st_mode & 0o077:
+        path.chmod(0o600)
+    with path.open(encoding='ascii') as handle:
+        key = handle.read(64).strip()
+        if handle.read(1) or not FRIEND_KEY.fullmatch(key):
+            raise ValueError(f'invalid saved friend key in {path}')
+    return key
+
+
+def push_notification(internal_type):
+    return (u32(1) + u32(0) + u32(0xffffffff) + u8(0) + string('')
+            + string(json.dumps({'ClientInternalType': internal_type})) + string('')
+            + u32(int(time.time()) + 300))
+
+
+def presence_rows(players, own_id):
+    candidates = []
+    for row in players if isinstance(players, list) else ():
+        if not isinstance(row, dict):
+            continue
+        tag, name, presence_id = (row.get(key) for key in ('tag', 'name', 'presence_id'))
+        if (not isinstance(tag, str) or not FRIEND_ID.fullmatch(tag) or tag == own_id
+                or not isinstance(name, str) or not PRESENCE_NAME.fullmatch(name) or not name.strip()
+                or not isinstance(presence_id, str) or not PAIRING_ID.fullmatch(presence_id)):
+            continue
+        age = row.get('age')
+        candidates.append(dict(name=name, friend_id=tag, presence_id=presence_id,
+                               age=age if type(age) is int and 0 <= age < 2 ** 31 else 0,
+                               busy=row.get('status') == PRESENCE_IN_GAME))
+    rows = {}
+    own_account = friend_account(own_id)
+    for row in sorted(candidates, key=lambda row: (-row['age'], row['friend_id'])):
+        account = friend_account(row['friend_id'])
+        if account != own_account and len(rows) < FRIEND_LIST_LIMIT:
+            rows.setdefault(account, dict(row, account=account))
+    return rows
+
+
+def friend_list_shown(rows):
+    return {account: (row['name'], row['busy']) for account, row in rows.items()}
+
+
+class FriendDesk:
+    """Installation identity and the roster owned by one studio connection."""
+
+    def __init__(self, key, service_host):
+        self.platform = 'NSW'    # The guest uses the studio path for cross-platform challenges.
+        self.tag_key = presence_key(key, service_host)
+        self.friend_id = presence_tag(self.tag_key)
+        self.account = friend_account(self.friend_id)
+        self.owner = None
+        self.presence = None
+        self.statuses = False
+        self.rows = {}
+        self.listed_at = self.beat_at = float('-inf')
+        self.beat_status = None
+        self.lock = asyncio.Lock()
+
+
 class PairingResponseError(http.client.HTTPException):
     """The service returned a reply outside the client protocol limits."""
 
@@ -1018,8 +1124,23 @@ class PairingClient:
         return self.request('POST', '/v1/games/join', body)
 
     def list_games(self, identity):
-        from urllib.parse import urlencode
         return self.request('GET', '/v1/games?' + urlencode(identity))
+
+    def list_presence(self, identity, statuses=False):
+        query = dict(identity, statuses='1') if statuses else identity
+        return self.request('GET', '/v1/presence?' + urlencode(query))
+
+    def create_presence(self, identity, name, key):
+        return self.request('POST', '/v1/presence', dict(identity, name=name, tag_key=key))
+
+    def heartbeat_presence(self, presence_id, token, dismiss=(), status=None):
+        body = {'dismiss': list(dismiss)} if dismiss else {}
+        if status is not None:
+            body['status'] = status
+        return self.request('POST', f'/v1/presence/{presence_id}/heartbeat', body or None, token=token)
+
+    def delete_presence(self, presence_id, token):
+        return self.request('DELETE', f'/v1/presence/{presence_id}', token=token)
 
     def heartbeat(self, game_id, token):
         return self.request('POST', f'/v1/games/{game_id}/heartbeat', token=token)
@@ -1178,6 +1299,10 @@ class Config:
         self.service, self.identity, self.name, self.bind = service, identity, name, bind
         self.name_file = None
         self.modes = frozenset(DEFAULT_MODES)
+        self.friend = None
+        self.friend_poll = 1.0
+        self.friend_roster_poll = FRIEND_ROSTER_POLL
+        self.friend_heartbeat = FRIEND_HEARTBEAT
         # S6: TLS to a pairing service off this PC (OLSERVER_PVP_TLS_CA / OLSERVER_PVP_TLS_PIN).
         self.tls = tls
         self.shutting_down = False
@@ -1212,6 +1337,8 @@ class Config:
     def identity_for_mode(self, mode):
         if not is_pairing_mode_key(mode):
             raise ValueError('unusable head-to-head mode key')
+        if mode == FRIEND_MODE and self.friend is None:
+            raise ValueError('DD Friend is disabled')
         return {**self.identity, 'title': f'{self.identity["title"]}.{mode}'}
 
     def player_name(self):
@@ -1265,6 +1392,8 @@ class Config:
         }, bind, ticket, user_name, code_files, server_port)
         config.name_file = Path(layout.work).with_name('engine') / 'player-name.txt'
         config.modes = frozenset(modes)
+        if FRIEND_MODE in config.modes:
+            config.friend = FriendDesk(persistent_friend_key(Path(layout.work) / 'pvp-friend-key'), host)
         return config
 
     @staticmethod
@@ -1340,6 +1469,8 @@ class Matcher:
         self.dd_match = None             # both rendered squad views for this service connection
         self.event_post_game_match = None  # latest native Event session on this connection
         self.casual_watches = {}         # independent from a subsequent search on this connection
+        self.friend_task = None
+        self.friend_stop = asyncio.Event()
 
     async def call(self, what, *args):
         client = self.client.shortened(PAIRING_SHUTDOWN_TIMEOUT) if self.cfg.shutting_down else self.client
@@ -1357,6 +1488,98 @@ class Matcher:
             for opened, resumed in self.client.links.counts():
                 self.log(f'pairing service: {opened} new connection{"s" if opened != 1 else ""} in the last minute'
                          + (f' ({resumed} resumed a TLS session)' if self.client.tls is not None else ''))
+
+    def friend_desk(self):
+        desk = self.cfg.friend
+        return desk if desk is not None and desk.owner is self else None
+
+    def friend_seen(self):
+        desk = self.cfg.friend
+        if desk is not None and desk.owner is None:
+            desk.owner = self
+            self.friend_task = asyncio.create_task(self.friend_presence(desk))
+
+    def friend_busy(self):
+        return bool(self.task and not self.task.done() or self.game is not None)
+
+    async def friend_presence(self, desk):
+        identity = self.cfg.identity_for_mode(FRIEND_MODE)
+        try:
+            while not self.friend_stop.is_set():
+                async with desk.lock:
+                    await self.friend_presence_step(desk, identity)
+                try:
+                    await asyncio.wait_for(self.friend_stop.wait(), self.cfg.friend_poll)
+                except asyncio.TimeoutError:
+                    pass
+        except OSError:
+            pass   # The studio connection closed during a push.
+        finally:
+            try:
+                if desk.presence is not None:
+                    await self.call('delete_presence', *desk.presence)
+            finally:
+                desk.presence, desk.owner, desk.rows = None, None, {}
+                desk.listed_at = desk.beat_at = float('-inf')
+                desk.beat_status = None
+
+    async def friend_register(self, desk, identity):
+        status, answer = await self.call('create_presence', identity, self.cfg.player_name(), desk.tag_key)
+        if status != 201:
+            return
+        presence, token = answer.get('presence_id'), answer.get('token')
+        if (not isinstance(presence, str) or not PAIRING_ID.fullmatch(presence)
+                or not isinstance(token, str) or not token):
+            self.log('DD Friend: invalid presence response')
+            return
+        if answer.get('tag') != desk.friend_id:
+            await self.call('delete_presence', presence, token)
+            self.log('DD Friend: the pairing service did not confirm this player\'s tag')
+            return
+        desk.presence = presence, token
+        desk.beat_at = time.monotonic()
+        desk.beat_status = answer.get('status')
+        desk.statuses = desk.beat_status in (PRESENCE_AVAILABLE, PRESENCE_IN_GAME)
+
+    async def friend_update_list(self, desk, identity, now):
+        if now - desk.listed_at < self.cfg.friend_roster_poll:
+            return
+        desk.listed_at = now
+        status, answer = await self.call('list_presence', identity, desk.statuses)
+        if status == 200:
+            rows = presence_rows(answer.get('players'), desk.friend_id)
+            changed = friend_list_shown(rows) != friend_list_shown(desk.rows)
+            desk.rows = rows
+            if changed:
+                await self.send('olPushNotificationMessage', push_notification(1),
+                                f'DD Friend: {len(rows)} listed, list changed')
+
+    async def friend_presence_step(self, desk, identity):
+        now, busy = time.monotonic(), self.friend_busy()
+        if busy and not desk.statuses:
+            if desk.presence is not None:
+                presence, desk.presence = desk.presence, None
+                await self.call('delete_presence', *presence)
+            return
+        if desk.presence is None:
+            if busy or now - desk.beat_at < self.cfg.friend_roster_poll:
+                return
+            desk.beat_at = now
+            await self.friend_register(desk, identity)
+            if desk.presence is None:
+                return
+        status_now = (PRESENCE_IN_GAME if busy else PRESENCE_AVAILABLE) if desk.statuses else None
+        if status_now != desk.beat_status or now - desk.beat_at >= self.cfg.friend_heartbeat:
+            desk.beat_at = now
+            status, _answer = await self.call('heartbeat_presence', *desk.presence, (), status_now)
+            if status == 200:
+                desk.beat_status = status_now
+            elif status in (401, 403, 404):
+                desk.presence = None
+            elif status == 400 and desk.statuses:
+                desk.statuses = False
+        if not busy:
+            await self.friend_update_list(desk, identity, now)
 
     async def on_request(self, body):
         self.searches += 1
@@ -1430,6 +1653,9 @@ class Matcher:
         await self.stop('cancelled by the player')
 
     async def close(self):
+        if self.friend_task is not None:
+            self.friend_stop.set()
+            await self.friend_task
         game = self.game
         if (game is not None and self.result_sent and game[0] not in self.settled
                 and self.cfg.control == CONTROL_STOCK):

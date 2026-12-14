@@ -15590,6 +15590,22 @@ def h2h_rating(state):
     return max(0, 1500 + 10 * (rated.get('wins', 0) - rated.get('losses', 0)))
 
 
+def friend_list_reply(desk, query):
+    response = ET.Element('response')
+    friends = ET.SubElement(response, 'Friends')
+    rows = (sorted(desk.rows.values(), key=lambda row: (row['name'].lower(), row['account']))
+            if isinstance(query, dict) and query.get('include_friends') is True else ())
+    for row in rows:
+        entry = mini_node(friends, 'FriendEntry', Username=row['name'], Icon='', IsInvite='false',
+                          IsMyInvite='false', AreFriends='true', IsBlocked='false', AcctId=row['account'],
+                          HasPenalty='false', Presence=1, Platform=desk.platform,
+                          DisplayString='In a game' if row['busy'] else 'In Diamond Dynasty',
+                          SkillLevel=0, NamePlate='', Level=1, LevelProgress=0, Prestige=0)
+        mini_node(ET.SubElement(entry, 'Platforms'), 'PlatformInfo', Platform=desk.platform,
+                  PlatformId=row['account'], PlatformUsername=row['name'])
+    return envelope(mini_xml(response)), f'DD Friend: {len(rows)} listed'
+
+
 async def handle(reader, writer, log, opts, counter=[0]):
     counter[0] += 1
     cid = counter[0]
@@ -15697,6 +15713,13 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 stat_diagnostics = []
                 diagnostic_token = GAME_STAT_DIAGNOSTICS.set(stat_diagnostics)
                 try:
+                    friend_reply = None
+                    if (not game_control[0] and req['name'] in ('player.get_friend_list', 'player.mlbts_get_friend_list')
+                            and (h2h := head_to_head()) is not None):
+                        h2h.friend_seen()
+                        desk = h2h.friend_desk()
+                        if req['name'] == 'player.mlbts_get_friend_list' and desk is not None:
+                            friend_reply = friend_list_reply(desk, params_of(req['params']))
                     dd_match = matcher[0].dd_match if matcher[0] is not None else None
                     summary = None
                     event_post_game = None
@@ -15727,7 +15750,7 @@ async def handle(reader, writer, log, opts, counter=[0]):
                             abandoned = board.matches.get(board.abandoned_xp_match)
                             if abandoned and abandoned['control_ended']:
                                 board.abandoned_xp_match = None
-                    text, kind = (summary or event_post_game or h2h_dd_reply(req, dd_match)
+                    text, kind = (friend_reply or summary or event_post_game or h2h_dd_reply(req, dd_match)
                                   or h2h_test_options(req) or h2h_player_info(req)
                                   or conquest_transport_reply(conquest_receipts, req, opts['reply'], game_data))
                 except Exception as e:      # a reply that cannot be made must not end the connection
