@@ -22,6 +22,74 @@ from pvp_service.service import PairingService
 
 FRIEND_MODE = 'dd_friend'
 FRIEND_REQUEST = 'player.mlbts_get_friend_list'
+CHAT_BASE = 0x75396bd4
+STOCK_OPTIONS = {90: 1, 83: 9, 81: 2, 82: 2, 84: 1, 104: 0, 85: 1, 86: 1, 91: 0, 9: 2, 10: 0,
+                 87: 0, 88: 0, 89: 1}
+
+
+def challenge(account, peer, key, **options):
+    """A synthetic class 1, game kind 9 challenge in the native wire layout."""
+    values = {**STOCK_OPTIONS, **{int(option): value for option, value in options.items()}}
+    tail = bytes(18) + struct.pack('<I', len(values))
+    tail += b''.join(struct.pack('<II', value, option) for option, value in values.items())
+    tail += bytes((25 - len(values)) * 8 + 4) + b'\x10' + bytes(16)
+    return bytes(ol.Writer().string('GameName').u64(account).string('PS4').u8(1).u64(peer).u32(0)
+                 .u64(account).u32(0).u8(9).u8(0).u64(peer).string('Friend').string('NSW').string('')
+                 .raw(key).raw(tail).b)
+
+
+def chat_body(sender, peer, case, payload=None):
+    payload = struct.pack('<I', case) if payload is None else payload
+    return struct.pack('<BQBQQII', 0, sender, 0, peer, 0, case, len(payload)) + payload
+
+
+class FriendCodecs(unittest.TestCase):
+    def test_class_one_challenge_is_rebuilt_with_the_selected_accounts(self):
+        key = bytes(range(16))
+        original = challenge(ol.ACCOUNT_ID, 51, key, **{'83': 3, '86': 2, '9': 1, '10': 1})
+        delivered, rebuilt = pm.deliver_challenge(original, 'HomeCopy#abcdefgh', 61, 51, 'NSW',
+                                                  local_account=ol.ACCOUNT_ID, local_name='AwayCopy')
+        self.assertEqual((rebuilt['sender'], rebuilt['peer'], rebuilt['uuid']), (61, ol.ACCOUNT_ID, key))
+        self.assertEqual((rebuilt['id_a'], rebuilt['id_b']), (ol.ACCOUNT_ID, 61))
+        self.assertEqual(rebuilt['word_a'], bytes(4))
+        self.assertIn((2, 86), pm.challenge_options(rebuilt['rest']))
+        self.assertEqual(pm.decode_friend_note(pm.encode_friend_note(0, delivered)), (0, delivered))
+        self.assertIsNone(pm.decode_friend_note('invalid!'))
+        with self.assertRaises(ValueError):
+            pm.deliver_challenge(original[:-1], 'HomeCopy', 61, 51, 'NSW')
+        with self.assertRaises(pm.ChallengeRefused):
+            pm.deliver_challenge(challenge(ol.ACCOUNT_ID, 51, key, **{'90': 2}), 'HomeCopy', 61, 51, 'NSW')
+
+    def test_reused_name_shows_both_marks_and_met_players_are_scoped_to_service(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'pvp-friend-met.json'
+            desk = pm.FriendDesk('f' * 32, 'localhost', met_path=path)
+            path.write_bytes(b'[' * 3000)
+            desk.remember_met('Prior Player', '1' * 16)
+            self.assertEqual(pm.load_friend_met(path, 'localhost'), {'prior player': '1' * 16})
+            self.assertEqual(pm.load_friend_met(path, '127.0.0.1'), {})
+            players = [dict(name=name, tag=tag * 16, presence_id=tag * 32, mark=mark * 16)
+                       for name, tag, mark in (('Copy', '2', 'a'), ('copy', '3', 'b'), ('Prior Player', '4', 'c'))]
+            rows = pm.presence_rows(players, desk.friend_id, known=desk.met)
+            self.assertEqual({row['name'] for row in rows.values()}, {'Copy#aaaaaaaa', 'copy#bbbbbbbb',
+                                                                     'Prior Player#cccccccc'})
+
+    def test_strikes_distinguish_player_refusals_from_game_less_network_knocks(self):
+        cfg = pm.Config(('127.0.0.1', 1), {}, 'Local', '127.0.0.1', b'', '127.0.0.1', 10000)
+        desk = pm.FriendDesk('f' * 32, 'localhost')
+        matcher = pm.Matcher(cfg, None, lambda _line: None)
+        for index in range(1, 4):
+            engaged = dict(role='invitee', accepted=False, friend_id=f'{index}' * 16,
+                           presence_id=f'{index}' * 32, knock=f'{index + 3}' * 32, block='block:test')
+            matcher.friend_strike(desk, engaged, 'refused by this player', network=False)
+        self.assertEqual(desk.snubbed, {})
+        self.assertNotIn('block:test', desk.strikes)
+        for index in range(4, 7):
+            engaged = dict(role='invitee', accepted=False, friend_id=f'{index}' * 16,
+                           presence_id=f'{index}' * 32, knock=f'{index + 3}' * 32, block='block:test')
+            matcher.friend_strike(desk, engaged, 'its game ended')
+        self.assertEqual(set(desk.snubbed), {'6' * 16, '6' * 32, 'block:test'})
+        self.assertEqual(desk.dismiss, ['9' * 32])
 
 
 class StudioClient:
@@ -161,3 +229,56 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
         await away.close()
         await home.receive('olPushNotificationMessage')
         await self.friends(home, [])
+
+    async def challenge_copies(self):
+        home, cfg_home, _ = await self.copy('HomeCopy')
+        away, cfg_away, _ = await self.copy('AwayCopy')
+        await home.request('player.get_friend_list', {})
+        await away.request('player.get_friend_list', {})
+        home_row, = await self.friends(home, ['AwayCopy'])
+        away_row, = await self.friends(away, ['HomeCopy'])
+        account_a, account_b = int(away_row.get('AcctId')), int(home_row.get('AcctId'))
+        return (home, cfg_home, account_a), (away, cfg_away, account_b)
+
+    async def begin_challenge(self, home, account_b, index, **values):
+        key = bytes([index]) * 16
+        await home.send('olChatMessage', chat_body(ol.ACCOUNT_ID, account_b, 0,
+                                                   challenge(ol.ACCOUNT_ID, account_b, key, **values)))
+        return key
+
+    async def expect_chat(self, client, sender, case):
+        body = await client.receive('olChatMessage')
+        _, from_id, _, to_id, _, category, size = struct.unpack_from('<BQBQQII', body)
+        self.assertEqual((from_id, to_id, category, size),
+                         (sender, ol.ACCOUNT_ID, CHAT_BASE + case, len(body) - 34))
+        if case:
+            self.assertEqual(body[34:], struct.pack('<I', case))
+        return body[34:]
+
+    async def test_challenge_decline_and_withdraw(self):
+        (home, _, account_a), (away, _, account_b) = await self.challenge_copies()
+        key = await self.begin_challenge(home, account_b, 1, **{'84': 2})
+        delivered = await self.expect_chat(away, account_a, 0)
+        self.assertIn(key, delivered)
+        self.assertEqual(ol.Reader(delivered).string(), 'HomeCopy')
+        await away.send('olChatMessage', chat_body(ol.ACCOUNT_ID, account_a, 3))
+        await self.expect_chat(home, account_b, 3)
+
+        await self.begin_challenge(home, account_b, 2)
+        await self.expect_chat(away, account_a, 0)
+        await home.send('olChatMessage', chat_body(ol.ACCOUNT_ID, account_b, 1))
+        await self.expect_chat(away, account_a, 1)
+
+    async def test_unavailable_settings_and_expiry(self):
+        (home, cfg_home, account_a), (away, cfg_away, account_b) = await self.challenge_copies()
+        await self.begin_challenge(home, account_b, 3, **{'90': 2})
+        await self.expect_chat(home, account_b, 8)
+        self.assertEqual(cfg_away.friend.snubbed, {})
+
+        await self.begin_challenge(home, account_b, 4)
+        await self.expect_chat(away, account_a, 0)
+        cfg_home.friend.engaged['until'] = 0
+        await self.expect_chat(home, account_b, 8)
+        await self.expect_chat(away, account_a, 1)
+        self.assertIsNone(cfg_home.friend.engaged)
+        self.assertIsNone(cfg_away.friend.engaged)

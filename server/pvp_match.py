@@ -30,6 +30,7 @@
 # Consumer 0xb79400 copies the first row's u64 low word and both u32s into the match context; with
 # no row it uses 0 / 0xffffffff / 0xffffffff.
 import asyncio
+import base64
 import copy
 import hashlib
 import hmac
@@ -45,6 +46,8 @@ import ssl
 import struct
 import tempfile
 import time
+import zlib
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
@@ -155,6 +158,11 @@ class _Reader:
 
     def blob(self):
         return self.take(self.u32())
+
+    def raw_string(self):
+        start = self.p
+        self.string()
+        return self.d[start:self.p]
 
 
 # ---------------------------------------------------------------- the search request
@@ -791,6 +799,9 @@ PRESENCE_NAME = re.compile('[A-Za-z0-9_ -]{1,24}')
 PRESENCE_AVAILABLE, PRESENCE_IN_GAME = 'available', 'in_game'
 FRIEND_HEARTBEAT, FRIEND_ROSTER_POLL = 20.0, 14.0
 FRIEND_LIST_LIMIT = 50
+FRIEND_NAME_TAG = 8
+FRIEND_MET_LIMIT = 256
+FRIEND_MET_MAX_BYTES = 256 * 1024
 
 
 def friend_account(friend_id, base=0):
@@ -840,7 +851,17 @@ def push_notification(internal_type):
             + u32(int(time.time()) + 300))
 
 
-def presence_rows(players, own_id):
+def name_key(name):
+    return name.strip().lower()
+
+
+def friend_mark(row):
+    mark = row.get('mark')
+    return (mark if isinstance(mark, str) and FRIEND_ID.fullmatch(mark) else row['friend_id'])[:FRIEND_NAME_TAG]
+
+
+def presence_rows(players, own_id, base=0, known=None):
+    known = known or {}
     candidates = []
     for row in players if isinstance(players, list) else ():
         if not isinstance(row, dict):
@@ -851,15 +872,22 @@ def presence_rows(players, own_id):
                 or not isinstance(presence_id, str) or not PAIRING_ID.fullmatch(presence_id)):
             continue
         age = row.get('age')
-        candidates.append(dict(name=name, friend_id=tag, presence_id=presence_id,
+        candidates.append(dict(name=name, listed_name=name, friend_id=tag, presence_id=presence_id, mark=row.get('mark'),
                                age=age if type(age) is int and 0 <= age < 2 ** 31 else 0,
                                busy=row.get('status') == PRESENCE_IN_GAME))
     rows = {}
-    own_account = friend_account(own_id)
+    own_account = friend_account(own_id, base)
     for row in sorted(candidates, key=lambda row: (-row['age'], row['friend_id'])):
-        account = friend_account(row['friend_id'])
+        account = friend_account(row['friend_id'], base)
         if account != own_account and len(rows) < FRIEND_LIST_LIMIT:
             rows.setdefault(account, dict(row, account=account))
+    names = Counter(name_key(row['listed_name']) for row in rows.values())
+    for row in rows.values():
+        name = row['listed_name']
+        key = name_key(name)
+        row['new_tag'] = known.get(key) not in (None, row['friend_id'])
+        if names[key] > 1 or row['new_tag']:
+            row['name'] = f'{name}#{friend_mark(row)}'
     return rows
 
 
@@ -867,14 +895,34 @@ def friend_list_shown(rows):
     return {account: (row['name'], row['busy']) for account, row in rows.items()}
 
 
+def read_friend_met(path):
+    try:
+        with path.open('rb') as handle:
+            raw = handle.read(FRIEND_MET_MAX_BYTES + 1)
+        data = json.loads(raw)['services'] if len(raw) <= FRIEND_MET_MAX_BYTES else {}
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {host: {name: tag for name, tag in list(players.items())[-FRIEND_MET_LIMIT:]
+                   if 0 < len(name) <= 24 and isinstance(tag, str) and FRIEND_ID.fullmatch(tag)}
+            for host, players in data.items() if isinstance(players, dict)}
+
+
+def load_friend_met(path, service_host):
+    return read_friend_met(path).get(service_host, {})
+
+
 class FriendDesk:
     """Installation identity and the roster owned by one studio connection."""
 
-    def __init__(self, key, service_host):
+    def __init__(self, key, service_host, *, met_path=None):
         self.platform = 'NSW'    # The guest uses the studio path for cross-platform challenges.
         self.tag_key = presence_key(key, service_host)
         self.friend_id = presence_tag(self.tag_key)
-        self.account = friend_account(self.friend_id)
+        self.account_base = 0
+        self.account = friend_account(self.friend_id, self.account_base)
+        self.login_account = LOCAL_ACCOUNT_ID
         self.owner = None
         self.presence = None
         self.statuses = False
@@ -882,6 +930,184 @@ class FriendDesk:
         self.listed_at = self.beat_at = float('-inf')
         self.beat_status = None
         self.lock = asyncio.Lock()
+        self.engaged = None
+        self.retiring = {}
+        self.snubbed, self.strikes = {}, {}
+        self.dismiss = []
+        self.service_host, self.met_path = service_host.lower(), met_path
+        self.met = load_friend_met(met_path, self.service_host) if met_path is not None else {}
+        self.seen, self.met_warned = {}, set()
+
+    def remember_met(self, name, tag):
+        key = name_key(name)
+        if self.met.get(key) == tag:
+            return
+        self.met.pop(key, None)
+        self.met[key] = tag
+        while len(self.met) > FRIEND_MET_LIMIT:
+            self.met.pop(next(iter(self.met)))
+        if self.met_path is not None:
+            try:
+                services = read_friend_met(self.met_path)
+                services.pop(self.service_host, None)
+                services[self.service_host] = self.met
+                services = dict(list(services.items())[-16:])
+                with tempfile.TemporaryDirectory(dir=self.met_path.parent) as directory:
+                    candidate = Path(directory) / self.met_path.name
+                    candidate.write_text(json.dumps({'version': 1, 'services': services}), encoding='utf-8')
+                    candidate.replace(self.met_path)
+            except OSError:
+                pass   # Keep the in-memory name binding for this session.
+
+
+# ---------------------------------------------------------------- DD challenge messages
+CHAT_BASE = 0x75396bd4
+CHAT_CHALLENGE, CHAT_WITHDRAW, CHAT_REVIEW, CHAT_REFUSE, CHAT_OTHER, CHAT_FULL, CHAT_ACCEPT = range(7)
+CHAT_UNAVAILABLE = 8
+CHAT_INVITEE_END = (CHAT_REFUSE, CHAT_OTHER, CHAT_FULL, 7, CHAT_UNAVAILABLE, 9)
+CHAT_LIMIT = 2048
+FRIEND_GAME_KIND = 9
+FRIEND_CODE = re.compile('[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}')
+FRIEND_NOTE_LIMIT = 1400
+FRIEND_KNOCK_LIFETIME, FRIEND_KNOCK_ANSWER = 180, 45
+FRIEND_JOIN_CONFIRM, FRIEND_FIRST_NOTE_WAIT = 30, 20
+FRIEND_REPLY_GRACE, FRIEND_SNUB = 15, 120
+FRIEND_SNUB_LIMIT, FRIEND_DISMISS_LIMIT = 64, 8
+FRIEND_STRIKES, FRIEND_STRIKE_WINDOW = 3, 600
+REFUSE_REASON_SETTINGS = 2
+
+
+def chat_message(sender, target, case, payload):
+    if len(payload) > CHAT_LIMIT:
+        raise ValueError('chat payload exceeds the message limit')
+    return struct.pack('<BQBQQII', 0, sender, 0, target, 0, CHAT_BASE + case, len(payload)) + payload
+
+
+def parse_chat(body):
+    if not 34 <= len(body) <= 34 + CHAT_LIMIT:
+        raise ValueError('chat message length is outside the limit')
+    from_channel, sender, to_channel, target, _word, category, size = struct.unpack_from('<BQBQQII', body)
+    if size != len(body) - 34:
+        raise ValueError('chat payload length differs from the message')
+    case = category - CHAT_BASE if category >= CHAT_BASE else category
+    return dict(from_channel=from_channel, to_channel=to_channel, sender=sender, target=target,
+                case=case, payload=body[34:])
+
+
+def encode_friend_note(case, payload):
+    if not 0 <= case <= 9 or len(payload) > CHAT_LIMIT:
+        return None
+    text = base64.urlsafe_b64encode(zlib.compress(bytes([case]) + payload, 9)).decode('ascii').rstrip('=')
+    return text if len(text) <= FRIEND_NOTE_LIMIT else None
+
+
+def decode_friend_note(note):
+    if not isinstance(note, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,1400}', note):
+        return None
+    try:
+        compressed = base64.b64decode(note + '=' * (-len(note) % 4), altchars=b'-_', validate=True)
+        if base64.urlsafe_b64encode(compressed).decode('ascii').rstrip('=') != note:
+            return None
+        inflater = zlib.decompressobj()
+        data = inflater.decompress(compressed, CHAT_LIMIT + 2)
+    except (ValueError, zlib.error):
+        return None
+    if data and len(data) <= CHAT_LIMIT + 1 and inflater.eof and not inflater.unused_data and data[0] <= 9:
+        return data[0], data[1:]
+    return None
+
+
+def parse_challenge(payload):
+    reader = _Reader(payload)
+    challenge = dict(name=reader.raw_string(), sender=reader.u64(), platform=reader.raw_string(),
+                     kind_class=reader.take(1)[0], id_a=reader.u64(), word_a=reader.take(4),
+                     id_b=reader.u64(), word_b=reader.take(4), game_kind=reader.take(1)[0],
+                     flag=reader.take(1)[0], peer=reader.u64(), peer_name=reader.raw_string(),
+                     peer_platform=reader.raw_string(), third=reader.raw_string(), uuid=reader.take(16))
+    challenge['rest'] = payload[reader.p:]
+    return challenge
+
+
+def build_challenge(c):
+    return (c['name'] + u64(c['sender']) + c['platform'] + u8(c['kind_class']) + u64(c['id_a'])
+            + c['word_a'] + u64(c['id_b']) + c['word_b'] + u8(c['game_kind']) + u8(c['flag'])
+            + u64(c['peer']) + c['peer_name'] + c['peer_platform'] + c['third'] + c['uuid'] + c['rest'])
+
+
+# Class 1 tail: address, option count and fixed array, zero word, and a tagged 16-byte block.
+CHALLENGE_CLASS = 1
+CHALLENGE_ADDRESS, CHALLENGE_SLOTS = 18, 25
+CHALLENGE_REST = CHALLENGE_ADDRESS + 4 + CHALLENGE_SLOTS * 8 + 4 + 17
+CHALLENGE_INNINGS = 83
+CHALLENGE_OPTION_VALUES = {90: {1}, 83: range(1, 10), 81: range(5), 82: range(5), 84: range(5),
+                           104: range(2), 85: range(2), 86: range(3), 91: range(2), 9: range(3),
+                           10: range(2), 87: range(2), 88: range(2), 89: {1}}
+CHALLENGE_OPTION_NAMES = {90: 'Game Mode', 83: 'Innings', 81: 'Hitting Difficulty', 82: 'Pitching Difficulty',
+                          84: 'Guess Pitch', 104: 'Quick Counts', 85: 'Strike Zone', 86: 'Hot Zones',
+                          91: 'Balks', 9: 'Umpire Accuracy', 10: 'Umpire Close Plays', 87: 'Ejections',
+                          88: 'Injuries', 89: 'Presentation Mode'}
+
+
+class ChallengeRefused(ValueError):
+    """The challenge is readable and carries an unsupported setting."""
+
+
+def challenge_options(rest):
+    if len(rest) != CHALLENGE_REST:
+        raise ValueError('challenge tail has an unknown size')
+    count, = struct.unpack_from('<I', rest, CHALLENGE_ADDRESS)
+    first = CHALLENGE_ADDRESS + 4
+    last = first + 8 * CHALLENGE_SLOTS
+    pairs = tuple(struct.iter_unpack('<II', rest[first:last]))
+    used = pairs[:count]
+    if (count != len(CHALLENGE_OPTION_VALUES) or any(pair != (0, 0) for pair in pairs[count:])
+            or set(option for _, option in used) != CHALLENGE_OPTION_VALUES.keys()):
+        raise ValueError('challenge carries unknown, repeated or missing options')
+    if rest[last + 4] != 0x10 or any(value > 0xff for value, _ in used):
+        raise ValueError('challenge contains an invalid option or block')
+    for value, option in used:
+        if value not in CHALLENGE_OPTION_VALUES[option]:
+            raise ChallengeRefused(f'{CHALLENGE_OPTION_NAMES[option]} ({option}) has value {value}')
+    return used
+
+
+def challenge_tail(options):
+    packed = b''.join(struct.pack('<II', value, option) for value, option in options)
+    return (bytes(CHALLENGE_ADDRESS) + u32(len(options)) + packed + bytes(8 * (CHALLENGE_SLOTS - len(options)) + 4)
+            + b'\x10' + bytes(16))
+
+
+def deliver_challenge(payload, sender_name, sender_account, own_account_seen_by_sender, platform, *,
+                      local_account=LOCAL_ACCOUNT_ID, local_name=''):
+    """Rebuild the invitation from validated options and the two known participant identities."""
+    c = parse_challenge(payload)
+    if c['kind_class'] != CHALLENGE_CLASS or c['game_kind'] != FRIEND_GAME_KIND:
+        raise ValueError('expected a DD Friend challenge')
+    if c['flag'] not in (0, 1) or c['uuid'] == bytes(16):
+        raise ValueError('invalid challenge flag or UUID')
+    sender_seen = local_account if own_account_seen_by_sender != local_account else sender_account
+    if (sender_account == local_account or c['sender'] != sender_seen or c['peer'] != own_account_seen_by_sender
+            or {c['id_a'], c['id_b']} != {sender_seen, own_account_seen_by_sender}):
+        raise ValueError('challenge accounts differ from its participants')
+    account_text = string(str(own_account_seen_by_sender))
+    if c['third'] not in (string(''), account_text):
+        raise ValueError('unknown challenge account text')
+    options = challenge_options(c['rest'])
+    swap = {sender_seen: sender_account, own_account_seen_by_sender: local_account}
+    rebuilt = dict(name=string(sender_name), sender=sender_account, platform=string(platform),
+                   kind_class=CHALLENGE_CLASS, id_a=swap[c['id_a']], word_a=bytes(4),
+                   id_b=swap[c['id_b']], word_b=bytes(4), game_kind=FRIEND_GAME_KIND, flag=c['flag'],
+                   peer=local_account, peer_name=string(local_name), peer_platform=string(platform),
+                   third=c['third'], uuid=c['uuid'], rest=challenge_tail(options))
+    return build_challenge(rebuilt), rebuilt
+
+
+def reply_payload(case, payload):
+    if 1 <= case <= 9:
+        expected = u32(8 if case == 9 else case)
+        if payload == expected:
+            return expected
+    return None
 
 
 class PairingResponseError(http.client.HTTPException):
@@ -1142,6 +1368,25 @@ class PairingClient:
     def delete_presence(self, presence_id, token):
         return self.request('DELETE', f'/v1/presence/{presence_id}', token=token)
 
+    def create_friend_game(self, identity, name):
+        return self.request('POST', '/v1/games', dict(identity, mode='friend', name=name))
+
+    def join_friend_game(self, identity, code, name):
+        return self.request('POST', '/v1/games/join', dict(identity, code=code, name=name))
+
+    def knock(self, target_id, presence, game, code):
+        presence_id, presence_token = presence
+        game_id, host_token = game
+        return self.request('POST', f'/v1/presence/{target_id}/knock',
+                            {'from': presence_id, 'game_id': game_id, 'code': code, 'host_token': host_token},
+                            token=presence_token)
+
+    def post_note(self, game_id, token, note):
+        return self.request('POST', f'/v1/games/{game_id}/notes', {'note': note}, token=token)
+
+    def get_notes(self, game_id, token, after):
+        return self.request('GET', f'/v1/games/{game_id}/notes?after={after}', token=token)
+
     def heartbeat(self, game_id, token):
         return self.request('POST', f'/v1/games/{game_id}/heartbeat', token=token)
 
@@ -1393,7 +1638,9 @@ class Config:
         config.name_file = Path(layout.work).with_name('engine') / 'player-name.txt'
         config.modes = frozenset(modes)
         if FRIEND_MODE in config.modes:
-            config.friend = FriendDesk(persistent_friend_key(Path(layout.work) / 'pvp-friend-key'), host)
+            work = Path(layout.work)
+            config.friend = FriendDesk(persistent_friend_key(work / 'pvp-friend-key'), host,
+                                       met_path=work / 'pvp-friend-met.json')
         return config
 
     @staticmethod
@@ -1516,12 +1763,17 @@ class Matcher:
             pass   # The studio connection closed during a push.
         finally:
             try:
+                await self.friend_release(desk)
+                for game in desk.retiring:
+                    await self.call('delete', *game)
                 if desk.presence is not None:
                     await self.call('delete_presence', *desk.presence)
             finally:
                 desk.presence, desk.owner, desk.rows = None, None, {}
                 desk.listed_at = desk.beat_at = float('-inf')
                 desk.beat_status = None
+                desk.retiring.clear()
+                desk.dismiss.clear()
 
     async def friend_register(self, desk, identity):
         status, answer = await self.call('create_presence', identity, self.cfg.player_name(), desk.tag_key)
@@ -1541,13 +1793,26 @@ class Matcher:
         desk.beat_status = answer.get('status')
         desk.statuses = desk.beat_status in (PRESENCE_AVAILABLE, PRESENCE_IN_GAME)
 
-    async def friend_update_list(self, desk, identity, now):
-        if now - desk.listed_at < self.cfg.friend_roster_poll:
+    async def friend_update_list(self, desk, identity, now, *, force=False):
+        if not force and now - desk.listed_at < self.cfg.friend_roster_poll:
             return
         desk.listed_at = now
         status, answer = await self.call('list_presence', identity, desk.statuses)
         if status == 200:
-            rows = presence_rows(answer.get('players'), desk.friend_id)
+            rows = presence_rows(answer.get('players'), desk.friend_id, desk.account_base, desk.met)
+            names = Counter(name_key(row['listed_name']) for row in rows.values())
+            for row in rows.values():
+                key, tag = name_key(row['listed_name']), row['friend_id']
+                desk.seen.pop(key, None)
+                if row['new_tag'] and (key, tag) not in desk.met_warned:
+                    if len(desk.met_warned) >= FRIEND_MET_LIMIT:
+                        desk.met_warned.clear()
+                    desk.met_warned.add((key, tag))
+                    self.log(f'DD Friend: {row["listed_name"]} has a new tag, shown as {row["name"]}')
+                elif names[key] == 1 and not row['new_tag']:
+                    desk.seen[key] = tag
+            while len(desk.seen) > FRIEND_MET_LIMIT:
+                desk.seen.pop(next(iter(desk.seen)))
             changed = friend_list_shown(rows) != friend_list_shown(desk.rows)
             desk.rows = rows
             if changed:
@@ -1555,7 +1820,16 @@ class Matcher:
                                 f'DD Friend: {len(rows)} listed, list changed')
 
     async def friend_presence_step(self, desk, identity):
-        now, busy = time.monotonic(), self.friend_busy()
+        now = time.monotonic()
+        for game, until in tuple(desk.retiring.items()):
+            if now >= until:
+                del desk.retiring[game]
+                await self.call('delete', *game)
+        if desk.engaged is not None:
+            await self.friend_notes_step(desk, desk.engaged)
+        if self.friend_stop.is_set():
+            return
+        busy = self.friend_busy()
         if busy and not desk.statuses:
             if desk.presence is not None:
                 presence, desk.presence = desk.presence, None
@@ -1569,17 +1843,294 @@ class Matcher:
             if desk.presence is None:
                 return
         status_now = (PRESENCE_IN_GAME if busy else PRESENCE_AVAILABLE) if desk.statuses else None
-        if status_now != desk.beat_status or now - desk.beat_at >= self.cfg.friend_heartbeat:
+        if (status_now != desk.beat_status or now - desk.beat_at >= self.cfg.friend_heartbeat
+                or desk.dismiss and not busy):
             desk.beat_at = now
-            status, _answer = await self.call('heartbeat_presence', *desk.presence, (), status_now)
+            dismiss = desk.dismiss[:FRIEND_DISMISS_LIMIT]
+            status, answer = await self.call('heartbeat_presence', *desk.presence, dismiss, status_now)
             if status == 200:
                 desk.beat_status = status_now
+                del desk.dismiss[:len(dismiss)]
+                knocks = answer.get('knocks')
+                if desk.engaged is None and not self.friend_busy() and isinstance(knocks, list):
+                    for knock in knocks[:5]:
+                        if await self.friend_take_knock(desk, identity, knock):
+                            break
             elif status in (401, 403, 404):
                 desk.presence = None
+                desk.dismiss.clear()
             elif status == 400 and desk.statuses:
                 desk.statuses = False
         if not busy:
             await self.friend_update_list(desk, identity, now)
+
+    @staticmethod
+    def friend_game(answer, role):
+        game_id, token = answer.get('game_id'), answer.get(f'{role}_token')
+        if (isinstance(game_id, str) and PAIRING_ID.fullmatch(game_id)
+                and isinstance(token, str) and 0 < len(token) <= 2048):
+            return game_id, token
+        return None
+
+    @staticmethod
+    def friend_decline(desk, game_id):
+        if game_id not in desk.dismiss:
+            desk.dismiss = (desk.dismiss + [game_id])[-FRIEND_SNUB_LIMIT:]
+        return False
+
+    def friend_snub(self, desk, engaged, *, network=True):
+        until = time.monotonic() + FRIEND_SNUB
+        for who in (engaged['friend_id'], engaged['presence_id'], engaged['block'] if network else None):
+            if who is not None:
+                desk.snubbed.pop(who, None)
+                desk.snubbed[who] = until
+        while len(desk.snubbed) > FRIEND_SNUB_LIMIT:
+            desk.snubbed.pop(next(iter(desk.snubbed)))
+        self.friend_decline(desk, engaged['knock'])
+
+    def friend_strike(self, desk, engaged, why, *, network=True):
+        if engaged['role'] != 'invitee' or engaged['accepted']:
+            return
+        now = time.monotonic()
+
+        def count(key):
+            times = [at for at in desk.strikes.pop(key, ()) if now - at < FRIEND_STRIKE_WINDOW]
+            desk.strikes[key] = [*times[-(FRIEND_STRIKES - 1):], now]
+            return len(desk.strikes[key])
+
+        own = count(engaged['friend_id'])
+        block = engaged['block'] if network else None
+        shared = count(block) if block else 0
+        while len(desk.strikes) > FRIEND_SNUB_LIMIT:
+            desk.strikes.pop(next(iter(desk.strikes)))
+        if own >= FRIEND_STRIKES or shared >= FRIEND_STRIKES:
+            self.friend_snub(desk, engaged, network=shared >= FRIEND_STRIKES)
+            self.log(f'DD Friend: repeated knocks ended without a game (last: {why})')
+
+    async def friend_take_knock(self, desk, identity, knock):
+        if not isinstance(knock, dict):
+            return False
+        tag, sender, code, game_id = (knock.get(field) for field in ('tag', 'from', 'code', 'game_id'))
+        if not isinstance(game_id, str) or not PAIRING_ID.fullmatch(game_id):
+            return False
+        if (not isinstance(tag, str) or not FRIEND_ID.fullmatch(tag)
+                or not isinstance(sender, str) or not PAIRING_ID.fullmatch(sender)
+                or not isinstance(code, str) or not FRIEND_CODE.fullmatch(code)):
+            return self.friend_decline(desk, game_id)
+        block = knock.get('block')
+        block = f'block:{block}' if isinstance(block, str) and FRIEND_ID.fullmatch(block) else None
+        now = time.monotonic()
+        desk.snubbed = {who: until for who, until in desk.snubbed.items() if until > now}
+        own_strikes = any(now - at < FRIEND_STRIKE_WINDOW for at in desk.strikes.get(tag, ()))
+        if tag in desk.snubbed or sender in desk.snubbed or (block in desk.snubbed and own_strikes):
+            return self.friend_decline(desk, game_id)
+        account = friend_account(tag, desk.account_base)
+        if account in (desk.account, desk.login_account):
+            return self.friend_decline(desk, game_id)
+        row = desk.rows.get(account)
+        if row is None:
+            name = knock.get('name')
+            if (not isinstance(name, str) or not PRESENCE_NAME.fullmatch(name) or not name.strip()
+                    or any(name_key(name) == name_key(peer['listed_name']) for peer in desk.rows.values())):
+                return self.friend_decline(desk, game_id)
+            key = name_key(name)
+            row = dict(listed_name=name, name=name, friend_id=tag, mark=knock.get('mark'))
+            if tag not in (desk.met.get(key), desk.seen.get(key)):
+                row['name'] = f'{name}#{friend_mark(row)}'
+        elif row['friend_id'] != tag:
+            return self.friend_decline(desk, game_id)
+        status, answer = await self.call('join_friend_game', identity, code, self.cfg.player_name())
+        game = self.friend_game(answer, 'join') if status == 200 else None
+        if game is None:
+            return False
+        if game[0] != game_id:
+            await self.call('delete', *game)
+            return self.friend_decline(desk, game_id)
+        desk.engaged = dict(role='invitee', game=game, peer=account, peer_name=row['name'],
+                            listed_name=row['listed_name'], friend_id=tag, presence_id=sender, block=block,
+                            knock=game_id, uuid=None, accepted=False, cursor=0, matched=False,
+                            until=time.monotonic() + FRIEND_JOIN_CONFIRM)
+        return True
+
+    async def friend_note(self, desk, peer, case, what, payload=None):
+        await self.send('olChatMessage', chat_message(peer, desk.login_account, case,
+                                                     u32(case) if payload is None else payload), what)
+
+    async def friend_post_note(self, engaged, case, payload):
+        note = encode_friend_note(case, payload)
+        if note is None:
+            return False
+        status, _ = await self.call('post_note', *engaged['game'], note)
+        return status == 200
+
+    async def friend_release(self, desk, *, snub=False):
+        engaged, desk.engaged = desk.engaged, None
+        if engaged is not None:
+            if snub and engaged['role'] == 'invitee' and engaged['uuid'] is None:
+                self.friend_snub(desk, engaged)
+            await self.call('delete', *engaged['game'])
+
+    async def friend_end_note(self, desk, engaged, case, payload):
+        if await self.friend_post_note(engaged, case, payload):
+            desk.engaged = None
+            desk.retiring[engaged['game']] = time.monotonic() + FRIEND_REPLY_GRACE
+        else:
+            await self.friend_release(desk)
+
+    async def friend_notes_step(self, desk, engaged):
+        status, answer = await self.call('heartbeat', *engaged['game'])
+        gone = status in (401, 403, 404)
+        now = time.monotonic()
+        if now >= engaged['until'] or gone:
+            if gone:
+                self.friend_strike(desk, engaged, 'its game ended')
+            await self.friend_release(desk, snub=not gone)
+            if not engaged['accepted']:
+                if engaged['role'] == 'challenger':
+                    await self.friend_note(desk, engaged['peer'], CHAT_UNAVAILABLE, 'DD Friend: invitation ended')
+                elif engaged['uuid'] is not None:
+                    await self.friend_note(desk, engaged['peer'], CHAT_WITHDRAW, 'DD Friend: invitation ended')
+            return
+        if status != 200 or answer.get('state') != 'matched':
+            return
+        if not engaged['matched']:
+            engaged['matched'] = True
+            engaged['until'] = now + (FRIEND_FIRST_NOTE_WAIT if engaged['role'] == 'invitee' else FRIEND_KNOCK_LIFETIME)
+        if (note := engaged.get('outgoing')) is not None:
+            posted, _ = await self.call('post_note', *engaged['game'], note)
+            if posted == 200:
+                engaged['outgoing'] = None
+        count = answer.get('peer_notes')
+        if type(count) is int and count > engaged['cursor']:
+            await self.friend_read_notes(desk, engaged)
+
+    async def friend_read_notes(self, desk, engaged):
+        status, answer = await self.call('get_notes', *engaged['game'], engaged['cursor'])
+        notes = answer.get('notes')
+        if status != 200 or not isinstance(notes, list):
+            return
+        for row in notes[:32]:
+            if desk.engaged is not engaged:
+                return
+            seq = row.get('seq') if isinstance(row, dict) else None
+            if type(seq) is int and engaged['cursor'] < seq <= 32:
+                engaged['cursor'] = seq
+                if (note := decode_friend_note(row.get('note'))) is not None:
+                    await self.friend_receive_note(desk, engaged, *note)
+
+    async def friend_receive_note(self, desk, engaged, case, payload):
+        peer = engaged['peer']
+        reply = reply_payload(case, payload)
+        if engaged['role'] == 'invitee':
+            if case == CHAT_CHALLENGE and engaged['uuid'] is None:
+                try:
+                    out, challenge = deliver_challenge(payload, engaged['peer_name'], peer, desk.account, desk.platform,
+                                                       local_account=desk.login_account, local_name=self.cfg.player_name())
+                except ChallengeRefused as error:
+                    self.log(f'DD Friend: challenge refused for {error}')
+                    self.friend_strike(desk, engaged, 'refused for its settings')
+                    await self.friend_post_note(engaged, CHAT_REFUSE, u32(CHAT_REFUSE) + u8(REFUSE_REASON_SETTINGS))
+                    await self.friend_end_note(desk, engaged, CHAT_UNAVAILABLE, u32(CHAT_UNAVAILABLE))
+                    return
+                except ValueError as error:
+                    self.log(f'DD Friend: unreadable challenge ({error})')
+                    await self.friend_release(desk, snub=True)
+                    return
+                engaged['uuid'] = challenge['uuid'].hex()
+                engaged['until'] = time.monotonic() + FRIEND_KNOCK_LIFETIME
+                await self.friend_note(desk, peer, case, 'DD Friend: challenge received', out)
+            elif case == CHAT_WITHDRAW and reply is not None:
+                self.friend_strike(desk, engaged, 'withdrawn')
+                if engaged['uuid'] is not None:
+                    await self.friend_note(desk, peer, case, 'DD Friend: challenge withdrawn', reply)
+                await self.friend_release(desk)
+            return
+        if case == CHAT_REFUSE and payload == u32(CHAT_REFUSE) + u8(REFUSE_REASON_SETTINGS):
+            self.log('DD Friend: the peer server refused a game setting')
+            return
+        if engaged['accepted'] or reply is None or case not in (CHAT_REVIEW, CHAT_ACCEPT, *CHAT_INVITEE_END):
+            return
+        if case == CHAT_ACCEPT:
+            engaged['accepted'] = True
+            desk.remember_met(engaged['listed_name'], engaged['friend_id'])
+        await self.friend_note(desk, peer, case, f'DD Friend: challenge reply {case}', reply)
+        if case in CHAT_INVITEE_END:
+            await self.friend_release(desk)
+
+    async def on_chat(self, body):
+        desk = self.friend_desk()
+        if desk is None:
+            return
+        try:
+            chat = parse_chat(body)
+        except ValueError as error:
+            self.log(f'olChatMessage could not be read ({error})')
+            return
+        if chat['sender'] != desk.login_account or chat['from_channel'] or chat['to_channel']:
+            return
+        case, target, payload = chat['case'], chat['target'], chat['payload']
+        async with desk.lock:
+            engaged = desk.engaged
+            if case == CHAT_CHALLENGE:
+                await self.friend_challenge(desk, target, payload)
+            elif engaged is not None and target == engaged['peer'] and reply_payload(case, payload) is not None:
+                if engaged['role'] == 'challenger' and case == CHAT_WITHDRAW:
+                    await self.friend_end_note(desk, engaged, case, payload)
+                elif engaged['role'] == 'invitee' and engaged['uuid'] is not None and not engaged['accepted']:
+                    if case == CHAT_ACCEPT:
+                        engaged['accepted'] = True
+                        desk.remember_met(engaged['listed_name'], engaged['friend_id'])
+                        await self.friend_post_note(engaged, case, payload)
+                    elif case == CHAT_REVIEW:
+                        await self.friend_post_note(engaged, case, payload)
+                    elif case in CHAT_INVITEE_END:
+                        if case == CHAT_REFUSE:
+                            self.friend_strike(desk, engaged, 'refused by this player', network=False)
+                        await self.friend_end_note(desk, engaged, case, payload)
+
+    async def friend_challenge(self, desk, target, payload):
+        if not self.friend_busy():
+            await self.friend_release(desk)
+            row = desk.rows.get(target)
+            identity = self.cfg.identity_for_mode(FRIEND_MODE)
+            if row is None or row['busy']:
+                await self.friend_update_list(desk, identity, time.monotonic(), force=True)
+                row = desk.rows.get(target)
+            if row is not None and not row['busy'] and await self.friend_knock(desk, identity, row, payload):
+                return
+        await self.friend_note(desk, target, CHAT_UNAVAILABLE, 'DD Friend: player unavailable')
+
+    async def friend_knock(self, desk, identity, row, payload):
+        try:
+            challenge = parse_challenge(payload)
+        except ValueError:
+            return False
+        if (challenge['kind_class'] != CHALLENGE_CLASS or challenge['game_kind'] != FRIEND_GAME_KIND
+                or challenge['sender'] != desk.login_account or challenge['peer'] != row['account']
+                or challenge['uuid'] == bytes(16)):
+            return False
+        note = encode_friend_note(CHAT_CHALLENGE, payload)
+        if note is None:
+            return False
+        if desk.presence is None:
+            await self.friend_register(desk, identity)
+            if desk.presence is None:
+                return False
+        status, answer = await self.call('create_friend_game', identity, self.cfg.player_name())
+        game = self.friend_game(answer, 'host') if status == 201 else None
+        if game is None:
+            return False
+        code = answer.get('code')
+        if isinstance(code, str) and FRIEND_CODE.fullmatch(code):
+            status, answer = await self.call('knock', row['presence_id'], desk.presence, game, code)
+            if status == 200 and answer.get('delivered') is True:
+                desk.engaged = dict(role='challenger', game=game, peer=row['account'], peer_name=row['name'],
+                                    listed_name=row['listed_name'], friend_id=row['friend_id'],
+                                    uuid=challenge['uuid'].hex(), accepted=False, cursor=0, outgoing=note,
+                                    matched=False, until=time.monotonic() + FRIEND_KNOCK_ANSWER)
+                return True
+        await self.call('delete', *game)
+        return False
 
     async def on_request(self, body):
         self.searches += 1

@@ -15804,6 +15804,9 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 log(f'[c{cid}] <- {name}: {note}')
                 if answer:
                     await send(answer, 'olUniversalProfileXPGrantEventResponse')
+            elif (name == 'olChatMessage' and not game_control[0] and matcher[0] is not None
+                  and matcher[0].friend_desk() is not None):
+                await matcher[0].on_chat(body)
             elif name in ('olChallengeRequestMatchH2H', 'olChallengeCancelRequest') and (h2h := head_to_head()):
                 if name == 'olChallengeRequestMatchH2H':
                     log(f'[c{cid}] <- {name} ({len(body)} bytes): {hexdump(body, len(body))}')
