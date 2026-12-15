@@ -15740,6 +15740,8 @@ async def handle(reader, writer, log, opts, counter=[0]):
         while True:
             type_id, body = await read_frame()
             name = NAMES.get(type_id, f'unknown_{type_id:08x}')
+            if opts.get('stopping') and not (game_control[0] and name == 'olGameScoreInfo'):
+                break
             seen[name] = seen.get(name, 0) + 1
             if (name in ('olUniversalProfileChallengeOptionEvent', 'olChallengeRequestMatchCoop')
                     or name.startswith('olMatchSessionCoOp')):
@@ -15992,8 +15994,87 @@ def server_context():
     return ctx  # the game's client certificate is neither asked for nor checked
 
 
+def connection_handler(opts, handler, *args):
+    async def connected(reader, writer):
+        if opts.get('stopping'):
+            writer.close()
+            return
+        connections = opts.setdefault('connections', {})
+        task = asyncio.current_task()
+        connections[task] = writer
+        try:
+            await handler(reader, writer, *args)
+        finally:
+            connections.pop(task, None)
+    return connected
+
+
 async def serve(host, port, log, opts):
-    return await asyncio.start_server(lambda r, w: handle(r, w, log, opts), host, port, ssl=server_context())
+    return await asyncio.start_server(connection_handler(opts, handle, log, opts), host, port, ssl=server_context())
+
+
+STOP_FILE_POLL = 1.0
+SETTLE_STOP_WAIT = 45.0
+CONNECTION_STOP_WAIT = 5.0
+STOP_EXIT_LIMIT = 63.0  # Leave time for the poll and scheduling within the launcher's 65 seconds.
+
+
+async def stop_service(listeners, opts, config, log):
+    """Close both ports, let control streams submit their last scores, then drain the results."""
+    if __name__ == '__main__':
+        # Even after asyncio.run returns, Python joins executor threads. System DNS
+        # cannot be cancelled. Only the standalone launcher process has this deadline.
+        import threading
+        deadline_exit = threading.Timer(STOP_EXIT_LIMIT, os._exit, args=(0,))
+        deadline_exit.daemon = True
+        deadline_exit.start()
+    deadline = asyncio.get_running_loop().time() + SETTLE_STOP_WAIT
+    opts['stopping'] = True
+    if config:
+        config.shutting_down = True
+        config.game_control.abandoned = None
+    for listener in listeners:
+        listener.close()
+    log('launcher requested stop')
+    connections = opts.get('connections', {})
+    for writer in connections.values():
+        try:
+            writer.close()
+        except OSError as error:
+            log(f'stop: connection close failed: {error}')
+    if connections:
+        _, late = await asyncio.wait(list(connections), timeout=CONNECTION_STOP_WAIT)
+        for task in late:
+            task.cancel()
+        # handle() schedules game_over in its finally block, including on cancellation.
+        await asyncio.sleep(0)
+
+    if config:
+        # A report in _h2h_tasks can start a new Rated or DD watcher as it finishes.
+        # Recheck both sets under one deadline, even if several matches are pending.
+        loop = asyncio.get_running_loop()
+        while pending := {t for t in _h2h_tasks | config.settling if not t.done()}:
+            _, late = await asyncio.wait(pending, timeout=max(0, deadline - loop.time()))
+            if late:
+                for task in _h2h_tasks | config.settling:
+                    task.cancel()
+                break
+        for game_id, match in config.game_control.matches.items():
+            owner = match['owner']
+            if owner is None or match['abandoned']:
+                continue
+            reason = match.get('settlement_issue')
+            if not reason and (match['started'] or match['control_ended']) and game_id not in owner.settled:
+                reason = 'settlement timeout' if pending else 'no final result'
+            if reason:
+                mode = getattr(match['casual'], 'mode', 'online_rated')
+                log(f'stop: unsettled {game_id} {mode}: {reason}')
+
+    # Bound both listeners together, including TLS close and web keep-alives.
+    closing = [asyncio.create_task(listener.wait_closed()) for listener in listeners]
+    _, late = await asyncio.wait(closing, timeout=CONNECTION_STOP_WAIT)
+    for task in late:
+        task.cancel()
 
 
 # ---------------------------------------------------------------- the account service's web API
@@ -16380,6 +16461,13 @@ def main():
     args = _command_args if __name__ == '__main__' else sys.argv[1:]
     cmd = args[0] if args else 'run'
     options = args[1:]
+    stop_file = None
+    for option in options:
+        name, _, path = option.partition('=')
+        if name == '--stop-file':
+            if cmd != 'run' or stop_file is not None or not Path(path).is_absolute():
+                sys.exit('usage: run --stop-file=<absolute path>')
+            stop_file = path
     roster_option = None
     if LAYOUT.install and '--collection=mine' in options:
         sys.exit('--collection=mine is development-only')
@@ -16466,6 +16554,13 @@ def main():
                 opts['log'] = next(option_iter, '')
                 if not opts['log'] or opts['log'].startswith('--'):
                     sys.exit('install layout: --log requires a path')
+        if stop_file:
+            try:
+                os.remove(stop_file)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                sys.exit(f'cannot clear --stop-file: {error}')
         if not os.path.exists(os.path.join(WORK, 'server.pem')):
             gen_certs()
         if 'log' not in opts:
@@ -16514,7 +16609,7 @@ def main():
             if _pvp.get('error'):
                 log(f'head-to-head disabled: {_pvp["error"]}')
             srv = await serve(BIND, PORT, log, opts)
-            web = await asyncio.start_server(lambda r, w: handle_web(r, w, log), BIND, WEB_PORT)
+            web = await asyncio.start_server(connection_handler(opts, handle_web, log), BIND, WEB_PORT)
             log(f'listening on {BIND}:{PORT} for {", ".join(HOSTS)}; ping every {opts["ping"]} s, '
                 f'replies: {opts["reply"]}; web API on http://{BIND}:{WEB_PORT}')
             if pvp:
@@ -16522,6 +16617,11 @@ def main():
                 log(f'head-to-head: pairing service {config.service[0]}:{config.service[1]} (from {BIND}), '
                     f'identity {config.identity}, descriptor '
                     f'{config.descriptor_address}:{config.descriptor_port}')
+            if stop_file:
+                while not os.path.isfile(stop_file):
+                    await asyncio.sleep(STOP_FILE_POLL)
+                await stop_service((srv, web), opts, pvp[1] if pvp else None, log)
+                return
             async with srv, web:
                 try:
                     await asyncio.gather(srv.serve_forever(), web.serve_forever())

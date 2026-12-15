@@ -1642,6 +1642,7 @@ class Config:
         # S6: TLS to a pairing service off this PC (OLSERVER_PVP_TLS_CA / OLSERVER_PVP_TLS_PIN).
         self.tls = tls
         self.shutting_down = False
+        self.settling = set()  # All connections, including watchers detached by a later search.
         self.ticket = ticket                    # ticket-shaped subrecord bytes for the descriptor
         self.descriptor_address, self.descriptor_port = descriptor_address, descriptor_port
         self.poll, self.list_every = poll, list_every
@@ -2306,6 +2307,8 @@ class Matcher:
 
     async def on_invite(self, body):
         """The challenger waits in the private queue. The invitee's search accepts it."""
+        if self.cfg.shutting_down:
+            return
         desk = self.friend_desk()
         if desk is None or self.cfg.control != CONTROL_STOCK:
             await self.refuse_friend_search('friend play is unavailable on this connection')
@@ -2342,7 +2345,8 @@ class Matcher:
             self.friend_search_stop.clear()
             self.result_sent = False
             await self.send('olChallengeMatchingStatus', bytes(12), 'DD Friend: searching')
-            self.task = asyncio.create_task(self.search_friend(req, desk, engaged, key))
+            if not self.cfg.shutting_down:
+                self.task = asyncio.create_task(self.search_friend(req, desk, engaged, key))
 
     async def open_friend_match(self, identity, role, settings):
         """Keep the token long enough to release a private game if the search is cancelled."""
@@ -2435,6 +2439,8 @@ class Matcher:
                 desk.retiring[engaged['game']] = time.monotonic() + FRIEND_REPLY_GRACE
 
     async def on_request(self, body):
+        if self.cfg.shutting_down:
+            return
         self.searches += 1
         ranked_checked = self.arena_menu.clock() < self.arena_menu.ranked_check_until
         self.arena_menu.ranked_check_until = 0.0
@@ -2493,7 +2499,8 @@ class Matcher:
             async with desk.lock:
                 await self.friend_release(desk)
         self.result_sent = False
-        self.task = asyncio.create_task(self.search(req))
+        if not self.cfg.shutting_down:
+            self.task = asyncio.create_task(self.search(req))
 
     async def on_cancel(self, body):
         self.log(f'H2H cancel ({body.hex(" ")})')
@@ -2518,10 +2525,16 @@ class Matcher:
                     await self.friend_end_note(desk, engaged, case, u32(case))
 
     async def close(self):
+        if self.cfg.shutting_down and self.task is not None:
+            self.task.cancel()
         if self.friend_task is not None:
             self.friend_stop.set()
             await self.friend_task
         game = self.game
+        if self.cfg.shutting_down and self.result_sent and self.cfg.control == CONTROL_STOCK:
+            # Leave the pairing game for the peer. The control stream owns the final
+            # report and a passive watch here could race its POST with no record.
+            return
         if (game is not None and self.result_sent and game[0] not in self.settled
                 and self.cfg.control == CONTROL_STOCK):
             self.cfg.game_control.check_progress(game[0])
@@ -2543,7 +2556,7 @@ class Matcher:
                 task.cancel()
             self.log(f'pairing: game {game[0][:8]} left for the other side to settle (game connection closed)')
             if not self.watch_casual_end(game) and (self.settling is None or self.settling.done()):
-                self.settling = asyncio.create_task(self.watch_settlement(game, None))
+                self.settling = self.start_watch(game, None)
             return
         await self.stop('game connection closed')
 
@@ -2773,6 +2786,8 @@ class Matcher:
 
     async def offer_fixture(self, game_id, peer_role, relay, peer_name='Player', participants=None):
         """Publish the match for the runtime and wait briefly until it holds it."""
+        if self.cfg.shutting_down:
+            raise asyncio.CancelledError
         if not self.cfg.fixtures:
             return None
         host = resolve_relay_host(relay.get('host')) if isinstance(relay, dict) else None
@@ -2944,6 +2959,8 @@ class Matcher:
         body = match_result(True, host_id, (0, 0, 0, 0, 0), gid, [row], session)
         if ids is not None:
             await self.finish_friend_challenge(req)
+        if self.cfg.shutting_down:
+            return False
         self.result_sent = True
         await self.send('olChallengeMatchResult', body,
                         f'olChallengeMatchResult (opponent {peer_name}, id {opponent:#018x}, team {team:#x}, '
@@ -2959,6 +2976,12 @@ class Matcher:
             return True
         return False
 
+    def start_watch(self, game, report, settlement=None, record=None, casual=None):
+        task = asyncio.create_task(self.watch_settlement(game, report, settlement, record, casual))
+        self.cfg.settling.add(task)
+        task.add_done_callback(self.cfg.settling.discard)
+        return task
+
     def start_casual_watch(self, game, casual, report=None, settlement=None, record=None):
         game_id = game[0]
         task = self.casual_watches.get(game_id)
@@ -2966,7 +2989,7 @@ class Matcher:
             if report is None:
                 return
             task.cancel()  # Replace a passive watch with the final local report.
-        task = asyncio.create_task(self.watch_settlement(game, report, settlement, record, casual))
+        task = self.start_watch(game, report, settlement, record, casual)
         self.casual_watches[game_id] = task
 
         def forget(done):
@@ -3008,8 +3031,10 @@ class Matcher:
         if report is None:
             self.log(f'result {match_id[:8]}: the last score record has no final outcome '
                      f'({(record or {}).get("outcome", "none")!r}); nothing reported')
-            if casual is not None:
+            if casual is not None and not self.cfg.shutting_down:
                 self.start_casual_watch(game, casual, record=record)
+            elif match is not None and self.cfg.shutting_down:
+                match['settlement_issue'] = 'no local final result'
             return
         attempts = 3 if casual is not None or report['reason'] == 'finished' else 1
         for attempt in range(attempts):
@@ -3028,7 +3053,7 @@ class Matcher:
         if casual is not None:
             self.start_casual_watch(game, casual, report, settlement, record)
         elif self.settling is None or self.settling.done():
-            self.settling = asyncio.create_task(self.watch_settlement(game, report, settlement, record, casual))
+            self.settling = self.start_watch(game, report, settlement, record, casual)
 
     async def watch_settlement(self, game, report, settlement=None, record=None, casual=None):
         """Wait for the match's settlement, keep it once, then (as a reporter) delete the game."""
@@ -3074,6 +3099,9 @@ class Matcher:
         if (view['mode'] == FRIEND_MODE and outcome == 'no_contest' and settlement.get('final') is True
                 and settlement.get('decided_by') in ('friendly_quit', 'friendly_quit_on')):
             self.log('DD Friend: friendly quit, no rewards or rating change')
+        match = self.cfg.game_control.matches.get(game_id, {})
+        if outcome == 'unconfirmed' or (view['mode'] == FRIEND_MODE and settlement.get('final') is not True):
+            match['settlement_issue'] = 'no final verdict'
         if self.cfg.on_settled is not None:
             attempts = 3 if view['mode'] == BR_MODE else 1
             for attempt in range(attempts):
@@ -3085,12 +3113,15 @@ class Matcher:
                     if attempt + 1 < attempts:
                         await asyncio.sleep(0.25)
             else:
+                match['settlement_issue'] = 'local save failed'
                 if view['mode'] == BR_MODE:
                     return view  # Hold the fixture after a failed local save.
         self.settled.add(game_id)
+        # The delay before DELETE is for the peer. It must not hold up a local stop.
+        self.cfg.settling.discard(asyncio.current_task())
         if self.cfg.game_control.matches.get(game_id, {}).get('control_ended'):
             self.release_control(game_id)
-        if (report is not None and outcome != 'unconfirmed'
+        if (not self.cfg.shutting_down and report is not None and outcome != 'unconfirmed'
                 and self.game is not None and self.game[0] == game_id):
             await asyncio.sleep(SETTLE_LINGER)
             if self.game is not None and self.game[0] == game_id:

@@ -41,6 +41,24 @@ A missing record, a game folder that has moved, or missing reply files or table 
 
 Without `--install` the file uses the folder layout of the development tree it was written in; that mode is for development only.
 
+## Launcher arguments
+
+For online Play, pass `--stop-file=<absolute path>` as one argument to `run`. Choose a dedicated
+file outside the runtime. Long Windows paths with the `\\?\` prefix work. The server deletes a
+leftover file before listening. A relative, empty, repeated or split argument, or a failure to
+clear the file, exits with code 1. Omit it for Prepare and all other commands.
+
+After the listeners are ready, create the file to request a stop. The server checks once a
+second and ignores the contents. It closes both listeners, refuses new matches and searches,
+and gives pending reports and settlement polls up to 45 seconds together. It exits with code 0
+as soon as shutdown completes, within 65 seconds of the request. Allow the full budget before
+terminating the process. Without the argument there is no file watcher.
+
+Online Rated, DD Casual, DD Friend, Ranked, Events and Battle Royale keep their normal result
+and reward rules. Each match ID can pay once. Friend requires a final verdict and a local
+record. Pending Casual results pay nothing. Exit code 0 confirms shutdown even if a result
+remains unresolved. Check the server log for `stop: unsettled` with the match ID, mode and reason.
+
 ## Diamond Dynasty Play vs. Friends
 
 Add `"dd_friend"` to the `modes` array in the enabled `pvp.json` beside the installed server.
