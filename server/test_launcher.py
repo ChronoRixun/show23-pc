@@ -1,6 +1,8 @@
 """Launcher arguments with disposable profiles and synthetic loopback traffic."""
 
 import asyncio
+import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -186,3 +188,76 @@ class Launcher(unittest.TestCase):
             self.assertFalse(self.listener.is_serving())
 
         self.launch(ready, f'--stop-file={self.stop}')
+
+    def installed(self, enabled=True):
+        runtime = self.root / 'server'
+        runtime.mkdir()
+        (runtime / 'pvp_match.py').write_bytes(Path(pm.__file__).read_bytes())
+        (runtime / 'pin.txt').write_text('a' * 64, encoding='ascii')
+        settings = dict(enabled=enabled, modes=[pm.FRIEND_MODE, pm.BR_MODE], service_host='127.0.0.1',
+                        service_port=1, certificate_pin_file='pin.txt')
+        (runtime / 'pvp.json').write_text(json.dumps(settings), encoding='utf-8')
+        (self.root / 'emulator').mkdir()
+        (self.root / 'emulator' / 'bb-probe.exe').write_bytes(b'synthetic')
+        server = self.server
+        server._pvp.clear()
+        server.HERE = str(runtime)
+        server.LAYOUT = server.LAYOUT._replace(
+            install=str(self.root), work=server.WORK, update=None,
+            executables=(json.dumps(dict(sha256='b' * 64, size=1)),))
+        name = patch.dict(os.environ, BB_USER_NAME='HomeCopy')
+        name.start()
+        self.addCleanup(name.stop)
+        return server
+
+    def test_online_off_overrides_enabled_install_and_survives_reload(self):
+        server = self.installed()
+
+        async def ready():
+            self.assertIsNone(server.pvp_setup())
+            self.assertFalse((self.root / 'pvp-friend-key').exists())
+            reader, writer = await asyncio.open_connection(*self.address)
+            try:
+                writer.write(ol.chunk(ol.frame('olChallengeRequestMatchH2H', b'')))
+                writer.write(ol.chunk(ol.frame('olQueryService', b'')))
+                _, reply = await ol.read_chunk(reader)
+                self.assertEqual(int.from_bytes(reply[4:8], 'little'), ol.IDS['olServiceAnswer'])
+                self.assertTrue(any('olChallengeRequestMatchH2H (no answer known)' in s for s in self.logs))
+            finally:
+                writer.close()
+                await writer.wait_closed()
+            self.stop.touch()
+
+        self.launch(ready, '--online=off', f'--stop-file={self.stop}')
+        self.assertIn('Battle Royale is disabled', server.br_reply('arena_gauntlet.view', {})[0])
+        server._reload['mtime'] = -1
+        live = server.live_module()
+        self.assertIsNotNone(live, server._reload['note'])
+        live.HERE = server.HERE
+        self.assertIsNone(live.pvp_setup())
+
+    def test_friend_env_uses_install_by_default_and_fails_when_off(self):
+        server = self.installed()
+        with (patch.object(sys, 'argv', ['olserver.py', 'friend-runtime-env']),
+              patch.object(sys, 'stdout', new_callable=io.StringIO) as output):
+            server.main()
+            self.assertIn('BB_LOCAL_ACCOUNT_ID=', output.getvalue())
+            self.assertIn('BB_USER_NAME=HomeCopy', output.getvalue())
+            self.assertTrue(server.br_enabled())
+            output.seek(0)
+            output.truncate()
+            sys.argv.append('--online=off')
+            with self.assertRaisesRegex(SystemExit, 'enable dd_friend'):
+                server.main()
+            self.assertEqual(output.getvalue(), '')
+            self.assertIsNone(server.pvp_setup())
+
+    def test_no_online_value_can_enable_a_disabled_install(self):
+        server = self.installed(enabled=False)
+        self.assertIsNone(server.pvp_setup())
+        for option in ('--online=on', '--online=', '--online=OFF', '--online', '--online=auto'):
+            with (self.subTest(option=option), patch.object(sys, 'argv', ['olserver.py', 'run', option]),
+                  patch.object(server, 'Log', side_effect=AssertionError('accepted invalid online option'))):
+                with self.assertRaisesRegex(SystemExit, '--online=off'):
+                    server.main()
+        self.assertIsNone(server.pvp_setup())

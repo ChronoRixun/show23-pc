@@ -59,6 +59,14 @@ and reward rules. Each match ID can pay once. Friend requires a final verdict an
 record. Pending Casual results pay nothing. Exit code 0 confirms shutdown even if a result
 remains unresolved. Check the server log for `stop: unsettled` with the match ID, mode and reason.
 
+Pass `--online=off` to `run` to disable online play for that process, even when
+`server/pvp.json` has `"enabled": true`. The file stays unchanged. Pairing and friend presence
+stay off, searches go unanswered, and Battle Royale returns its usual disabled error. With the
+same flag, `friend-runtime-env` prints no account settings and exits 1. Without the flag,
+both commands use their usual configuration. An enabled Friend setup prints the two environment
+values and exits 0. Only the single argument `--online=off` is valid. Other values, including
+`--online=on`, are usage errors (exit 1). The launcher cannot enable a disabled installation.
+
 ## Diamond Dynasty Play vs. Friends
 
 Add `"dd_friend"` to the `modes` array in the enabled `pvp.json` beside the installed server.

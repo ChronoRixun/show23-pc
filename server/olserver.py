@@ -11092,6 +11092,7 @@ def live_module():
             module._INHERITED_LAYOUT = LAYOUT
             spec.loader.exec_module(module)
             module.GAME_STAT_DIAGNOSTICS = GAME_STAT_DIAGNOSTICS
+            module.ONLINE_OFF = ONLINE_OFF
             module.active_title_content()
             module.ACCOUNT_ID, module.USER_NAME, module.MINI_OWNERS = ACCOUNT_ID, USER_NAME, MINI_OWNERS
             module.COLLECTION, module.ROSTER_SOURCE = COLLECTION, ROSTER_SOURCE
@@ -13903,14 +13904,17 @@ def h2h_options_xml(innings, difficulty):
     return mini_xml(response)
 GAMECONTROL_ANSWERS = {'denied': 'olGameSessionDenied', 'end': 'olGameSessionEnd', 'closed': 'olGameSessionClosed'}
 
-# Installed head-to-head uses only the opt-in in pvp.json beside this file. The environment-based
-# pairing configuration remains available for development runs.
+# Installed head-to-head requires the opt-in in pvp.json beside this file.
+# The launcher can disable pairing for this process, including development runs.
+ONLINE_OFF = False
 _pvp = {}
 
 
 def pvp_setup():
     """(module, config) for the head-to-head search, or None when it is off."""
     global ACCOUNT_ID, USER_NAME, MINI_OWNERS
+    if ONLINE_OFF:
+        return None
     if 'config' not in _pvp:
         _pvp['config'] = None
         config_path = Path(HERE) / 'pvp.json'
@@ -16457,17 +16461,24 @@ def log_missing_derived(log):
 
 
 def main():
-    global CARD_SOURCE, ROSTER_SOURCE, STATE_FILE
+    global CARD_SOURCE, ROSTER_SOURCE, STATE_FILE, ONLINE_OFF
     args = _command_args if __name__ == '__main__' else sys.argv[1:]
     cmd = args[0] if args else 'run'
     options = args[1:]
     stop_file = None
+    ONLINE_OFF = False
     for option in options:
         name, _, path = option.partition('=')
         if name == '--stop-file':
             if cmd != 'run' or stop_file is not None or not Path(path).is_absolute():
                 sys.exit('usage: run --stop-file=<absolute path>')
             stop_file = path
+        elif name == '--online':
+            if cmd not in ('run', 'friend-runtime-env') or option != '--online=off' or ONLINE_OFF:
+                sys.exit('usage: run or friend-runtime-env with --online=off')
+            ONLINE_OFF = True
+    if ONLINE_OFF:
+        options.remove('--online=off')
     roster_option = None
     if LAYOUT.install and '--collection=mine' in options:
         sys.exit('--collection=mine is development-only')
@@ -16493,7 +16504,7 @@ def main():
         sys.exit(load_adjacent('manual_mode').play_cli(LAYOUT, __file__, options, (PORT, WEB_PORT)))
     elif cmd == 'friend-runtime-env':
         if options or not LAYOUT.install:
-            sys.exit('usage: friend-runtime-env --install <folder>')
+            sys.exit('usage: friend-runtime-env --install <folder> [--online=off]')
         setup = pvp_setup()
         if setup is None or setup[1].friend is None:
             sys.exit(_pvp.get('error') or 'enable dd_friend in the installed server\'s pvp.json')
