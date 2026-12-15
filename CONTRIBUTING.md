@@ -2,7 +2,7 @@
 
 This repository holds the native engine, local Diamond Dynasty server and, on Beta, the head-to-head pairing and relay service. Launcher UI and setup changes belong in the [launcher repository](https://github.com/ChronoRixun/show-pc-launcher). You can contribute code, documentation, a reproducible bug report or test results. Reports in any language are welcome.
 
-Use `stable-0.2` for Stable and `main` for Beta. Open a PR against each branch for a fix that applies to both. Link the two PRs and test each branch separately. For a Beta-only change, target `main` and explain which Beta feature it affects.
+Use `stable-0.3` for Stable and `main` for Beta. Open a PR against each branch for a fix that applies to both. Link the two PRs and test each branch separately. For a Beta-only change, target `main` and explain which Beta feature it affects.
 
 ## Send a pull request
 
@@ -74,7 +74,7 @@ For setup help, mod questions and discussion, join [The Show PC Community on Dis
 
 ## Resumen en español
 
-Puedes informar de errores y hacer preguntas en español. Para un arreglo que sirve en ambas versiones, abre un PR hacia `stable-0.2` (Stable) y otro hacia `main` (Beta). Enlaza los dos.
+Puedes informar de errores y hacer preguntas en español. Para un arreglo que sirve en ambas versiones, abre un PR hacia `stable-0.3` (Stable) y otro hacia `main` (Beta). Enlaza los dos.
 Crea un fork y una rama para tu cambio. Ejecuta las pruebas aplicables y el control de contenido (`--staged` y `--all`) antes de abrir el PR. Tu contribución conserva tu nombre y aparece en el registro de cambios.
 
 Este repositorio acepta código y documentación. Mantén los archivos del juego, originales o modificados, fuera de los PR, las incidencias y sus archivos adjuntos. Esto incluye los paquetes de mods creados a partir de archivos del juego. Tampoco adjuntes volcados, claves ni datos personales. En un reporte público puedes adjuntar una captura recortada que muestre el fallo y unas líneas del registro, con los datos personales ocultos. Para pedir ayuda, entra en [el Discord de la comunidad](https://discord.gg/uJ729Q9TYJ).
