@@ -6,7 +6,7 @@ These instructions apply to work in this repository and to pull-request review.
 
 Start with [README.md](README.md), [engine/README.md](engine/README.md), [server/README.md](server/README.md), [architecture](docs/architecture.md), [protocol](docs/protocol.md) and [publishing rules](docs/publishing-rules.md). On `main`, also read `pvp-service/README.md` before changing pairing, relay or results. Follow the paths on the branch you are changing.
 
-Use `stable-0.2` for Stable and `main` for Beta. Open a PR against each branch for a fix that applies to both. Link the two PRs and test each branch separately. For a Beta-only change, target `main` and explain which Beta feature it affects. Preserve source credits, third-party notices and licence boundaries.
+Use `stable-0.3` for Stable and `main` for Beta. Open a PR against each branch for a fix that applies to both. Link the two PRs and test each branch separately. For a Beta-only change, target `main` and explain which Beta feature it affects. Preserve source credits, third-party notices and licence boundaries.
 
 ## Content and privacy
 
