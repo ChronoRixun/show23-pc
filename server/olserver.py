@@ -15866,6 +15866,8 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 await matcher[0].on_chat(body)
             elif name == 'olChallengeRequestMatchInvite' and not game_control[0] and (h2h := head_to_head()):
                 await h2h.on_invite(body)
+            elif name == 'olChallengeUdsInfo':
+                log(f'[c{cid}] <- {name}: {len(body)} bytes')
             elif name in ('olChallengeRequestMatchH2H', 'olChallengeCancelRequest') and (h2h := head_to_head()):
                 if name == 'olChallengeRequestMatchH2H':
                     log(f'[c{cid}] <- {name} ({len(body)} bytes): {hexdump(body, len(body))}')

@@ -27,8 +27,8 @@ from pvp_service.service import PairingService
 FRIEND_MODE = 'dd_friend'
 FRIEND_REQUEST = 'player.mlbts_get_friend_list'
 CHAT_BASE = 0x75396bd4
-STOCK_OPTIONS = {90: 1, 83: 9, 81: 2, 82: 2, 84: 1, 104: 0, 85: 1, 86: 1, 91: 0, 9: 2, 10: 0,
-                 87: 0, 88: 0, 89: 1}
+STOCK_OPTIONS = {93: 1, 86: 9, 84: 2, 85: 2, 87: 1, 107: 0, 88: 1, 89: 1, 94: 0, 9: 2, 10: 0,
+                 90: 0, 91: 0, 92: 1}
 
 
 def challenge(account, peer, key, **options):
@@ -36,7 +36,7 @@ def challenge(account, peer, key, **options):
     values = {**STOCK_OPTIONS, **{int(option): value for option, value in options.items()}}
     tail = bytes(18) + struct.pack('<I', len(values))
     tail += b''.join(struct.pack('<II', value, option) for option, value in values.items())
-    tail += bytes((25 - len(values)) * 8 + 4) + b'\x10' + bytes(16)
+    tail += bytes((25 - len(values)) * 8 + 4)
     return bytes(ol.Writer().string('GameName').u64(account).string('PS4').u8(1).u64(peer).u32(0)
                  .u64(account).u32(0).u8(9).u8(0).u64(peer).string('Friend').string('NSW').string('')
                  .raw(key).raw(tail).b)
@@ -59,21 +59,60 @@ def invite_search(client, peer, key, *, park=7, little_endian=False):
 
 
 class FriendCodecs(unittest.TestCase):
+    def test_show23_each_selectable_value_and_first_outside(self):
+        for option, first, last in ((86, 1, 9), (84, 0, 4), (85, 0, 4), (87, 0, 4), (107, 0, 1),
+                                    (88, 0, 1), (89, 0, 2), (94, 0, 1), (9, 0, 2), (10, 0, 1),
+                                    (90, 0, 1), (91, 0, 1)):
+            for value in range(last + 2):
+                with self.subTest(option=option, value=value):
+                    payload = challenge(ol.ACCOUNT_ID, 51, bytes(range(16)), **{str(option): value})
+                    if first <= value <= last:
+                        self.assertIn((value, option), pm.challenge_options(payload[-226:]))
+                    else:
+                        with self.assertRaises(pm.ChallengeRefused):
+                            pm.challenge_options(payload[-226:])
+
+    def test_show23_locked_rows_name_the_refused_setting(self):
+        for option, name in ((93, 'Game Mode'), (92, 'Presentation Mode')):
+            for value in (0, 2):
+                with self.subTest(option=option, value=value):
+                    payload = challenge(ol.ACCOUNT_ID, 51, bytes(range(16)), **{str(option): value})
+                    with self.assertRaisesRegex(pm.ChallengeRefused, name):
+                        pm.challenge_options(payload[-226:])
+
+    def test_show23_malformed_tail_reasons(self):
+        tail = challenge(ol.ACCOUNT_ID, 51, bytes(range(16)))[-226:]
+        for offset, word, reason in ((18, 13, 'count 13'), (26, 999, 'unknown option 999'),
+                                     (34, 93, 'duplicate option 93'), (22, 256, 'value 256'),
+                                     (134, 1, 'unused slot 14'), (222, 1, 'final word')):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                pm.challenge_options(tail[:offset] + struct.pack('<I', word) + tail[offset + 4:])
+        with self.assertRaisesRegex(ValueError, '243 bytes'):
+            pm.challenge_options(tail + b'\x10' + bytes(16))
+
+    def test_show23_delivery_restores_widget_order(self):
+        original = challenge(ol.ACCOUNT_ID, 51, bytes(range(16)))
+        tail = original[-226:]
+        # Swap the first two complete pairs. The review screen reads these values by position.
+        shuffled = original[:-226] + tail[:22] + tail[30:38] + tail[22:30] + tail[38:]
+        _, rebuilt = pm.deliver_challenge(shuffled, 'HomeCopy', 61, 51, 'NSW')
+        self.assertEqual(rebuilt['rest'], tail)
+
     def test_class_one_challenge_is_rebuilt_with_the_selected_accounts(self):
         key = bytes(range(16))
-        original = challenge(ol.ACCOUNT_ID, 51, key, **{'83': 3, '86': 2, '9': 1, '10': 1})
+        original = challenge(ol.ACCOUNT_ID, 51, key, **{'86': 3, '89': 2, '9': 1, '10': 1})
         delivered, rebuilt = pm.deliver_challenge(original, 'HomeCopy#abcdefgh', 61, 51, 'NSW',
                                                   local_account=ol.ACCOUNT_ID, local_name='AwayCopy')
         self.assertEqual((rebuilt['sender'], rebuilt['peer'], rebuilt['uuid']), (61, ol.ACCOUNT_ID, key))
         self.assertEqual((rebuilt['id_a'], rebuilt['id_b']), (ol.ACCOUNT_ID, 61))
         self.assertEqual(rebuilt['word_a'], bytes(4))
-        self.assertIn((2, 86), pm.challenge_options(rebuilt['rest']))
+        self.assertIn((2, 89), pm.challenge_options(rebuilt['rest']))
         self.assertEqual(pm.decode_friend_note(pm.encode_friend_note(0, delivered)), (0, delivered))
         self.assertIsNone(pm.decode_friend_note('invalid!'))
         with self.assertRaises(ValueError):
             pm.deliver_challenge(original[:-1], 'HomeCopy', 61, 51, 'NSW')
         with self.assertRaises(pm.ChallengeRefused):
-            pm.deliver_challenge(challenge(ol.ACCOUNT_ID, 51, key, **{'90': 2}), 'HomeCopy', 61, 51, 'NSW')
+            pm.deliver_challenge(challenge(ol.ACCOUNT_ID, 51, key, **{'93': 2}), 'HomeCopy', 61, 51, 'NSW')
 
     def test_reused_name_shows_both_marks_and_met_players_are_scoped_to_service(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -214,6 +253,75 @@ class FriendPresenceRetry(unittest.IsolatedAsyncioTestCase):
 
     def test_friend_names_use_caseless_matching(self):
         self.assertEqual(pm.name_key(' Straße '), pm.name_key('STRASSE'))
+
+
+class FriendSettings(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        cfg = pm.Config(('127.0.0.1', 1), {'title': pm.TITLE}, 'GameName', '127.0.0.1', b'', '127.0.0.1', 10000)
+        self.desk = cfg.friend = pm.FriendDesk('f' * 32, 'localhost')
+        self.logs = []
+        self.matcher = self.desk.owner = pm.Matcher(cfg, AsyncMock(), self.logs.append)
+        self.desk.presence = ('a' * 32, 'token')
+        self.desk.rows = pm.presence_rows([{'tag': '1' * 16, 'presence_id': '2' * 32, 'name': 'Peer'}],
+                                          self.desk.friend_id, self.desk.account_base)
+        self.peer, = self.desk.rows
+        self.key = bytes(range(16))
+        self.matcher.call = AsyncMock(side_effect=[
+            (201, {'game_id': 'c' * 32, 'host_token': 'host', 'code': 'ABCDEF'}), (200, {'delivered': True})])
+
+    async def send_challenge(self, payload):
+        await self.matcher.on_chat(chat_body(self.desk.account, self.peer, 0, payload))
+
+    async def test_stock_knock_and_delivery_preserve_nine_innings(self):
+        payload = challenge(self.desk.account, self.peer, self.key)
+        await self.send_challenge(payload)
+        self.assertEqual(self.desk.engaged['innings'], 9)
+        case, note = pm.decode_friend_note(self.desk.engaged['outgoing'])
+        self.assertEqual(case, 0)
+        delivered, _ = pm.deliver_challenge(note, 'Home', self.desk.account, self.peer, 'NSW',
+                                            local_account=self.peer)
+        tail = pm.parse_challenge(delivered)['rest']
+        self.assertEqual(tail, payload[-226:])
+        self.assertEqual(pm.challenge_innings(tail), 9)
+        self.assertIn('DD Friend: own challenge settings: stock', self.logs)
+
+    async def test_own_settings_log_only_changed_rows(self):
+        await self.send_challenge(challenge(self.desk.account, self.peer, self.key, **{'86': 3, '89': 2}))
+        self.assertIn('DD Friend: own challenge settings: Innings (86) = 3, Hot Zones (89) = 2', self.logs)
+        self.assertEqual(self.desk.engaged['innings'], 3)
+
+    async def test_bad_settings_return_unavailable_before_pairing(self):
+        stock = challenge(self.desk.account, self.peer, self.key)
+        for payload, reason in ((challenge(self.desk.account, self.peer, self.key, **{'93': 0}), 'Game Mode (93)'),
+                                (stock[:-1], '225 bytes')):
+            with self.subTest(reason=reason):
+                self.matcher.call = AsyncMock(return_value=(503, {}))
+                self.matcher.send.reset_mock()
+                self.logs.clear()
+                await self.send_challenge(payload)
+                self.matcher.call.assert_not_called()
+                self.assertIsNone(self.desk.engaged)
+                self.matcher.send.assert_awaited_once()
+                self.assertEqual(pm.parse_chat(self.matcher.send.await_args.args[1])['case'], pm.CHAT_UNAVAILABLE)
+                line, = self.logs
+                self.assertTrue(line.startswith('DD Friend: own challenge settings: '))
+                self.assertIn(reason, line)
+                self.assertTrue(line.endswith('tail=' + payload[len(stock) - 226:].hex()))
+                self.assertNotIn('GameName', line)
+                self.assertNotIn(str(self.desk.account), line)
+
+    async def test_invitee_logs_only_the_bad_tail(self):
+        game = 'c' * 32
+        engaged = self.desk.engaged = dict(role='invitee', game=(game, 'signal'), knock=game, peer=self.peer, uuid=None,
+                                          peer_name='Peer', friend_id='1' * 16, presence_id='2' * 32, block=None)
+        payload = challenge(self.peer, self.desk.account, self.key)[:-1]
+        await self.matcher.friend_receive_note(self.desk, engaged, pm.CHAT_CHALLENGE, payload)
+        self.assertIsNone(self.desk.engaged)
+        self.matcher.send.assert_not_called()
+        line, = self.logs
+        self.assertIn('225 bytes', line)
+        self.assertIn('tail=' + payload[-225:].hex(), line)
+        self.assertNotIn(self.key.hex(), line)
 
 
 class FriendSearchLifecycle(unittest.IsolatedAsyncioTestCase):
@@ -539,6 +647,13 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
 
         return await asyncio.wait_for(read(), 5)
 
+    async def test_uds_info_logs_size_without_reply(self):
+        client, _, logs = await self.copy('HomeCopy')
+        await client.send('olChallengeUdsInfo', bytes(12))
+        await client.send('olQueryService', b'')
+        await client.receive('olServiceAnswer')
+        self.assertTrue(any(line.endswith('<- olChallengeUdsInfo: 12 bytes') for line in logs))
+
     async def test_default_modes_leave_friend_requests_empty(self):
         client, cfg, _ = await self.copy('Solo', enabled=False)
         self.assertNotIn(FRIEND_MODE, cfg.modes)
@@ -614,7 +729,7 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
 
     async def test_challenge_decline_and_withdraw(self):
         (home, _, account_a), (away, _, account_b) = await self.challenge_copies()
-        key = await self.begin_challenge(home, account_b, 1, **{'84': 2})
+        key = await self.begin_challenge(home, account_b, 1, **{'87': 2})
         delivered = await self.expect_chat(away, account_a, 0)
         self.assertIn(key, delivered)
         self.assertEqual(ol.Reader(delivered).string(), 'HomeCopy')
@@ -628,8 +743,10 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
 
     async def test_unavailable_settings_and_expiry(self):
         (home, cfg_home, account_a), (away, cfg_away, account_b) = await self.challenge_copies()
-        await self.begin_challenge(home, account_b, 3, **{'90': 2})
+        key = await self.begin_challenge(home, account_b, 3, **{'93': 2})
+        await home.send('olChallengeRequestMatchInvite', invite_search(home, account_b, key))
         await self.expect_chat(home, account_b, 8)
+        self.assertEqual((await home.receive('olChallengeMatchResult'))[0], 0)
         self.assertEqual(cfg_away.friend.snubbed, {})
 
         await self.begin_challenge(home, account_b, 4)
@@ -674,7 +791,7 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
         (home, cfg_home, account_a), (away, cfg_away, account_b) = await self.challenge_copies()
         for client, cfg, first in ((home, cfg_home, 100), (away, cfg_away, 200)):
             self.install_squad(client.server, cfg, first)
-        key = await self.begin_challenge(home, account_b, 6, **{'83': 3})
+        key = await self.begin_challenge(home, account_b, 6, **{'86': 3})
         await self.expect_chat(away, account_a, 0)
 
         # A stale invite never enters a queue or replaces the current challenge.

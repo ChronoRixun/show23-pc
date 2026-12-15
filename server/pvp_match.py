@@ -1057,54 +1057,94 @@ def build_challenge(c):
             + u64(c['peer']) + c['peer_name'] + c['peer_platform'] + c['third'] + c['uuid'] + c['rest'])
 
 
-# Class 1 tail: address, option count and fixed array, zero word, and a tagged 16-byte block.
+# Show 23 1.00 class 1 writer 0xb90bc0 ends after the word following the fixed array.
+# The setup at 0xb8f940 uses group 20 and maps its rows to IDs in the table at 0x2dd3790.
 CHALLENGE_CLASS = 1
 CHALLENGE_ADDRESS, CHALLENGE_SLOTS = 18, 25
-CHALLENGE_REST = CHALLENGE_ADDRESS + 4 + CHALLENGE_SLOTS * 8 + 4 + 17
-CHALLENGE_INNINGS = 83
-CHALLENGE_OPTION_VALUES = {90: {1}, 83: range(1, 10), 81: range(5), 82: range(5), 84: range(5),
-                           104: range(2), 85: range(2), 86: range(3), 91: range(2), 9: range(3),
-                           10: range(2), 87: range(2), 88: range(2), 89: {1}}
-CHALLENGE_OPTION_NAMES = {90: 'Game Mode', 83: 'Innings', 81: 'Hitting Difficulty', 82: 'Pitching Difficulty',
-                          84: 'Guess Pitch', 104: 'Quick Counts', 85: 'Strike Zone', 86: 'Hot Zones',
-                          91: 'Balks', 9: 'Umpire Accuracy', 10: 'Umpire Close Plays', 87: 'Ejections',
-                          88: 'Injuries', 89: 'Presentation Mode'}
+CHALLENGE_REST = CHALLENGE_ADDRESS + 4 + CHALLENGE_SLOTS * 8 + 4
+CHALLENGE_INNINGS = 86
+CHALLENGE_ROWS = {  # ID: (name, stock, allowed values) in screen order
+    93: ('Game Mode', 1, {1}),
+    CHALLENGE_INNINGS: ('Innings', 9, range(1, 10)),
+    84: ('Hitting Difficulty', 2, range(5)),
+    85: ('Pitching Difficulty', 2, range(5)),
+    87: ('Guess Pitch', 1, range(5)),
+    107: ('Quick Counts', 0, range(2)),
+    88: ('Strike Zone', 1, range(2)),
+    89: ('Hot Zones', 1, range(3)),
+    94: ('Balks', 0, range(2)),
+    9: ('Umpire Accuracy', 2, range(3)),
+    10: ('Umpire Close Plays', 0, range(2)),
+    90: ('Ejections', 0, range(2)),
+    91: ('Injuries', 0, range(2)),
+    92: ('Presentation Mode', 1, {1}),
+}
 
 
-class ChallengeRefused(ValueError):
+class ChallengeSettingsError(ValueError):
+    """Include only the bytes after the UUID in local diagnostics on either side."""
+
+    def __init__(self, reason, rest):
+        super().__init__(f'{reason}, tail={rest.hex()}')
+
+
+class ChallengeRefused(ChallengeSettingsError):
     """The challenge is readable and carries an unsupported setting."""
 
 
 def challenge_options(rest):
     if len(rest) != CHALLENGE_REST:
-        raise ValueError('challenge tail has an unknown size')
+        raise ChallengeSettingsError(f'challenge tail has {len(rest)} bytes, expected {CHALLENGE_REST}', rest)
     count, = struct.unpack_from('<I', rest, CHALLENGE_ADDRESS)
+    if count != len(CHALLENGE_ROWS):
+        raise ChallengeSettingsError(f'option count {count}, expected {len(CHALLENGE_ROWS)}', rest)
     first = CHALLENGE_ADDRESS + 4
     last = first + 8 * CHALLENGE_SLOTS
     pairs = tuple(struct.iter_unpack('<II', rest[first:last]))
     used = pairs[:count]
-    if (count != len(CHALLENGE_OPTION_VALUES) or any(pair != (0, 0) for pair in pairs[count:])
-            or set(option for _, option in used) != CHALLENGE_OPTION_VALUES.keys()):
-        raise ValueError('challenge carries unknown, repeated or missing options')
-    if rest[last + 4] != 0x10 or any(value > 0xff for value, _ in used):
-        raise ValueError('challenge contains an invalid option or block')
+    for index, pair in enumerate(pairs[count:], count):
+        if pair != (0, 0):
+            raise ChallengeSettingsError(f'nonzero unused slot {index}', rest)
+    if any(rest[last:]):
+        raise ChallengeSettingsError('nonzero final word', rest)
+    # Check the complete structure before treating a bad setting as a readable refusal.
+    values = {}
     for value, option in used:
-        if value not in CHALLENGE_OPTION_VALUES[option]:
-            raise ChallengeRefused(f'{CHALLENGE_OPTION_NAMES[option]} ({option}) has value {value}')
-    return used
+        if option not in CHALLENGE_ROWS:
+            raise ChallengeSettingsError(f'unknown option {option}', rest)
+        if option in values:
+            raise ChallengeSettingsError(f'duplicate option {option}', rest)
+        if value > 0xff:
+            raise ChallengeSettingsError(f'option {option} has oversized value {value}', rest)
+        values[option] = value
+    for value, option in used:
+        name, _, allowed = CHALLENGE_ROWS[option]
+        if value not in allowed:
+            raise ChallengeRefused(f'{name} ({option}) has value {value}', rest)
+    # Review reads values by slot at 0xb8fb86. Restore screen order even if the peer shuffled pairs.
+    return tuple((values[option], option) for option in CHALLENGE_ROWS)
+
+
+def challenge_settings_text(options):
+    changes = []
+    for value, option in options:
+        name, stock, _ = CHALLENGE_ROWS[option]
+        if value != stock:
+            changes.append(f'{name} ({option}) = {value}')
+    return ', '.join(changes) or 'stock'
 
 
 def challenge_tail(options):
     packed = b''.join(struct.pack('<II', value, option) for value, option in options)
-    return (bytes(CHALLENGE_ADDRESS) + u32(len(options)) + packed + bytes(8 * (CHALLENGE_SLOTS - len(options)) + 4)
-            + b'\x10' + bytes(16))
+    return bytes(CHALLENGE_ADDRESS) + u32(len(options)) + packed + bytes(8 * (CHALLENGE_SLOTS - len(options)) + 4)
+
+
+def _option_innings(options):
+    return next(value for value, option in options if option == CHALLENGE_INNINGS)
 
 
 def challenge_innings(rest):
-    try:
-        return next(value for value, option in challenge_options(rest) if option == CHALLENGE_INNINGS)
-    except ValueError:
-        return None
+    return _option_innings(challenge_options(rest))
 
 
 def deliver_challenge(payload, sender_name, sender_account, own_account_seen_by_sender, platform, *,
@@ -2194,12 +2234,20 @@ class Matcher:
     async def friend_knock(self, desk, identity, row, payload):
         try:
             challenge = parse_challenge(payload)
-        except ValueError:
+        except ValueError as error:
+            self.log(f'DD Friend: own challenge settings: unreadable header ({error})')
             return False
         if (challenge['kind_class'] != CHALLENGE_CLASS or challenge['game_kind'] != FRIEND_GAME_KIND
                 or challenge['sender'] != desk.login_account or challenge['peer'] != row['account']
                 or challenge['uuid'] == bytes(16)):
             return False
+        try:
+            options = challenge_options(challenge['rest'])
+        except ChallengeSettingsError as error:
+            self.log(f'DD Friend: own challenge settings: {error}')
+            return False
+        self.log(f'DD Friend: own challenge settings: {challenge_settings_text(options)}')
+        innings = _option_innings(options)
         if not desk.warned_name and (name := _Reader(challenge['name']).string()) != self.cfg.name:
             self.log(f'DD Friend: the game uses {name!r}, pairing uses {self.cfg.name!r}. '
                      f'Set BB_USER_NAME={self.cfg.name} for both processes.')
@@ -2221,7 +2269,7 @@ class Matcher:
             if status == 200 and answer.get('delivered') is True:
                 desk.engaged = dict(role='challenger', game=game, peer=row['account'], peer_name=row['name'],
                                     listed_name=row['listed_name'], friend_id=row['friend_id'],
-                                    uuid=challenge['uuid'].hex(), innings=challenge_innings(challenge['rest']),
+                                    uuid=challenge['uuid'].hex(), innings=innings,
                                     accepted=False, cursor=0, outgoing=note,
                                     matched=False, until=time.monotonic() + FRIEND_KNOCK_ANSWER)
                 return True
@@ -2260,9 +2308,6 @@ class Matcher:
                     await self.refuse_friend_search('a match or search is already active')
                 return
             innings = engaged['innings']
-            if innings is None:
-                await self.refuse_friend_search('the challenge carries unsupported game settings')
-                return
             host = engaged['role'] == 'challenger'
             own, peer = desk.login_account, engaged['peer']
             req.update(friend_role='host' if host else 'join', friend_innings=innings, friend_challenge=engaged,
