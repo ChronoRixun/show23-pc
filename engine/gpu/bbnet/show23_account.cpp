@@ -17,6 +17,12 @@ u64 AccountId() {
         u64 value{};
         const auto [ptr, error] = std::from_chars(text, end, value, 10);
         if (error == std::errc{} && ptr == end && value >= 1 && value <= 0x7fffffffffffffffULL) {
+            // Older launchers combine the shared high word with a positive 31-bit friend ID.
+            // Match the server's ID without changing unrelated explicit account overrides.
+            constexpr u64 friend_base = LocalAccountId & ~0xffffffffULL;
+            if (value > friend_base && value <= (friend_base | 0x7fffffffULL)) {
+                return static_cast<u64>(value & 0x7fffffffULL);
+            }
             return value;
         }
         std::fprintf(stderr, "BB_LOCAL_ACCOUNT_ID ignored: use a positive decimal number below 2^63\n");

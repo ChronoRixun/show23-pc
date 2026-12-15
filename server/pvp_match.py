@@ -67,7 +67,6 @@ BR_MODE = 'battle_royale'
 DD_MODES = ('dd_casual', FRIEND_MODE, RANKED_MODE, EVENT_MODE, BR_MODE)
 UNKNOWN_ID = 0xffffffff          # what 0xb79400 uses when the result has no opponent row
 LOCAL_ACCOUNT_ID = 0x0123456789abcdef
-FRIEND_ACCOUNT_BASE = LOCAL_ACCOUNT_ID & ~0xffffffff
 TITLE, VERSION = 'CUSA35521', '01.00'
 H2H_PORT = 3450                  # the game's head-to-head UDP port in both roles
 VIRTUAL_PEER = '127.77.77.77'    # the peer as the game knows it (show23_versus_rule.h VirtualPeer)
@@ -826,10 +825,10 @@ FRIEND_MET_LIMIT = 256
 FRIEND_MET_MAX_BYTES = 256 * 1024
 
 
-def friend_account(friend_id, base=0):
-    """The low word is positive when the game reads the Friends List selection as signed."""
+def friend_account(friend_id):
+    """List selection sign-extends a 32-bit row ID before comparing the full chat sender (0xe25062)."""
     word = int.from_bytes(hashlib.sha256(f'friend:{friend_id}'.encode()).digest()[:4], 'little')
-    return base | (word & 0x7fffffff or 1)
+    return word & 0x7fffffff or 1
 
 
 def presence_tag(tag_key):
@@ -882,7 +881,7 @@ def friend_mark(row):
     return (mark if isinstance(mark, str) and FRIEND_ID.fullmatch(mark) else row['friend_id'])[:FRIEND_NAME_TAG]
 
 
-def presence_rows(players, own_id, base=0, known=None):
+def presence_rows(players, own_id, *, known=None):
     known = known or {}
     candidates = []
     for row in players if isinstance(players, list) else ():
@@ -898,9 +897,9 @@ def presence_rows(players, own_id, base=0, known=None):
                                age=age if type(age) is int and 0 <= age < 2 ** 31 else 0,
                                busy=row.get('status') == PRESENCE_IN_GAME))
     rows = {}
-    own_account = friend_account(own_id, base)
+    own_account = friend_account(own_id)
     for row in sorted(candidates, key=lambda row: (-row['age'], row['friend_id'])):
-        account = friend_account(row['friend_id'], base)
+        account = friend_account(row['friend_id'])
         if account != own_account and len(rows) < FRIEND_LIST_LIMIT:
             rows.setdefault(account, dict(row, account=account))
     names = Counter(name_key(row['listed_name']) for row in rows.values())
@@ -942,8 +941,7 @@ class FriendDesk:
         self.platform = 'NSW'    # The guest uses the studio path for cross-platform challenges.
         self.tag_key = presence_key(key, service_host)
         self.friend_id = presence_tag(self.tag_key)
-        self.account_base = FRIEND_ACCOUNT_BASE
-        self.account = friend_account(self.friend_id, self.account_base)
+        self.account = friend_account(self.friend_id)
         self.login_account = self.account
         self.owner = None
         self.presence = None
@@ -1911,7 +1909,7 @@ class Matcher:
         desk.listed_at = now
         status, answer = await self.call('list_presence', identity, desk.statuses)
         if status == 200:
-            rows = presence_rows(answer.get('players'), desk.friend_id, desk.account_base, desk.met)
+            rows = presence_rows(answer.get('players'), desk.friend_id, known=desk.met)
             names = Counter(name_key(row['listed_name']) for row in rows.values())
             for row in rows.values():
                 key, tag = name_key(row['listed_name']), row['friend_id']
@@ -2036,7 +2034,7 @@ class Matcher:
         own_strikes = any(now - at < FRIEND_STRIKE_WINDOW for at in desk.strikes.get(tag, ()))
         if tag in desk.snubbed or sender in desk.snubbed or (block in desk.snubbed and own_strikes):
             return self.friend_decline(desk, game_id)
-        account = friend_account(tag, desk.account_base)
+        account = friend_account(tag)
         if account in (desk.account, desk.login_account):
             return self.friend_decline(desk, game_id)
         row = desk.rows.get(account)
@@ -2165,6 +2163,12 @@ class Matcher:
                 engaged['innings'] = challenge_innings(challenge['rest'])
                 engaged['until'] = time.monotonic() + FRIEND_KNOCK_LIFETIME
                 await self.friend_note(desk, peer, case, 'DD Friend: challenge received', out)
+                order = 'sender-first' if challenge['id_a'] == peer else 'receiver-first'
+                third = 'empty' if challenge['third'] == string('') else 'account'
+                self.log(f"DD Friend: delivered challenge payload={len(out)} class={challenge['kind_class']} "
+                         f"kind={challenge['game_kind']} flag={challenge['flag']} order={order} third={third} "
+                         f"sender_i32={0 < peer < 2**31} receiver_i32={0 < desk.login_account < 2**31} "
+                         f"tail={len(challenge['rest'])} innings={engaged['innings']}")
             elif case == CHAT_WITHDRAW and reply is not None:
                 self.friend_strike(desk, engaged, 'withdrawn')
                 if engaged['uuid'] is not None:

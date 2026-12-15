@@ -237,7 +237,7 @@ class FriendPresenceRetry(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_challenged_peer_remains_listed_until_the_invite_ends(self):
         peer, = pm.presence_rows([{'tag': '1' * 16, 'presence_id': '2' * 32, 'name': 'Peer'}],
-                                  self.desk.friend_id, self.desk.account_base).values()
+                                  self.desk.friend_id).values()
         account = peer['account']
         self.desk.rows = {account: peer}
         self.desk.engaged = {'peer': account}
@@ -263,7 +263,7 @@ class FriendSettings(unittest.IsolatedAsyncioTestCase):
         self.matcher = self.desk.owner = pm.Matcher(cfg, AsyncMock(), self.logs.append)
         self.desk.presence = ('a' * 32, 'token')
         self.desk.rows = pm.presence_rows([{'tag': '1' * 16, 'presence_id': '2' * 32, 'name': 'Peer'}],
-                                          self.desk.friend_id, self.desk.account_base)
+                                          self.desk.friend_id)
         self.peer, = self.desk.rows
         self.key = bytes(range(16))
         self.matcher.call = AsyncMock(side_effect=[
@@ -322,6 +322,41 @@ class FriendSettings(unittest.IsolatedAsyncioTestCase):
         self.assertIn('225 bytes', line)
         self.assertIn('tail=' + payload[-225:].hex(), line)
         self.assertNotIn(self.key.hex(), line)
+
+    async def test_delivered_chat_sender_survives_signed_list_selection(self):
+        desk = self.desk
+        sender_account = pm.FriendDesk('a' * 32, 'localhost').login_account
+        engaged = desk.engaged = dict(role='invitee', peer=sender_account, peer_name='Peer', uuid=None)
+        original = pm.parse_challenge(challenge(sender_account, desk.account, self.key))
+        original['third'] = pm.string(str(desk.account))
+        await self.matcher.friend_receive_note(desk, engaged, 0, pm.build_challenge(original))
+        self.matcher.send.assert_awaited_once()
+        message, body, _ = self.matcher.send.await_args.args
+        self.assertEqual(message, 'olChatMessage')
+        sender, = struct.unpack_from('<Q', body, 1)
+        # The list stores unsigned decimal text, then sign-extends the low word on selection.
+        selected, = struct.unpack('<i', struct.pack('<I', int(str(sender)) & 0xffffffff))
+        self.assertEqual(selected, sender)
+        self.assertEqual(sender, sender_account)
+        delivered = pm.parse_challenge(body[34:])
+        self.assertEqual((delivered['sender'], delivered['peer']), (sender, desk.login_account))
+        self.assertEqual((delivered['id_a'], delivered['id_b']), (desk.login_account, sender))
+        self.assertEqual(delivered['third'], pm.string(str(desk.login_account)))
+        self.assertEqual(delivered['uuid'], self.key)
+
+    async def test_invitee_summary_omits_identifiers(self):
+        engaged = self.desk.engaged = dict(role='invitee', peer=self.peer, peer_name='Peer', uuid=None)
+        payload = challenge(self.peer, self.desk.account, self.key)
+        await self.matcher.friend_receive_note(self.desk, engaged, 0, payload)
+        self.assertEqual(len(self.logs), 1)
+        line, = self.logs
+        self.assertIn('DD Friend: delivered challenge', line)
+        self.assertIn('sender_i32=True', line)
+        self.assertIn('class=1 kind=9', line)
+        self.assertIn('third=empty', line)
+        self.assertIn('innings=9', line)
+        for private in ('Peer', 'GameName', str(self.peer), str(self.desk.account), self.key.hex()):
+            self.assertNotIn(private, line)
 
 
 class FriendSearchLifecycle(unittest.IsolatedAsyncioTestCase):
@@ -656,6 +691,7 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
 
     async def test_default_modes_leave_friend_requests_empty(self):
         client, cfg, _ = await self.copy('Solo', enabled=False)
+        self.assertEqual((client.account_id, client.flags), (0x0123456789abcdef,) * 2)
         self.assertNotIn(FRIEND_MODE, cfg.modes)
         self.assertIsNone(cfg.friend)
         self.assertFalse((Path(client.server.WORK) / 'pvp-friend-key').exists())
@@ -757,16 +793,19 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(cfg_home.friend.engaged)
         self.assertIsNone(cfg_away.friend.engaged)
 
-    async def test_friend_login_retains_flags_and_shared_high_half(self):
-        home, home_cfg, _ = await self.copy('HomeCopy')
-        away, away_cfg, _ = await self.copy('AwayCopy')
-        base = ol.ACCOUNT_ID & ~0xffffffff
-        for client, cfg, name in ((home, home_cfg, 'HomeCopy'), (away, away_cfg, 'AwayCopy')):
-            word = pm.friend_account(cfg.friend.friend_id)
-            self.assertTrue(0 < word < 2 ** 31)
-            self.assertEqual(client.account_id, base | word)
-            self.assertEqual((client.flags, client.player_name), (ol.ACCOUNT_ID, name))
-        self.assertNotEqual(home.account_id, away.account_id)
+    async def test_friend_login_keeps_crossplay_flags_for_both_launcher_id_forms(self):
+        accounts = set()
+        for name, seed, base in (('HomeCopy', 'a1', 0x0123456700000000), ('AwayCopy', 'b2', 0)):
+            tag = pm.presence_tag(pm.presence_key(seed * 16, '127.0.0.1'))
+            word = pm.friend_account(tag)
+            with self.subTest(name=name), patch.dict(os.environ, {'BB_LOCAL_ACCOUNT_ID': str(base | word)}):
+                client, cfg, _ = await self.copy(name)
+                accounts.add(client.account_id)
+                self.assertTrue(0 < word < 2 ** 31)
+                self.assertEqual((client.account_id, cfg.friend.account, cfg.friend.login_account), (word,) * 3)
+                self.assertEqual((client.flags, client.player_name), (0x0123456789abcdef, name))
+                self.assertTrue(client.flags & 0x20)
+        self.assertEqual(len(accounts), 2)
 
     async def wait_for_game(self, config):
         async def wait():
