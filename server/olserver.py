@@ -10129,8 +10129,7 @@ def summary_response(teams, record=None, innings=0, scores=None, errors=None, cr
     if casual is not None:
         winner = casual.get('winner')
         loser = 'away' if winner == 'home' else 'home' if winner == 'away' else None
-    # GUESS: only a decisive FINISHED game shows a result. A QUIT has an observed
-    # line score, but run 91 cannot establish the winner or any reward changes.
+    # Only paired games can supply a winner for a quit.
     won = bool(winner and teams[winner]['owner_id'] == ACCOUNT_ID)
     lost = bool(loser and teams[loser]['owner_id'] == ACCOUNT_ID)
     mode_label = 'Play vs. CPU' if casual is None else casual.get('label', 'Casual')
@@ -10231,8 +10230,13 @@ def casual_game_summary(game_uuid, state, *, control=None):
         innings, scores, errors = decode_line_score(record, teams)
     except ValueError:
         innings, scores, errors = 0, {}, {}
-    receipt = h2h.get('matches', {}).get(match_id, {})
+    matches = h2h.get('matches', {})
+    receipt = matches.get(match_id, {})
     winner = receipt.get('settlement', {}).get('winner')
+    # The guest can ask before agreement. A receipt, including a dispute or no contest,
+    # always supersedes the live preview. No rewards or history come from this fallback.
+    if box is None and match_id not in matches and record['sub_mode'] == DD_FRIEND_SUBMODE:
+        winner = control.friend_summary_winner(match_id)
     return summary_response(teams, record, innings, scores, errors, receipt.get('at', 0),
                             casual={'winner': winner if winner in SUMMARY_SIDES else None,
                                     'label': {DD_RANKED_SUBMODE: '1v1 Ranked', DD_EVENT_SUBMODE: 'Events',

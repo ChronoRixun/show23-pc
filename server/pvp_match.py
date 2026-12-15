@@ -595,6 +595,24 @@ class GameControlBoard:
             return None
         return match_id
 
+    def friend_summary_winner(self, match_id):
+        """Display only. Use the validated local result while the two reports are settling."""
+        match = self.matches[match_id]
+        if match['abandoned'] or getattr(match['casual'], 'mode', None) != FRIEND_MODE:
+            return None
+        side = side_of(match['role'])
+        # Use the same completion check as the report if a peer leaves after the last out.
+        report = result_report(match.get('score'), side)
+        if report is None:
+            return None
+        if report['reason'] == 'quit':
+            return 'away' if side == 'home' else 'home'
+        if report['reason'] == 'quit_on':
+            return side
+        if report['reason'] == 'finished' and report['home_score'] != report['away_score']:
+            return 'home' if report['home_score'] > report['away_score'] else 'away'
+        return None
+
     def event_pending(self, event_id, run_id):
         return self.entry_pending(event_run=run_id, event_id=event_id)
 
@@ -3053,6 +3071,9 @@ class Matcher:
                 view['br_run'] = casual.br_run
         self.log(f'result {game_id[:8]}: {outcome} ({settlement.get("status", "no answer")}, '
                  f'winner {settlement.get("winner")}, by {settlement.get("decided_by")})')
+        if (view['mode'] == FRIEND_MODE and outcome == 'no_contest' and settlement.get('final') is True
+                and settlement.get('decided_by') in ('friendly_quit', 'friendly_quit_on')):
+            self.log('DD Friend: friendly quit, no rewards or rating change')
         if self.cfg.on_settled is not None:
             attempts = 3 if view['mode'] == BR_MODE else 1
             for attempt in range(attempts):

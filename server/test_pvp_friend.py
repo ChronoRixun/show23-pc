@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 
 import olserver as ol
 import pvp_match as pm
+from test_line_score import half, inning
 from test_pvp_postgame import score, score_bytes
 from test_pvp_slow_link import settings_record
 
@@ -540,6 +541,27 @@ class FriendSearchLifecycle(unittest.IsolatedAsyncioTestCase):
 
 
 class FriendSettlement(unittest.TestCase):
+    def test_summary_uses_completed_score_over_quit_on_and_respects_disputes(self):
+        match_id = 'b' * 32
+        game_id = str(UUID(hex=match_id))
+        teams = {side: dict(id=ol.DD_TEAM_ID, name=side, location='', owner_name=side,
+                            owner_id=owner, primary_hue=0, primary_saturation=0, primary_brightness=0)
+                 for side, owner in (('home', 42), ('away', ol.ACCOUNT_ID))}
+        fixture = ol.DDMatch(42, '', '', '', 'join', (), teams, FRIEND_MODE, friend_innings=1, friend_peer=42)
+        board = pm.GameControlBoard()
+        board.register(match_id, 'join', 'away', 'home', casual=fixture)
+        record = dict(score('QUIT_ON', home=1, away=0, home_outs=3, away_outs=2),
+                      uuid=game_id, sub_mode=2, players={'home': 42, 'away': ol.ACCOUNT_ID},
+                      log=inning(1, half('away'), half('home', 1, 1)))
+        board.matches[match_id]['score'] = record
+        self.assertEqual(pm.result_report(record, 'away')['reason'], 'finished')
+        self.assertIsNone(ol.casual_game_summary(str(UUID(int=42)), {}, control=board))
+        dispute = {match_id: {'settlement': {'status': 'disputed', 'winner': None}}}
+        for matches, winner in (({}, 'home'), (dispute, '')):
+            with self.subTest(winner=winner):
+                xml = ol.casual_game_summary(game_id, {'h2h': {'matches': matches}}, control=board)
+                self.assertEqual(ET.fromstring(xml).find('arena_game_summary').get('winning_team'), winner)
+
     def test_settlement_saves_without_teams_and_leaves_the_prior_box_intact(self):
         match_id = 'b' * 32
         view = dict(mode=FRIEND_MODE, match_id=match_id, outcome='win', side='home', role='host',
@@ -668,7 +690,7 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(stop)
         client = await (await connect()).login()
-        client.connect, client.server = connect, server
+        client.connect, client.server, client.logs = connect, server, logs
         return client, cfg, logs
 
     async def friends(self, client, names):
@@ -826,7 +848,7 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
         await self.expect_chat(away, account_a, 1)
         self.assertNotIn(game_id, self.pairing.registry._games)
 
-    async def test_invite_search_hands_off_two_squads_and_settles_outside_rating(self):
+    async def connected_friend_game(self):
         (home, cfg_home, account_a), (away, cfg_away, account_b) = await self.challenge_copies()
         for client, cfg, first in ((home, cfg_home, 100), (away, cfg_away, 200)):
             self.install_squad(client.server, cfg, first)
@@ -887,6 +909,21 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
             controls.append((control, config))
 
         self.assertIn(match_id, self.pairing.registry._games)
+        return home, away, match_id, controls
+
+    async def settled_history(self, client, match_id):
+        async def wait():
+            while True:
+                state = client.server.load_state(migrate_team=False)
+                if match_id in state.get('h2h', {}).get('matches', {}):
+                    return state['h2h']
+                await asyncio.sleep(0.05)
+
+        return await asyncio.wait_for(wait(), 8)
+
+    async def test_invite_search_hands_off_two_squads_and_settles_outside_rating(self):
+        home, away, match_id, controls = await self.connected_friend_game()
+        account_a, account_b = home.account_id, away.account_id
         for control, config in controls:
             for innings in (9, 3):
                 await control.send('olGameScoreInfo', bytes.fromhex(match_id) + score_bytes(
@@ -898,19 +935,96 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(None if record is None else record['scheduled'], 3 if innings == 3 else None)
             await control.close()
 
-        async def settlement(client):
-            while True:
-                state = client.server.load_state(migrate_team=False)
-                if match_id in state.get('h2h', {}).get('matches', {}):
-                    return state['h2h']
-                await asyncio.sleep(0.05)
-
         for client, counter in ((home, 'wins'), (away, 'losses')):
-            h2h = await asyncio.wait_for(settlement(client), 8)
+            h2h = await self.settled_history(client, match_id)
             self.assertEqual(h2h[FRIEND_MODE], {counter: 1})
             self.assertEqual(h2h['matches'][match_id]['report']['innings'], 3)
             self.assertNotIn('rated', h2h)
             self.assertNotIn('dd_casual', h2h)
+
+    async def test_quit_summary_before_agreement(self):
+        await self.check_friend_summary(('QUIT', 'QUIT_ON'), 'away')
+
+    async def test_finished_summary_before_agreement(self):
+        await self.check_friend_summary(('FINISHED', 'FINISHED'), 'home')
+
+    async def test_friendly_quit_is_one_unpaid_no_contest(self):
+        await self.check_friend_summary(('FRIENDLY_QUIT', 'FRIENDLY_QUIT_ON'), None)
+
+    async def check_friend_summary(self, outcomes, winner):
+        home, away, match_id, controls = await self.connected_friend_game()
+        # The guest's game UUID can differ from the pairing match ID.
+        game_uuid = str(UUID(int=123))
+        finished = outcomes[0] == 'FINISHED'
+        innings = 3 if finished else 1
+        runs = int(finished)
+        winning_team = {'home': 'Club 100', 'away': 'Club 200', None: ''}[winner]
+
+        async def summary(client):
+            reply = await client.request('arena_game.summary', {'uuid': game_uuid})
+            return reply.find('./response/arena_game_summary')
+
+        async def grant(client, stamp):
+            body = struct.pack('<IIQ', 1, 2, stamp) + bytes(22)
+            await client.send('olUniversalProfileXPGrantMultipleEvent', body)
+            await client.receive('olUniversalProfileXPGrantEventResponse')
+
+        early = []
+        for client, (control, cfg), outcome in zip((home, away), controls, outcomes):
+            record = score(outcome, home=runs, scheduled=3, home_outs=9 if finished else 0,
+                           away_outs=9 if finished else 0)
+            record['log'] = ''.join(inning(i, half('Club 200'), half('Club 100', int(i == 3), int(i == 3)))
+                                    for i in range(1, innings + 1))
+            body = score_bytes(record, game_type='ARENA', game_id=game_uuid, sub_mode=2,
+                               players=(home.account_id, away.account_id), teams=(ol.DD_TEAM_ID,) * 2)
+            await control.send('olGameScoreInfo', bytes.fromhex(match_id) + body)
+            await control.request('player.get_friend_list', {})
+            self.assertEqual(cfg.game_control.matches[match_id]['score']['outcome'], outcome)
+            if winner is None:
+                await grant(client, 1000)
+            early.append(await summary(client))
+            state = client.server.load_state(migrate_team=False)
+            self.assertNotIn(match_id, state.get('h2h', {}).get('matches', {}))
+        for control, _ in controls:
+            await control.close()
+
+        for client, side, before, outcome in zip((home, away), ('home', 'away'), early, outcomes):
+            h2h = await self.settled_history(client, match_id)
+            receipt = h2h['matches'][match_id]
+            self.assertEqual(receipt['report']['reason'], outcome.lower())
+            self.assertEqual(receipt['settlement']['status'], 'agreed')
+            self.assertEqual(receipt['settlement']['winner'], winner or 'none')
+            for phase, box in (('before', before), ('after', await summary(client))):
+                with self.subTest(side=side, phase=phase):
+                    game = box.find('game')
+                    self.assertEqual(box.get('game_type'), 'DD Friend')
+                    self.assertEqual(game.get('innings'), str(innings))
+                    self.assertEqual(game.get('home_runs'), str(runs))
+                    for team, club, owner in (('home', 'Club 100', 'HomeCopy'), ('away', 'Club 200', 'AwayCopy')):
+                        row = box.find(team + '_team')
+                        self.assertEqual((row.get('name'), row.get('owner_name'), row.get('id')),
+                                         (club, owner, str(ol.DD_TEAM_ID)))
+                        self.assertEqual(game.get(team + '_full_id'), owner)
+                        self.assertEqual(row.get('rating_change'), '0')
+                    self.assertEqual(box.get('winning_team'), winning_team)
+                    self.assertEqual(box.get('home_won'), str(int(winner == 'home')))
+                    self.assertEqual(box.get('is_winning_team'), str(side == winner).lower())
+                    self.assertEqual(box.get('wins'), str(int(side == winner)))
+                    self.assertEqual(box.get('losses'), str(int(winner is not None and side != winner)))
+            if winner is None:
+                self.assertEqual(h2h[FRIEND_MODE], {'no_contest': 1})
+                self.assertFalse(receipt['friend_game_credit'])
+                self.assertNotIn(match_id, h2h.get('casual_pending_xp', {}))
+                self.assertFalse(client.server.h2h_record_result({'match_id': match_id}))
+                await grant(client, 1001)
+                await grant(client, 1001)
+                state = client.server.load_state(migrate_team=False)
+                self.assertEqual(state['h2h'][FRIEND_MODE], {'no_contest': 1})
+                self.assertNotIn('rated', state['h2h'])
+                self.assertEqual(state['profile'].get('xp', 0), 0)
+                self.assertNotIn('gameplay_tickets', state['h2h']['matches'][match_id])
+                with self.subTest(side=side, phase='log'):
+                    self.assertTrue(any('friendly quit' in line and 'no rewards' in line for line in client.logs))
 
     def install_squad(self, server, cfg, first):
         def snapshot(value):
@@ -925,7 +1039,13 @@ class FriendPresence(unittest.IsolatedAsyncioTestCase):
 
             own_name, peer_name = own['team']['name'], peer['team']['name']
             home_name, away_name = (own_name, peer_name) if role == 'host' else (peer_name, own_name)
-            teams = {'home': {'name': home_name, 'location': ''}, 'away': {'name': away_name, 'location': ''}}
+            teams = {}
+            for side, name in (('home', home_name), ('away', away_name)):
+                local = side == pm.side_of(role)
+                teams[side] = dict(name=name, location='', id=ol.DD_TEAM_ID, primary_hue=0,
+                                   primary_saturation=0, primary_brightness=0,
+                                   owner_id=server.ACCOUNT_ID if local else peer_id,
+                                   owner_name=server.USER_NAME if local else '')
             return server.DDMatch(peer_id, view(own_name), view(peer_name), '<response/>',
                                   role, (), teams, mode, stadium_id=stadium)
 
