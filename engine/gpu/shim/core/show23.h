@@ -19,6 +19,10 @@ inline constexpr u16 LocalWebPort = 10080;
 bool LocalRequested();
 // The title and executable passed verification and the local CA is installed in the image.
 bool LocalActive();
+// NP account for this process. BB_LOCAL_ACCOUNT_ID accepts a positive decimal account ID below
+// 2^63. Legacy launcher friend IDs resolve to their positive 31-bit value. Without a valid
+// override, keep LocalAccountId.
+u64 AccountId();
 // Loopback names for the game's service hosts; false for anything else.
 bool ResolveLoopback(std::string_view host, u32& address_nbo);
 // Head-to-head test, two copies on one PC: this copy's own loopback address in network byte

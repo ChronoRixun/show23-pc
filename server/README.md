@@ -41,6 +41,49 @@ A missing record, a game folder that has moved, or missing reply files or table 
 
 Without `--install` the file uses the folder layout of the development tree it was written in; that mode is for development only.
 
+## Launcher arguments
+
+For online Play, pass `--stop-file=<absolute path>` as one argument to `run`. Choose a dedicated
+file outside the runtime. Long Windows paths with the `\\?\` prefix work. The server deletes a
+leftover file before listening. A relative, empty, repeated or split argument, or a failure to
+clear the file, exits with code 1. Omit it for Prepare and all other commands.
+
+After the listeners are ready, create the file to request a stop. The server checks once a
+second and ignores the contents. It closes both listeners, refuses new matches and searches,
+and gives pending reports and settlement polls up to 45 seconds together. It exits with code 0
+as soon as shutdown completes, within 65 seconds of the request. Allow the full budget before
+terminating the process. Without the argument there is no file watcher.
+
+Online Rated, DD Casual, DD Friend, Ranked, Events and Battle Royale keep their normal result
+and reward rules. Each match ID can pay once. Friend requires a final verdict and a local
+record. Pending Casual results pay nothing. Exit code 0 confirms shutdown even if a result
+remains unresolved. Check the server log for `stop: unsettled` with the match ID, mode and reason.
+
+Pass `--online=off` to `run` to disable online play for that process, even when
+`server/pvp.json` has `"enabled": true`. The file stays unchanged. Pairing and friend presence
+stay off, searches go unanswered, and Battle Royale returns its usual disabled error. With the
+same flag, `friend-runtime-env` prints no account settings and exits 1. Without the flag,
+both commands use their usual configuration. An enabled Friend setup prints the two environment
+values and exits 0. Only the single argument `--online=off` is valid. Other values, including
+`--online=on`, are usage errors (exit 1). The launcher cannot enable a disabled installation.
+
+## Diamond Dynasty Play vs. Friends
+
+Add `"dd_friend"` to the `modes` array in the enabled `pvp.json` beside the installed server.
+The pairing service needs presence and notes support and the squad policy for `CUSA35521.dd_friend`.
+Both installations use the same pairing hostname and compatible game and runtime files. Each has its
+own profile and its own `pvp-friend-key` in the profile's server folder.
+
+In each copy's environment, choose a distinct `BB_USER_NAME` of 3–16 letters, digits, underscores
+or hyphens. From that copy's installed server directory, run
+`python olserver.py friend-runtime-env --install <install folder>`. It prints the name and decimal
+`BB_LOCAL_ACCOUNT_ID` for that copy. Use both values for the local server and the matching engine.
+The account ID is stable for that installation and pairing hostname.
+
+The challenger waits in a queue scoped to the invitation UUID and innings. The other player's
+invite search accepts it. Friend results settle in their own history, with Season XP and Parallel XP
+for a confirmed finish.
+
 ## Cards
 
 In an install the cards come from the game folder: on first start (or with `build-roster`) the server reads the roster files of the base game and writes the player records, looks, pitch data and one base card per player (2,790 Live cards) into the install's server data folder, with an index of the player pictures found in the base game and, if set up, the 1.21 update. A new player starts with a full 26-man squad of Common cards and 5,000 Stubs; the rest are earned with packs, exchanges and programs.

@@ -159,7 +159,8 @@ PORT = 10000
 # The loopback address both listeners use (run --bind=127.x.y.z). Two copies of the game on one PC
 # each get their own server: copy B (BB_SHOW23_BIND=127.0.0.2) talks to the server on 127.0.0.2.
 BIND = '127.0.0.1'
-ACCOUNT_ID = 0x0123456789abcdef  # the emulator's local account id (scout_online.h)
+LOCAL_SESSION_FLAGS = 0x0123456789abcdef
+ACCOUNT_ID = LOCAL_SESSION_FLAGS  # the shared local account before PvP configuration
 USER_NAME = 'ScoutLocal'
 
 NAMES = {}
@@ -346,8 +347,8 @@ def auth_ticket(w):
 
 
 def session_ticket(w):
-    # two 64-bit numbers, name, expiry, 16 bytes, two blocks
-    return (w.u64(ACCOUNT_ID).u64(ACCOUNT_ID).string(USER_NAME).string(expiry())
+    # Account, capabilities (including cross-platform play), name, expiry, and authentication fields.
+    return (w.u64(ACCOUNT_ID).u64(LOCAL_SESSION_FLAGS).string(USER_NAME).string(expiry())
             .raw(b'SCOUT-SESS-TKT01').blob(b'scout-session').blob(b'scout-signature'))
 
 
@@ -1146,10 +1147,12 @@ MISSION_REROLL_FLAG = 'reward_flag_ab_dkxi'  # 0x35fa44, hash 0xbc667a79 gates G
 # Type-0 detail indexes the global slot vector. Keep one small ordered board.
 DAILY_SLOT_LIMIT = 10
 DD_CASUAL_SUBMODE = 1  # ARENA on both sides of the DD Casual game-control stream.
+DD_FRIEND_SUBMODE = 2
 DD_RANKED_SUBMODE = 0  # Arena Ranked, checked separately from the menu's matchmaking marker.
 DD_EVENT_SUBMODE = 9  # Native Events start at 0xb6c36e.
 DD_BR_SUBMODE = 7  # Native Gauntlet builder stores 7 at 0xb6b38e.
-DD_PAIRED_SUBMODES = (DD_RANKED_SUBMODE, DD_CASUAL_SUBMODE, DD_EVENT_SUBMODE, DD_BR_SUBMODE)
+DD_PAIRED_SUBMODES = (DD_RANKED_SUBMODE, DD_CASUAL_SUBMODE, DD_FRIEND_SUBMODE, DD_EVENT_SUBMODE, DD_BR_SUBMODE)
+FRIEND_MODE = 'dd_friend'
 RANKED_MODE = 'ranked_seasons'
 EVENT_MODE = 'events'
 BR_MODE = 'battle_royale'
@@ -3691,15 +3694,18 @@ def pitching_pxp(line, won):
     return thirds, ', '.join(labels)
 
 
-def measure_parallel_awards(state, record, won, *, card_ids=None):
+def measure_parallel_awards(state, record, won, *, card_ids=None, local_side=None):
     """Measure before the game or a staged Conquest battle consumes the match context."""
-    if (record['game_type'] != 'ARENA' or record['sub_mode'] not in (*MISSION_MODES, DD_RANKED_SUBMODE)
+    modes = (*MISSION_MODES, DD_RANKED_SUBMODE) if local_side is None else (DD_FRIEND_SUBMODE,)
+    if (record['game_type'] != 'ARENA' or record['sub_mode'] not in modes
             or record['outcome'] != 'FINISHED' or not record.get('stats')):
         return []
-    sides = [side for side in SUMMARY_SIDES if record['players'][side] == ACCOUNT_ID]
-    if len(sides) != 1:
-        return []
-    lines = record['stats'][sides[0]]['cards']
+    if local_side is None:
+        sides = [side for side in SUMMARY_SIDES if record['players'][side] == ACCOUNT_ID]
+        if len(sides) != 1:
+            return []
+        local_side, = sides
+    lines = record['stats'][local_side]['cards']
     appearances = [card['batting'].get('plate_appearances') for card in lines.values()]
     if not won and (any(type(pa) is not int or pa < 0 for pa in appearances) or sum(appearances) < 8):
         return []
@@ -3854,7 +3860,8 @@ def xp_grant_answer(body, *, casual_id=None, record_grants=True):
             if receipt is None:
                 pending = h2h.setdefault('casual_pending_xp', {})
                 pending[casual_id] = pending.get(casual_id, 0) + added
-            elif receipt.get('casual_game_credit') or receipt.get('ranked_game_credit'):
+            elif (receipt.get('casual_game_credit') or receipt.get('ranked_game_credit')
+                  or receipt.get('friend_game_credit')):
                 apply_casual_xp(state, receipt, added)
     elif casual_id is not None:
         state.get('h2h', {}).get('casual_pending_xp', {}).pop(casual_id, None)
@@ -9411,6 +9418,8 @@ class DDMatch(NamedTuple):
     event_week: int | None = None
     br_run: int | None = None
     stadium_id: int | None = None
+    friend_innings: int | None = None
+    friend_peer: int | None = None
 
 
 def dd_view_digest(view):
@@ -9595,25 +9604,32 @@ def h2h_dd_reply(req, match):
     q = params_of(req['params'])
     if not isinstance(q, dict):
         return None
-    label = {RANKED_MODE: 'DD Ranked', EVENT_MODE: 'DD Events', BR_MODE: 'Battle Royale'}.get(
+    label = {RANKED_MODE: 'DD Ranked', EVENT_MODE: 'DD Events', BR_MODE: 'Battle Royale',
+             FRIEND_MODE: 'DD Friend'}.get(
         match.mode, 'DD Casual')
     squad_type = {EVENT_MODE: EVENT_SQUAD_TYPE, BR_MODE: BR_SQUAD_TYPE}.get(match.mode, 0)
     types = (0, squad_type)
-    if req['name'] == 'game_option.view' and match.mode == 'dd_casual' and q.get('game_type') == 'ARENA':
+    if req['name'] == 'game_option.view' and match.mode in ('dd_casual', FRIEND_MODE) and q.get('game_type') == 'ARENA':
         stadium_id = match.stadium_id
+        options = DD_CASUAL_GAME_OPTIONS
+        if match.mode == FRIEND_MODE:
+            stadium_id = stadium_id if stadium_id in DD_UNLOCKED_STADIUM_IDS else 0
+            options = dict(options, innings=match.friend_innings)
         if type(stadium_id) is int and stadium_id in DD_UNLOCKED_STADIUM_IDS:
             response = ET.Element('response')
-            mini_node(response, 'game_options', **DD_CASUAL_GAME_OPTIONS, stadium_id=stadium_id)
+            mini_node(response, 'game_options', **options, stadium_id=stadium_id)
             return envelope(mini_xml(response)), f'{label}: home park {stadium_id}'
     if req['name'] == 'game_option.view' and match.mode == BR_MODE and q.get('game_type') == 'ARENAGAUNT':
         return envelope(h2h_options_xml(BR_INNINGS, 'All-Star')), 'Battle Royale: 3 innings, All-Star'
     if req['name'] == 'game_option.view' and match.mode == EVENT_MODE and q.get('game_type') == 'ARENAEVENT':
         event = EVENTS[match.event_id]
         return envelope(h2h_options_xml(event.innings, event.difficulty)), f'{label}: {event.innings} innings, {event.difficulty}'
-    if req['name'] == 'arena_team.view' and q.get('squad_type') in types and q.get('is_cpu_game') is False:
-        if q.get('player_id') == ACCOUNT_ID:
+    online = q.get('is_cpu_game') is False or (match.mode == FRIEND_MODE and q.get('is_cpu_game') is None)
+    if req['name'] == 'arena_team.view' and q.get('squad_type') in types and online:
+        player = q.get('player_id')
+        if player == ACCOUNT_ID or (match.mode == FRIEND_MODE and player == (ACCOUNT_ID & 0xffffffff)):
             return envelope(match.own_view), f'{label}: own squad'
-        if q.get('player_id') == match.peer_id:
+        if player == match.peer_id or (match.mode == FRIEND_MODE and player is not None and player == match.friend_peer):
             return envelope(match.peer_view), f'{label}: peer squad'
         return envelope(status=1, message=f'Unknown {label} player.'), 'refused'
     if (req['name'] == 'arena_squad.get_loading_screen'
@@ -9892,14 +9908,20 @@ def casual_score_record(data, match_id, match):
     own = 'home' if match.role == 'host' else 'away'
     other = 'away' if own == 'home' else 'home'
     peer = record['players'][other]
-    submode = {RANKED_MODE: DD_RANKED_SUBMODE, EVENT_MODE: DD_EVENT_SUBMODE, BR_MODE: DD_BR_SUBMODE}.get(
-        match.mode, DD_CASUAL_SUBMODE)
-    if (record['uuid'] != str(UUID(hex=match_id))
+    submode = {RANKED_MODE: DD_RANKED_SUBMODE, EVENT_MODE: DD_EVENT_SUBMODE, BR_MODE: DD_BR_SUBMODE,
+               FRIEND_MODE: DD_FRIEND_SUBMODE}.get(match.mode, DD_CASUAL_SUBMODE)
+    own_ids = (ACCOUNT_ID,)
+    peer_ids = (match.peer_id, match.peer_id | (0xffffffff00000000 if match.peer_id >> 31 else 0))
+    if match.mode == FRIEND_MODE:
+        record['uuid'] = str(UUID(record['uuid']))
+        own_ids = (ACCOUNT_ID, ACCOUNT_ID & 0xffffffff)
+        peer_ids = (match.peer_id, match.friend_peer)
+    if ((match.mode != FRIEND_MODE and record['uuid'] != str(UUID(hex=match_id)))
             or (record['game_type'], record['sub_mode']) != ('ARENA', submode)
             or any(record['ids'][side] != DD_TEAM_ID for side in SUMMARY_SIDES)
-            or record['players'][own] != ACCOUNT_ID
-            or peer not in (match.peer_id, match.peer_id | (0xffffffff00000000 if match.peer_id >> 31 else 0))
+            or record['players'][own] not in own_ids or peer not in peer_ids
             or not 1 <= record['scheduled'] <= 9
+            or (match.mode == FRIEND_MODE and record['scheduled'] != match.friend_innings)
             or (match.mode == EVENT_MODE and record['scheduled'] != EVENTS[match.event_id].innings)
             or (match.mode == BR_MODE and record['scheduled'] != BR_INNINGS)
             or any(record['totals'][side]['runs'] > 999 for side in SUMMARY_SIDES)):
@@ -10107,8 +10129,7 @@ def summary_response(teams, record=None, innings=0, scores=None, errors=None, cr
     if casual is not None:
         winner = casual.get('winner')
         loser = 'away' if winner == 'home' else 'home' if winner == 'away' else None
-    # GUESS: only a decisive FINISHED game shows a result. A QUIT has an observed
-    # line score, but run 91 cannot establish the winner or any reward changes.
+    # Only paired games can supply a winner for a quit.
     won = bool(winner and teams[winner]['owner_id'] == ACCOUNT_ID)
     lost = bool(loser and teams[loser]['owner_id'] == ACCOUNT_ID)
     mode_label = 'Play vs. CPU' if casual is None else casual.get('label', 'Casual')
@@ -10183,20 +10204,22 @@ def casual_game_summary(game_uuid, state, *, control=None):
     if not isinstance(game_uuid, str) or len(game_uuid) != 36:
         return None
     match_id = game_uuid.replace('-', '')
-    receipt = state.get('h2h', {}).get('matches', {}).get(match_id, {})
-    box = state.get('h2h', {}).get('latest_casual_box', {})
-    ranked_box = state.get('h2h', {}).get('latest_ranked_box', {})
-    if ranked_box.get('uuid') == game_uuid:
-        box = ranked_box
-    event_box = state.get('h2h', {}).get('latest_event_box', {})
-    if event_box.get('uuid') == game_uuid:
-        box = event_box
-    br_box = state.get('h2h', {}).get('latest_br_box', {})
-    if br_box.get('uuid') == game_uuid:
-        box = br_box
-    if box.get('uuid') == game_uuid:
+    h2h = state.get('h2h', {})
+    keys = ('latest_casual_box', 'latest_ranked_box', 'latest_event_box', 'latest_br_box', 'latest_friend_box')
+    box = next((h2h[key] for key in reversed(keys) if h2h.get(key, {}).get('uuid') == game_uuid), None)
+    if box is not None:
         record, teams = box['record'], box['teams']
-    elif control is not None and (match := control.matches.get(match_id)):
+        match_id = box.get('match_id', match_id)
+    elif control is not None:
+        match = control.matches.get(match_id)
+        if match is None:
+            for candidate, fixture in control.matches.items():
+                if (getattr(fixture['casual'], 'mode', None) == FRIEND_MODE
+                        and (fixture.get('score') or {}).get('uuid') == game_uuid):
+                    match_id, match = candidate, fixture
+                    break
+        if match is None:
+            return None
         record, casual = match.get('score'), match.get('casual')
         if not casual or not record or record['uuid'] != game_uuid:
             return None
@@ -10207,10 +10230,17 @@ def casual_game_summary(game_uuid, state, *, control=None):
         innings, scores, errors = decode_line_score(record, teams)
     except ValueError:
         innings, scores, errors = 0, {}, {}
+    matches = h2h.get('matches', {})
+    receipt = matches.get(match_id, {})
     winner = receipt.get('settlement', {}).get('winner')
+    # The guest can ask before agreement. A receipt, including a dispute or no contest,
+    # always supersedes the live preview. No rewards or history come from this fallback.
+    if box is None and match_id not in matches and record['sub_mode'] == DD_FRIEND_SUBMODE:
+        winner = control.friend_summary_winner(match_id)
     return summary_response(teams, record, innings, scores, errors, receipt.get('at', 0),
                             casual={'winner': winner if winner in SUMMARY_SIDES else None,
                                     'label': {DD_RANKED_SUBMODE: '1v1 Ranked', DD_EVENT_SUBMODE: 'Events',
+                                              DD_FRIEND_SUBMODE: 'DD Friend',
                                               DD_BR_SUBMODE: 'Battle Royale'}.get(
                                         record['sub_mode'], 'Casual'),
                                     'tickets': receipt.get('gameplay_tickets', 0) + receipt.get('mission_xp', 0)})
@@ -11062,7 +11092,9 @@ def live_module():
             module._INHERITED_LAYOUT = LAYOUT
             spec.loader.exec_module(module)
             module.GAME_STAT_DIAGNOSTICS = GAME_STAT_DIAGNOSTICS
+            module.ONLINE_OFF = ONLINE_OFF
             module.active_title_content()
+            module.ACCOUNT_ID, module.USER_NAME, module.MINI_OWNERS = ACCOUNT_ID, USER_NAME, MINI_OWNERS
             module.COLLECTION, module.ROSTER_SOURCE = COLLECTION, ROSTER_SOURCE
             module.CARD_SOURCE = CARD_SOURCE
             module.read_unlock_setting = read_unlock_setting
@@ -13872,13 +13904,17 @@ def h2h_options_xml(innings, difficulty):
     return mini_xml(response)
 GAMECONTROL_ANSWERS = {'denied': 'olGameSessionDenied', 'end': 'olGameSessionEnd', 'closed': 'olGameSessionClosed'}
 
-# Installed head-to-head uses only the opt-in in pvp.json beside this file. The environment-based
-# pairing configuration remains available for development runs.
+# Installed head-to-head requires the opt-in in pvp.json beside this file.
+# The launcher can disable pairing for this process, including development runs.
+ONLINE_OFF = False
 _pvp = {}
 
 
 def pvp_setup():
     """(module, config) for the head-to-head search, or None when it is off."""
+    global ACCOUNT_ID, USER_NAME, MINI_OWNERS
+    if ONLINE_OFF:
+        return None
     if 'config' not in _pvp:
         _pvp['config'] = None
         config_path = Path(HERE) / 'pvp.json'
@@ -13899,6 +13935,11 @@ def pvp_setup():
             _pvp['config'] = module.Config.from_environment(os.environ, BIND, ticket, USER_NAME, files, PORT)
         if _pvp['config'] is not None:
             _pvp['module'] = module
+            config = _pvp['config']
+            if config.friend is not None:
+                ACCOUNT_ID, USER_NAME = config.friend.login_account, config.name
+                MINI_OWNERS = (ACCOUNT_ID, *MINI_OWNERS[1:])
+                config.ticket = bytes(session_ticket(Writer()).b)
             _pvp['config'].on_settled = h2h_record_result
             _pvp['config'].dd_freeze = freeze_dd_squad
             _pvp['config'].dd_restore = restore_dd_squad
@@ -15306,10 +15347,12 @@ def h2h_record_result(view):
     if view['match_id'] in matches:
         return False
     mode = view.get('mode', 'online_rated')
-    if mode not in ('online_rated', 'dd_casual', RANKED_MODE, EVENT_MODE, BR_MODE):
+    if mode not in ('online_rated', 'dd_casual', FRIEND_MODE, RANKED_MODE, EVENT_MODE, BR_MODE):
         return False
     settlement = view.get('settlement') or {}
     status = settlement.get('status')
+    if mode == FRIEND_MODE and (settlement.get('final') is not True or view.get('record') is None):
+        return False
     if status == 'single':
         pairing = _pvp.get('module') or load_adjacent('pvp_match')
         if not pairing.single_result_ready(settlement, allow_legacy=mode == 'online_rated'):
@@ -15345,6 +15388,8 @@ def h2h_record_result(view):
     }
     if mode == 'dd_casual':
         settle_casual_rewards(state, receipt, view)
+    elif mode == FRIEND_MODE:
+        settle_friend_rewards(state, receipt, view)
     elif mode == RANKED_MODE:
         settle_ranked_rewards(state, receipt, view)
     elif mode == EVENT_MODE:
@@ -15363,9 +15408,28 @@ def remember_paired_box(state, view, key):
                                                    'scheduled', 'totals', 'log')}
         if 'fielding_errors' in record:
             kept['fielding_errors'] = record['fielding_errors']
-        state['h2h'][key] = {
+        box = {
             'uuid': record['uuid'], 'teams': view['teams'], 'record': kept,
         }
+        state['h2h'][key] = box
+        return box
+
+
+def settle_friend_rewards(state, receipt, view):
+    receipt['sub_mode'] = DD_FRIEND_SUBMODE
+    box = remember_paired_box(state, view, 'latest_friend_box')
+    if box is not None:
+        box['match_id'] = view['match_id']
+    record = view['record']
+    paid = (receipt['outcome'] in ('win', 'loss') and record['outcome'] == 'FINISHED'
+            and receipt['settlement'].get('decided_by') == 'score')
+    receipt['friend_game_credit'] = paid
+    gameplay_xp = state['h2h'].get('casual_pending_xp', {}).pop(view['match_id'], 0)
+    if paid:
+        apply_casual_xp(state, receipt, gameplay_xp)
+        awards = measure_parallel_awards(state, record, receipt['outcome'] == 'win',
+                                         card_ids=view.get('card_ids'), local_side=view['side'])
+        apply_parallel_awards(state, awards, DD_FRIEND_SUBMODE, view['match_id'])
 
 
 def grant_ranked_reward(state, pack, quantity, stubs):
@@ -15590,6 +15654,23 @@ def h2h_rating(state):
     return max(0, 1500 + 10 * (rated.get('wins', 0) - rated.get('losses', 0)))
 
 
+def friend_list_reply(desk, name, query):
+    response = ET.Element('response')
+    friends = ET.SubElement(response, 'Friends')
+    include_friends = (name == 'player.get_friend_list'
+                       or isinstance(query, dict) and query.get('include_friends') is True)
+    rows = sorted(desk.rows.values(), key=lambda row: (row['name'].lower(), row['account'])) if include_friends else ()
+    for row in rows:
+        entry = mini_node(friends, 'FriendEntry', Username=row['name'], Icon='', IsInvite='false',
+                          IsMyInvite='false', AreFriends='true', IsBlocked='false', AcctId=row['account'],
+                          HasPenalty='false', Presence=1, Platform=desk.platform,
+                          DisplayString='In a game' if row['busy'] else 'In Diamond Dynasty',
+                          SkillLevel=0, NamePlate='', Level=1, LevelProgress=0, Prestige=0)
+        mini_node(ET.SubElement(entry, 'Platforms'), 'PlatformInfo', Platform=desk.platform,
+                  PlatformId=row['account'], PlatformUsername=row['name'])
+    return envelope(mini_xml(response)), f'DD Friend: {len(rows)} listed'
+
+
 async def handle(reader, writer, log, opts, counter=[0]):
     counter[0] += 1
     cid = counter[0]
@@ -15663,6 +15744,8 @@ async def handle(reader, writer, log, opts, counter=[0]):
         while True:
             type_id, body = await read_frame()
             name = NAMES.get(type_id, f'unknown_{type_id:08x}')
+            if opts.get('stopping') and not (game_control[0] and name == 'olGameScoreInfo'):
+                break
             seen[name] = seen.get(name, 0) + 1
             if (name in ('olUniversalProfileChallengeOptionEvent', 'olChallengeRequestMatchCoop')
                     or name.startswith('olMatchSessionCoOp')):
@@ -15697,6 +15780,12 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 stat_diagnostics = []
                 diagnostic_token = GAME_STAT_DIAGNOSTICS.set(stat_diagnostics)
                 try:
+                    friend_reply = None
+                    if (not game_control[0] and req['name'] in ('player.get_friend_list', 'player.mlbts_get_friend_list')
+                            and (h2h := head_to_head()) is not None):
+                        desk = await h2h.friend_refresh()
+                        if desk is not None:
+                            friend_reply = friend_list_reply(desk, req['name'], params_of(req['params']))
                     dd_match = matcher[0].dd_match if matcher[0] is not None else None
                     summary = None
                     event_post_game = None
@@ -15727,7 +15816,7 @@ async def handle(reader, writer, log, opts, counter=[0]):
                             abandoned = board.matches.get(board.abandoned_xp_match)
                             if abandoned and abandoned['control_ended']:
                                 board.abandoned_xp_match = None
-                    text, kind = (summary or event_post_game or h2h_dd_reply(req, dd_match)
+                    text, kind = (friend_reply or summary or event_post_game or h2h_dd_reply(req, dd_match)
                                   or h2h_test_options(req) or h2h_player_info(req)
                                   or conquest_transport_reply(conquest_receipts, req, opts['reply'], game_data))
                 except Exception as e:      # a reply that cannot be made must not end the connection
@@ -15755,6 +15844,7 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 await send(build_auth_result(), 'olAuthLoginResultV3 (accepted)')
             elif name in ('olAccountLoginRequest', 'olAccountLoginWithFlagsRequest'):
                 log(f'[c{cid}] <- {name}: {hexdump(body, 96)}')
+                pvp_setup()
                 await send(build_account_response(), 'olAccountLoginResponse (accepted)')
             elif name == 'olQueryService':
                 log(f'[c{cid}] <- olQueryService: {hexdump(body, 48)}')
@@ -15781,6 +15871,13 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 log(f'[c{cid}] <- {name}: {note}')
                 if answer:
                     await send(answer, 'olUniversalProfileXPGrantEventResponse')
+            elif (name == 'olChatMessage' and not game_control[0] and matcher[0] is not None
+                  and matcher[0].friend_desk() is not None):
+                await matcher[0].on_chat(body)
+            elif name == 'olChallengeRequestMatchInvite' and not game_control[0] and (h2h := head_to_head()):
+                await h2h.on_invite(body)
+            elif name == 'olChallengeUdsInfo':
+                log(f'[c{cid}] <- {name}: {len(body)} bytes')
             elif name in ('olChallengeRequestMatchH2H', 'olChallengeCancelRequest') and (h2h := head_to_head()):
                 if name == 'olChallengeRequestMatchH2H':
                     log(f'[c{cid}] <- {name} ({len(body)} bytes): {hexdump(body, len(body))}')
@@ -15844,6 +15941,9 @@ async def handle(reader, writer, log, opts, counter=[0]):
                             if decoded['game_type'] != 'EXHIBITION':
                                 raise ValueError('unexpected game type on the Rated game-control stream')
                         previous = control_match[1]
+                        if (previous is not None and getattr(match, 'mode', None) == FRIEND_MODE
+                                and previous['uuid'] != decoded['uuid']):
+                            raise ValueError('friend score record changed its game UUID')
                         if (previous is None or previous['outcome'] not in module.END_REASONS
                                 or decoded['outcome'] in module.END_REASONS):
                             fixture['score'] = decoded
@@ -15898,8 +15998,87 @@ def server_context():
     return ctx  # the game's client certificate is neither asked for nor checked
 
 
+def connection_handler(opts, handler, *args):
+    async def connected(reader, writer):
+        if opts.get('stopping'):
+            writer.close()
+            return
+        connections = opts.setdefault('connections', {})
+        task = asyncio.current_task()
+        connections[task] = writer
+        try:
+            await handler(reader, writer, *args)
+        finally:
+            connections.pop(task, None)
+    return connected
+
+
 async def serve(host, port, log, opts):
-    return await asyncio.start_server(lambda r, w: handle(r, w, log, opts), host, port, ssl=server_context())
+    return await asyncio.start_server(connection_handler(opts, handle, log, opts), host, port, ssl=server_context())
+
+
+STOP_FILE_POLL = 1.0
+SETTLE_STOP_WAIT = 45.0
+CONNECTION_STOP_WAIT = 5.0
+STOP_EXIT_LIMIT = 63.0  # Leave time for the poll and scheduling within the launcher's 65 seconds.
+
+
+async def stop_service(listeners, opts, config, log):
+    """Close both ports, let control streams submit their last scores, then drain the results."""
+    if __name__ == '__main__':
+        # Even after asyncio.run returns, Python joins executor threads. System DNS
+        # cannot be cancelled. Only the standalone launcher process has this deadline.
+        import threading
+        deadline_exit = threading.Timer(STOP_EXIT_LIMIT, os._exit, args=(0,))
+        deadline_exit.daemon = True
+        deadline_exit.start()
+    deadline = asyncio.get_running_loop().time() + SETTLE_STOP_WAIT
+    opts['stopping'] = True
+    if config:
+        config.shutting_down = True
+        config.game_control.abandoned = None
+    for listener in listeners:
+        listener.close()
+    log('launcher requested stop')
+    connections = opts.get('connections', {})
+    for writer in connections.values():
+        try:
+            writer.close()
+        except OSError as error:
+            log(f'stop: connection close failed: {error}')
+    if connections:
+        _, late = await asyncio.wait(list(connections), timeout=CONNECTION_STOP_WAIT)
+        for task in late:
+            task.cancel()
+        # handle() schedules game_over in its finally block, including on cancellation.
+        await asyncio.sleep(0)
+
+    if config:
+        # A report in _h2h_tasks can start a new Rated or DD watcher as it finishes.
+        # Recheck both sets under one deadline, even if several matches are pending.
+        loop = asyncio.get_running_loop()
+        while pending := {t for t in _h2h_tasks | config.settling if not t.done()}:
+            _, late = await asyncio.wait(pending, timeout=max(0, deadline - loop.time()))
+            if late:
+                for task in _h2h_tasks | config.settling:
+                    task.cancel()
+                break
+        for game_id, match in config.game_control.matches.items():
+            owner = match['owner']
+            if owner is None or match['abandoned']:
+                continue
+            reason = match.get('settlement_issue')
+            if not reason and (match['started'] or match['control_ended']) and game_id not in owner.settled:
+                reason = 'settlement timeout' if pending else 'no final result'
+            if reason:
+                mode = getattr(match['casual'], 'mode', 'online_rated')
+                log(f'stop: unsettled {game_id} {mode}: {reason}')
+
+    # Bound both listeners together, including TLS close and web keep-alives.
+    closing = [asyncio.create_task(listener.wait_closed()) for listener in listeners]
+    _, late = await asyncio.wait(closing, timeout=CONNECTION_STOP_WAIT)
+    for task in late:
+        task.cancel()
 
 
 # ---------------------------------------------------------------- the account service's web API
@@ -16282,10 +16461,24 @@ def log_missing_derived(log):
 
 
 def main():
-    global CARD_SOURCE, ROSTER_SOURCE, STATE_FILE
+    global CARD_SOURCE, ROSTER_SOURCE, STATE_FILE, ONLINE_OFF
     args = _command_args if __name__ == '__main__' else sys.argv[1:]
     cmd = args[0] if args else 'run'
     options = args[1:]
+    stop_file = None
+    ONLINE_OFF = False
+    for option in options:
+        name, _, path = option.partition('=')
+        if name == '--stop-file':
+            if cmd != 'run' or stop_file is not None or not Path(path).is_absolute():
+                sys.exit('usage: run --stop-file=<absolute path>')
+            stop_file = path
+        elif name == '--online':
+            if cmd not in ('run', 'friend-runtime-env') or option != '--online=off' or ONLINE_OFF:
+                sys.exit('usage: run or friend-runtime-env with --online=off')
+            ONLINE_OFF = True
+    if ONLINE_OFF:
+        options.remove('--online=off')
     roster_option = None
     if LAYOUT.install and '--collection=mine' in options:
         sys.exit('--collection=mine is development-only')
@@ -16309,6 +16502,15 @@ def main():
             ROSTER_SOURCE = roster_option
     if cmd == 'play':
         sys.exit(load_adjacent('manual_mode').play_cli(LAYOUT, __file__, options, (PORT, WEB_PORT)))
+    elif cmd == 'friend-runtime-env':
+        if options or not LAYOUT.install:
+            sys.exit('usage: friend-runtime-env --install <folder> [--online=off]')
+        setup = pvp_setup()
+        if setup is None or setup[1].friend is None:
+            sys.exit(_pvp.get('error') or 'enable dd_friend in the installed server\'s pvp.json')
+        config = setup[1]
+        print(f'BB_LOCAL_ACCOUNT_ID={config.friend.login_account}')
+        print(f'BB_USER_NAME={config.name}')
     elif cmd == 'import-cards':
         if not LAYOUT.install or any(option != '--pictures' for option in options):
             sys.exit('usage: import-cards --install <folder> [--pictures]')
@@ -16363,6 +16565,13 @@ def main():
                 opts['log'] = next(option_iter, '')
                 if not opts['log'] or opts['log'].startswith('--'):
                     sys.exit('install layout: --log requires a path')
+        if stop_file:
+            try:
+                os.remove(stop_file)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                sys.exit(f'cannot clear --stop-file: {error}')
         if not os.path.exists(os.path.join(WORK, 'server.pem')):
             gen_certs()
         if 'log' not in opts:
@@ -16411,7 +16620,7 @@ def main():
             if _pvp.get('error'):
                 log(f'head-to-head disabled: {_pvp["error"]}')
             srv = await serve(BIND, PORT, log, opts)
-            web = await asyncio.start_server(lambda r, w: handle_web(r, w, log), BIND, WEB_PORT)
+            web = await asyncio.start_server(connection_handler(opts, handle_web, log), BIND, WEB_PORT)
             log(f'listening on {BIND}:{PORT} for {", ".join(HOSTS)}; ping every {opts["ping"]} s, '
                 f'replies: {opts["reply"]}; web API on http://{BIND}:{WEB_PORT}')
             if pvp:
@@ -16419,6 +16628,11 @@ def main():
                 log(f'head-to-head: pairing service {config.service[0]}:{config.service[1]} (from {BIND}), '
                     f'identity {config.identity}, descriptor '
                     f'{config.descriptor_address}:{config.descriptor_port}')
+            if stop_file:
+                while not os.path.isfile(stop_file):
+                    await asyncio.sleep(STOP_FILE_POLL)
+                await stop_service((srv, web), opts, pvp[1] if pvp else None, log)
+                return
             async with srv, web:
                 try:
                     await asyncio.gather(srv.serve_forever(), web.serve_forever())

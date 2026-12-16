@@ -199,7 +199,8 @@ list(FILTER BBNET_SOURCES EXCLUDE REGEX
 find_package(nlohmann_json CONFIG REQUIRED)
 # show23-online-spike: MLB The Show 23 local service (inert without --show23-local-ca).
 add_library(bbnet STATIC ${BBNET_SOURCES} "${SHADNET_PROTO_OUT}/shadnet.pb.cc" bbnet/bbnet_glue.cpp
-    bbnet/show23_local.cpp bbnet/show23_versus.cpp bbnet/show23_pvp.cpp bbnet/show23_relay.cpp)
+    bbnet/show23_local.cpp bbnet/show23_account.cpp bbnet/show23_versus.cpp
+    bbnet/show23_pvp.cpp bbnet/show23_relay.cpp)
 if (WIN32)
     target_sources(bbnet PRIVATE bbnet/show23_player_name.cpp)
 endif()
@@ -436,6 +437,36 @@ target_include_directories(fsr4-guard-test PRIVATE shim)
 target_compile_options(fsr4-guard-test PRIVATE -Wall -Wextra -Werror)
 enable_testing()
 add_test(NAME test_fsr4_guard COMMAND fsr4-guard-test "${CMAKE_CURRENT_BINARY_DIR}/fsr4-guard.ini")
+
+add_executable(show23-account-test EXCLUDE_FROM_ALL ../tests/test_show23_account.cpp
+    bbnet/show23_account.cpp)
+target_include_directories(show23-account-test PRIVATE shim shadps4)
+target_compile_options(show23-account-test PRIVATE -Wall -Wextra -Werror)
+# The local account is cached on first use, so each input needs a fresh process.
+add_test(NAME account_unset COMMAND show23-account-test)
+set_tests_properties(account_unset PROPERTIES ENVIRONMENT_MODIFICATION "BB_LOCAL_ACCOUNT_ID=unset:")
+function(test_show23_account name value)
+    add_test(NAME account_${name} COMMAND show23-account-test ${ARGN})
+    set_tests_properties(account_${name} PROPERTIES ENVIRONMENT "BB_LOCAL_ACCOUNT_ID=${value}")
+endfunction()
+test_show23_account(min 1 1)
+test_show23_account(invite_max 2147483647 2147483647)
+test_show23_account(max 9223372036854775807 9223372036854775807)
+test_show23_account(high_half 4294967338 4294967338)
+test_show23_account(friend_plain 42 42)
+test_show23_account(friend_launcher 81985526906748970 42)
+test_show23_account(friend_launcher_min 81985526906748929 1)
+test_show23_account(friend_launcher_max 81985529054232575 2147483647)
+test_show23_account(shared_explicit 81985529216486895)
+test_show23_account(decimal 00042 42)
+test_show23_account(zero 0)
+test_show23_account(too_large 9223372036854775808)
+test_show23_account(overflow 18446744073709551617)
+test_show23_account(negative -1)
+test_show23_account(plus +1)
+test_show23_account(space " 1")
+test_show23_account(trailing 1x)
+test_show23_account(hex 0x10)
 
 # bbport: FSR 4 benchmark outside the game (tools/fsr4_bench.cpp): ninja -C out/gpu fsr4-bench.
 add_executable(fsr4-bench EXCLUDE_FROM_ALL tools/fsr4_bench.cpp
