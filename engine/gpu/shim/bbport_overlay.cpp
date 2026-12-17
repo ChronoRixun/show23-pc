@@ -490,9 +490,13 @@ void Menu() {
     if (restart) {
         ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
                            "Changes apply after restarting the game");
-        if (ImGui::Button("Apply and restart the game")) {
-            BbSettings::Save();
-            runtime_restart();
+        if (const char* command = std::getenv("BB_RESTART_COMMAND"); command && *command) {
+            if (ImGui::Button("Apply and restart the game")) {
+                BbSettings::Save();
+                runtime_restart();
+            }
+        } else {
+            ImGui::TextWrapped("Close this menu to save, then close the game and reopen it from the launcher.");
         }
     }
 
