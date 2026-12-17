@@ -206,7 +206,7 @@ static void check_cpu(void) {
     snprintf(text,sizeof(text),"This processor cannot run the game:\n%s\n\nMissing instructions: %s\n\n"
              "The game uses instructions of the PS4's processor. They need an Intel Core of the 4th "
              "generation (Haswell, 2013) or newer, or an AMD Ryzen.",name,missing);
-    MessageBoxA(NULL,text,"MLB The Show 24",MB_OK|MB_ICONERROR|MB_SETFOREGROUND);
+    MessageBoxA(NULL,text,"MLB The Show 23",MB_OK|MB_ICONERROR|MB_SETFOREGROUND);
 #endif
     exit(24);
 }
