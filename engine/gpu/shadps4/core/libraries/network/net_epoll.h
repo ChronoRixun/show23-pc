@@ -30,10 +30,16 @@ using epoll_handle = int;
 #endif
 
 struct Epoll {
+    struct Registration {
+        u32 id; // netId
+        OrbisNetEpollEvent event;
+        u64 token; // bbport: what the native event carries; 0 = a resolver, never in the native epoll
+    };
     // bbport: guards `events` and `async_resolutions`. sceNetEpollControl runs on one guest thread while
     // sceNetEpollWait runs on another; the wait reads the list after the native epoll_wait (never during it).
     std::shared_ptr<std::mutex> lock = std::make_shared<std::mutex>();   // shared: Epoll is copied into tables
-    std::vector<std::pair<u32 /*netId*/, OrbisNetEpollEvent>> events{};
+    std::vector<Registration> events{};
+    u64 next_token = 1;
     std::string name;
     epoll_handle epoll_fd;
     std::deque<u32> async_resolutions{};
@@ -50,11 +56,17 @@ struct Epoll {
     }
 
     bool Destroyed() const noexcept {
+        std::scoped_lock epoll_guard{*lock};
         return destroyed;
     }
 
     void Destroy() noexcept {
+        std::scoped_lock epoll_guard{*lock};
+        if (destroyed) {
+            return;
+        }
         events.clear();
+        async_resolutions.clear();
 #ifdef _WIN32
         epoll_close(epoll_fd);
         epoll_fd = nullptr;
@@ -62,8 +74,7 @@ struct Epoll {
         close(epoll_fd);
         epoll_fd = -1;
 #endif
-        name = "";
-        destroyed = true;
+        destroyed = true; // bbport: the name stays, another thread may be logging it
     }
 
 private:
