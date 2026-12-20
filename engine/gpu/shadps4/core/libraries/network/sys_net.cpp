@@ -74,8 +74,8 @@ int PS4_SYSV_ABI sys_accept(OrbisNetId s, OrbisNetSockaddr* addr, u32* paddrlen)
     auto fd = FDTable::Instance()->CreateHandle();
     auto* new_file = FDTable::Instance()->GetFile(fd);
     new_file->is_opened = true;
-    new_file->type = Core::FileSys::FileType::Socket;
     new_file->socket = new_sock;
+    new_file->type = Core::FileSys::FileType::Socket; // last: a lookup that sees the type also sees the socket
     return fd;
 }
 
@@ -225,9 +225,9 @@ int PS4_SYSV_ABI sys_socketex(const char* name, int family, int type, int protoc
     auto fd = FDTable::Instance()->CreateHandle();
     auto* sock = FDTable::Instance()->GetFile(fd);
     sock->is_opened = true;
-    sock->type = Core::FileSys::FileType::Socket;
     sock->socket = socket;
     sock->m_guest_name = sname;
+    sock->type = Core::FileSys::FileType::Socket; // last: a lookup that sees the type also sees the socket
     return fd;
 }
 
@@ -315,14 +315,14 @@ int PS4_SYSV_ABI sys_socketpair(int family, int type, int protocol, int sv[2]) {
     auto fd2 = FDTable::Instance()->CreateHandle();
     auto* sock = FDTable::Instance()->GetFile(fd1);
     sock->is_opened = true;
-    sock->type = Core::FileSys::FileType::Socket;
     sock->socket = std::make_shared<UnixSocket>(fd[0]);
     sock->m_guest_name = "anon_sock0";
+    sock->type = Core::FileSys::FileType::Socket;
     sock = FDTable::Instance()->GetFile(fd2);
     sock->is_opened = true;
-    sock->type = Core::FileSys::FileType::Socket;
     sock->socket = std::make_shared<UnixSocket>(fd[1]);
     sock->m_guest_name = "anon_sock1";
+    sock->type = Core::FileSys::FileType::Socket;
     sv[0] = fd1;
     sv[1] = fd2;
     return 0;
@@ -343,7 +343,7 @@ int PS4_SYSV_ABI sys_socketclose(OrbisNetId s) {
     LOG_DEBUG(Lib_Net, "s = {} ({})", s, file->m_guest_name);
     int returncode = file->socket->Close();
     if (returncode >= 0) {
-        FDTable::Instance()->DeleteHandle(s);
+        FDTable::Instance()->DeleteHandle(s, file.get()); // not a socket that reused the id meanwhile
         return returncode;
     }
     LOG_ERROR(Lib_Net, "error code returned: {}", (u32)*Libraries::Kernel::__Error());
