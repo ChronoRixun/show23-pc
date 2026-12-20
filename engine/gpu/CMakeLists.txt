@@ -473,3 +473,16 @@ add_executable(fsr4-bench EXCLUDE_FROM_ALL tools/fsr4_bench.cpp
     shadps4/video_core/renderer_vulkan/fsr411/fsr411.cpp)
 target_include_directories(fsr4-bench PRIVATE shadps4/video_core/renderer_vulkan/fsr411)
 target_link_libraries(fsr4-bench PRIVATE ffx-vulkan::fsr4-v07-vulkan ffx-vulkan::fsr4-v07-assets Vulkan::Vulkan)
+
+if (WIN32)
+    add_executable(net-epoll-test EXCLUDE_FROM_ALL
+        ../tests/test_net_epoll.cpp ../tests/test_gpu_runtime_stubs.cpp)
+    target_include_directories(net-epoll-test PRIVATE shim shadps4 third_party/wepoll)
+    target_link_options(net-epoll-test PRIVATE -Wl,--wrap=epoll_wait)
+    target_link_libraries(net-epoll-test PRIVATE bbgpu onecore)
+    foreach(case delivers removed readded reused_id closed_add closed_mod closed_del arguments
+                 destroyed_during_wait churn)
+        add_test(NAME net_epoll_${case} COMMAND net-epoll-test ${case})
+        set_tests_properties(net_epoll_${case} PROPERTIES TIMEOUT 30)
+    endforeach()
+endif()

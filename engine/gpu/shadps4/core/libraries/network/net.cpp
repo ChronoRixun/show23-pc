@@ -622,8 +622,8 @@ int PS4_SYSV_ABI sceNetEpollAbort() {
 
 int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, OrbisNetId id,
                                     OrbisNetEpollEvent* event) {
-    auto file = FDTable::Instance()->GetEpoll(epollid);
-    if (!file) {
+    auto file = FDTable::Instance()->PinFile(epollid);
+    if (!file || file->type != Core::FileSys::FileType::Epoll) {
         *sceNetErrnoLoc() = ORBIS_NET_EBADF;
         return ORBIS_NET_ERROR_EBADF;
     }
@@ -647,7 +647,7 @@ int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, Or
             return ORBIS_NET_ERROR_EEXIST;
         }
 
-        auto file = FDTable::Instance()->GetFile(id);
+        auto file = FDTable::Instance()->PinFile(id);
         if (!file) {
             *sceNetErrnoLoc() = ORBIS_NET_EBADF;
             LOG_ERROR(Lib_Net, "file id is invalid = {}", id);
@@ -703,7 +703,7 @@ int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, Or
             return ORBIS_NET_ERROR_EBADF;
         }
 
-        auto file = FDTable::Instance()->GetFile(id);
+        auto file = FDTable::Instance()->PinFile(id);
         if (!file) {
             *sceNetErrnoLoc() = ORBIS_NET_EBADF;
             LOG_ERROR(Lib_Net, "file id is invalid = {}", id);
@@ -749,7 +749,7 @@ int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, Or
             return ORBIS_NET_ERROR_EBADF;
         }
 
-        auto file = FDTable::Instance()->GetFile(id);
+        auto file = FDTable::Instance()->PinFile(id);
         if (!file) {
             *sceNetErrnoLoc() = ORBIS_NET_EBADF;
             LOG_ERROR(Lib_Net, "file id is invalid = {}", id);
@@ -804,15 +804,15 @@ int PS4_SYSV_ABI sceNetEpollCreate(const char* name, int flags) {
     auto fd = FDTable::Instance()->CreateHandle();
     auto* epoll = FDTable::Instance()->GetFile(fd);
     epoll->is_opened = true;
-    epoll->type = Core::FileSys::FileType::Epoll;
     epoll->epoll = std::make_shared<Epoll>(name);
-    epoll->m_guest_name = name;
+    epoll->m_guest_name = epoll->epoll->name;
+    epoll->type = Core::FileSys::FileType::Epoll; // last: a lookup that sees the type also sees the epoll
     return fd;
 }
 
 int PS4_SYSV_ABI sceNetEpollDestroy(OrbisNetId epollid) {
-    auto file = FDTable::Instance()->GetEpoll(epollid);
-    if (!file) {
+    auto file = FDTable::Instance()->PinFile(epollid);
+    if (!file || file->type != Core::FileSys::FileType::Epoll) {
         *sceNetErrnoLoc() = ORBIS_NET_EBADF;
         return ORBIS_NET_ERROR_EBADF;
     }
@@ -820,7 +820,7 @@ int PS4_SYSV_ABI sceNetEpollDestroy(OrbisNetId epollid) {
     LOG_DEBUG(Lib_Net, "called, epollid = {} ({})", epollid, file->epoll->name);
 
     file->epoll->Destroy();
-    FDTable::Instance()->DeleteHandle(epollid);
+    FDTable::Instance()->DeleteHandle(epollid, file.get());
 
     return ORBIS_OK;
 }
@@ -830,8 +830,8 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
 #ifdef __FreeBSD__
     return 0;
 #else
-    auto file = FDTable::Instance()->GetEpoll(epollid);
-    if (!file) {
+    auto file = FDTable::Instance()->PinFile(epollid);
+    if (!file || file->type != Core::FileSys::FileType::Epoll) {
         *sceNetErrnoLoc() = ORBIS_NET_EBADF;
         return ORBIS_NET_ERROR_EBADF;
     }
@@ -920,8 +920,8 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
             }
             auto rid = epoll->async_resolutions.front();
             epoll->async_resolutions.pop_front();
-            auto file = FDTable::Instance()->GetResolver(rid);
-            if (!file) {
+            auto file = FDTable::Instance()->PinFile(rid);
+            if (!file || file->type != Core::FileSys::FileType::Resolver) {
                 LOG_ERROR(Lib_Net, "resolver {} does not exist", rid);
                 continue;
             }
