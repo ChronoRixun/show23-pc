@@ -622,8 +622,8 @@ int PS4_SYSV_ABI sceNetEpollAbort() {
 
 int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, OrbisNetId id,
                                     OrbisNetEpollEvent* event) {
-    auto file = FDTable::Instance()->GetEpoll(epollid);
-    if (!file) {
+    auto file = FDTable::Instance()->PinFile(epollid);
+    if (!file || file->type != Core::FileSys::FileType::Epoll) {
         *sceNetErrnoLoc() = ORBIS_NET_EBADF;
         return ORBIS_NET_ERROR_EBADF;
     }
@@ -632,7 +632,7 @@ int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, Or
                 magic_enum::enum_name(op), id);
 
     auto find_id = [&](OrbisNetId id) {
-        return std::ranges::find_if(epoll->events, [&](auto& el) { return el.first == id; });
+        return std::ranges::find_if(epoll->events, [&](const auto& el) { return el.id == id; });
     };
     std::scoped_lock epoll_guard{*epoll->lock};   // bbport: against a concurrent sceNetEpollWait
 
@@ -647,7 +647,7 @@ int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, Or
             return ORBIS_NET_ERROR_EEXIST;
         }
 
-        auto file = FDTable::Instance()->GetFile(id);
+        auto file = FDTable::Instance()->PinFile(id);
         if (!file) {
             *sceNetErrnoLoc() = ORBIS_NET_EBADF;
             LOG_ERROR(Lib_Net, "file id is invalid = {}", id);
@@ -664,18 +664,23 @@ int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, Or
             }
 
 #ifndef __FreeBSD__
+            // bbport: the native event carries this registration's token, not the id: an id can be
+            // closed and handed out again while an old event is still queued. The epoll lock is
+            // held until the registration is listed, so a wait that sees the event finds it.
+            const u64 token = epoll->next_token++;
             epoll_event native_event = {.events = ConvertEpollEventsIn(event->events),
-                                        .data = {.fd = id}};
-            // bbport: listed before the native add, so a wait on another thread that sees the native
-            // event always finds it (S6, 2026-11-30: "sceNetEpollWait: Assertion Failed" at JoinMatch)
-            epoll->events.emplace_back(id, *event);
-            ASSERT(epoll_ctl(epoll->epoll_fd, EPOLL_CTL_ADD, *native_handle, &native_event) == 0);
+                                        .data = {.u64 = token}};
+            if (epoll_ctl(epoll->epoll_fd, EPOLL_CTL_ADD, *native_handle, &native_event) != 0) {
+                *sceNetErrnoLoc() = ORBIS_NET_EBADF;
+                return ORBIS_NET_ERROR_EBADF;
+            }
+            epoll->events.push_back({static_cast<u32>(id), *event, token});
 #endif
             break;
         }
         case Core::FileSys::FileType::Resolver: {
             epoll->async_resolutions.emplace_back(id);
-            epoll->events.emplace_back(id, *event);
+            epoll->events.push_back({static_cast<u32>(id), *event, 0});
             break;
         }
         default: {
@@ -698,7 +703,7 @@ int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, Or
             return ORBIS_NET_ERROR_EBADF;
         }
 
-        auto file = FDTable::Instance()->GetFile(id);
+        auto file = FDTable::Instance()->PinFile(id);
         if (!file) {
             *sceNetErrnoLoc() = ORBIS_NET_EBADF;
             LOG_ERROR(Lib_Net, "file id is invalid = {}", id);
@@ -716,9 +721,12 @@ int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, Or
 
 #ifndef __FreeBSD__
             epoll_event native_event = {.events = ConvertEpollEventsIn(event->events),
-                                        .data = {.fd = id}};
-            ASSERT(epoll_ctl(epoll->epoll_fd, EPOLL_CTL_MOD, *native_handle, &native_event) == 0);
-            *it = {id, *event};
+                                        .data = {.u64 = it->token}};
+            if (epoll_ctl(epoll->epoll_fd, EPOLL_CTL_MOD, *native_handle, &native_event) != 0) {
+                *sceNetErrnoLoc() = ORBIS_NET_EBADF;
+                return ORBIS_NET_ERROR_EBADF;
+            }
+            it->event = *event;
 #endif
             break;
         }
@@ -741,7 +749,7 @@ int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, Or
             return ORBIS_NET_ERROR_EBADF;
         }
 
-        auto file = FDTable::Instance()->GetFile(id);
+        auto file = FDTable::Instance()->PinFile(id);
         if (!file) {
             *sceNetErrnoLoc() = ORBIS_NET_EBADF;
             LOG_ERROR(Lib_Net, "file id is invalid = {}", id);
@@ -757,8 +765,12 @@ int PS4_SYSV_ABI sceNetEpollControl(OrbisNetId epollid, OrbisNetEpollFlag op, Or
                 return ORBIS_NET_ERROR_EBADF;
             }
 #ifndef __FreeBSD__
-            ASSERT(epoll_ctl(epoll->epoll_fd, EPOLL_CTL_DEL, *native_handle, nullptr) == 0);
+            const int removed = epoll_ctl(epoll->epoll_fd, EPOLL_CTL_DEL, *native_handle, nullptr);
             epoll->events.erase(it);
+            if (removed != 0) {
+                *sceNetErrnoLoc() = ORBIS_NET_EBADF;
+                return ORBIS_NET_ERROR_EBADF;
+            }
 #endif
             break;
         }
@@ -792,15 +804,15 @@ int PS4_SYSV_ABI sceNetEpollCreate(const char* name, int flags) {
     auto fd = FDTable::Instance()->CreateHandle();
     auto* epoll = FDTable::Instance()->GetFile(fd);
     epoll->is_opened = true;
-    epoll->type = Core::FileSys::FileType::Epoll;
     epoll->epoll = std::make_shared<Epoll>(name);
-    epoll->m_guest_name = name;
+    epoll->m_guest_name = epoll->epoll->name;
+    epoll->type = Core::FileSys::FileType::Epoll; // last: a lookup that sees the type also sees the epoll
     return fd;
 }
 
 int PS4_SYSV_ABI sceNetEpollDestroy(OrbisNetId epollid) {
-    auto file = FDTable::Instance()->GetEpoll(epollid);
-    if (!file) {
+    auto file = FDTable::Instance()->PinFile(epollid);
+    if (!file || file->type != Core::FileSys::FileType::Epoll) {
         *sceNetErrnoLoc() = ORBIS_NET_EBADF;
         return ORBIS_NET_ERROR_EBADF;
     }
@@ -808,7 +820,7 @@ int PS4_SYSV_ABI sceNetEpollDestroy(OrbisNetId epollid) {
     LOG_DEBUG(Lib_Net, "called, epollid = {} ({})", epollid, file->epoll->name);
 
     file->epoll->Destroy();
-    FDTable::Instance()->DeleteHandle(epollid);
+    FDTable::Instance()->DeleteHandle(epollid, file.get());
 
     return ORBIS_OK;
 }
@@ -818,8 +830,8 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
 #ifdef __FreeBSD__
     return 0;
 #else
-    auto file = FDTable::Instance()->GetEpoll(epollid);
-    if (!file) {
+    auto file = FDTable::Instance()->PinFile(epollid);
+    if (!file || file->type != Core::FileSys::FileType::Epoll) {
         *sceNetErrnoLoc() = ORBIS_NET_EBADF;
         return ORBIS_NET_ERROR_EBADF;
     }
@@ -827,10 +839,17 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
     LOG_DEBUG(Lib_Net, "called, epollid = {} ({}), maxevents = {}, timeout = {}", epollid,
               epoll->name, maxevents, timeout);
 
-    int sockets_waited_on = 0;
+    if (!events || maxevents <= 0) {
+        *sceNetErrnoLoc() = ORBIS_NET_EINVAL;
+        return ORBIS_NET_ERROR_EINVAL;
+    }
+    epoll_handle native_handle{};
+    bool sockets_waited_on = false;
     {
         std::scoped_lock epoll_guard{*epoll->lock};
-        sockets_waited_on = (epoll->events.size() - epoll->async_resolutions.size()) > 0;
+        native_handle = epoll->epoll_fd;
+        sockets_waited_on = std::ranges::any_of(
+            epoll->events, [](const auto& registration) { return registration.token != 0; });
     }
 
     std::vector<epoll_event> native_events{static_cast<size_t>(maxevents)};
@@ -839,10 +858,10 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
 #ifdef __linux__
         const timespec epoll_timeout{.tv_sec = timeout / 1000000,
                                      .tv_nsec = (timeout % 1000000) * 1000};
-        result = epoll_pwait2(epoll->epoll_fd, native_events.data(), maxevents,
+        result = epoll_pwait2(native_handle, native_events.data(), maxevents,
                               timeout < 0 ? nullptr : &epoll_timeout, nullptr);
 #else
-        result = epoll_wait(epoll->epoll_fd, native_events.data(), maxevents,
+        result = epoll_wait(native_handle, native_events.data(), maxevents,
                             timeout < 0 ? timeout : timeout / 1000);
 #endif
     }
@@ -867,24 +886,25 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
     } else if (result == 0) {
         LOG_TRACE(Lib_Net, "timed out");
     } else {
-        // bbport: an event for an id removed meanwhile (sceNetEpollControl DEL on another thread) is
-        // dropped instead of asserting; the returned events stay packed.
+        // bbport: an event whose registration is gone (sceNetEpollControl DEL on another thread, or
+        // its id closed and reused) is dropped; the returned events stay packed.
         std::scoped_lock epoll_guard{*epoll->lock};
         for (int n = 0; n < result; ++n) {
             const auto& current_event = native_events[n];
             LOG_DEBUG(Lib_Net, "native_event[{}] = ( .events = {}, .data = {:#x} )", n,
                       current_event.events, current_event.data.u64);
-            const auto it = std::ranges::find_if(
-                epoll->events, [&](auto& el) { return el.first == current_event.data.fd; });
+            const auto it = std::ranges::find_if(epoll->events, [&](const auto& registration) {
+                return registration.token == current_event.data.u64;
+            });
             if (it == epoll->events.end()) {
-                LOG_WARNING(Lib_Net, "event for id {} that is no longer in the epoll: dropped",
-                            current_event.data.fd);
+                LOG_WARNING(Lib_Net, "event for registration {} that is no longer in the epoll: dropped",
+                            current_event.data.u64);
                 continue;
             }
             events[i] = {
                 .events = ConvertEpollEventsOut(current_event.events),
-                .ident = static_cast<u64>(current_event.data.fd),
-                .data = it->second.data,
+                .ident = it->id,
+                .data = it->event.data,
             };
             LOG_DEBUG(Lib_Net, "event[{}] = ( .events = {:#x}, .ident = {}, .data = {:#x} )", i,
                       events[i].events, events[i].ident, events[i].data.data_u64);
@@ -900,8 +920,8 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
             }
             auto rid = epoll->async_resolutions.front();
             epoll->async_resolutions.pop_front();
-            auto file = FDTable::Instance()->GetResolver(rid);
-            if (!file) {
+            auto file = FDTable::Instance()->PinFile(rid);
+            if (!file || file->type != Core::FileSys::FileType::Resolver) {
                 LOG_ERROR(Lib_Net, "resolver {} does not exist", rid);
                 continue;
             }
@@ -913,14 +933,14 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
             }
 
             const auto it =
-                std::ranges::find_if(epoll->events, [&](auto& el) { return el.first == rid; });
+                std::ranges::find_if(epoll->events, [&](const auto& el) { return el.id == rid; });
             if (it == epoll->events.end()) {
                 continue;   // bbport: removed meanwhile
             }
             events[i] = {
                 .events = ORBIS_NET_EPOLLDESCID,
                 .ident = static_cast<u64>(rid),
-                .data = it->second.data,
+                .data = it->event.data,
             };
             LOG_DEBUG(Lib_Net, "event[{}] = ( .events = {:#x}, .ident = {}, .data = {:#x} )", i,
                       events[i].events, events[i].ident, events[i].data.data_u64);
