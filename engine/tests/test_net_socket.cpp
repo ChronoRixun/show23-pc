@@ -1,18 +1,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // A socket call on one guest thread while another thread closes the same id. A test socket in the
 // real handle table closes itself from inside the call; the socket must stay alive until the call
-// returns, and a late close must not remove a new socket that reused the id. One case per process:
+// returns, and a late close must not remove a new socket that reused the id. A close also ends a
+// waiting receive on a real UDP socket, and the ended receive must not go on to read from a new
+// socket that reused the id. One case per process:
 //   ninja -C out/gpu net-socket-test && ctest --test-dir out/gpu -R net_socket
 #include "common/singleton.h"
 #include "core/file_sys/fs.h"
+#include "core/libraries/kernel/kernel.h"
 #include "core/libraries/network/net.h"
 #include "core/libraries/network/net_error.h"
 #include "core/libraries/network/sockets.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
 #include <memory>
 #include <string_view>
+#include <thread>
 
 using namespace Libraries::Net;
 using FDTable = Common::Singleton<Core::FileSys::HandleTable>;
@@ -35,6 +41,7 @@ static OrbisNetId Register(std::shared_ptr<Socket> socket);
 struct TestSocket : Socket {
     OrbisNetId id = -1;
     bool reuse_on_close = false;
+    bool close_again = false;
     int closes = 0;
     TestSocket() : Socket(0, 0, 0) {}
     ~TestSocket() override {
@@ -56,10 +63,15 @@ struct TestSocket : Socket {
     bool IsValid() const override { return true; }
     int Close() override {
         if (++closes == 1 && reuse_on_close) {
-            // A second thread finishes its own close of the same id first, and the id is handed
-            // out again before this close removes its handle.
-            CHECK(sceNetSocketClose(id) == 0);
+            // The handle goes away and its id is handed out again before this close removes it.
+            FDTable::Instance()->DeleteHandle(id);
             CHECK(Register(std::make_shared<TestSocket>()) == id);
+        }
+        if (closes == 1 && close_again) {
+            // Another thread closes the same id. The OS may already have given the old handle to
+            // another socket, so the second close must not reach it.
+            CHECK(sceNetSocketClose(id) < 0);
+            CHECK(*sceNetErrnoLoc() == ORBIS_NET_EBADF);
         }
         return 0;
     }
@@ -116,6 +128,100 @@ static void ReusedBeforeClose() {
     CHECK(destroyed == 1);
 }
 
+// A real UDP socket. Its interrupted receive returns only after the test let it, so the test can
+// hand the id to a new socket first.
+struct HeldSocket : PosixSocket {
+    std::promise<void> interrupted, let_return;
+    HeldSocket() : PosixSocket(AF_INET, SOCK_DGRAM, 0) {}
+    int Hold(int result) {
+        const int error = *Libraries::Kernel::__Error();
+        CHECK(result < 0);
+        interrupted.set_value();
+        let_return.get_future().wait();
+        *Libraries::Kernel::__Error() = error;
+        return result;
+    }
+    int ReceivePacket(void* buf, u32 len, int flags, OrbisNetSockaddr* from,
+                      u32* fromlen) override {
+        return Hold(PosixSocket::ReceivePacket(buf, len, flags, from, fromlen));
+    }
+    int ReceiveMessage(OrbisNetMsghdr* msg, int flags) override {
+        return Hold(PosixSocket::ReceiveMessage(msg, flags));
+    }
+};
+
+// The new owner of a reused id: any receive on it is one meant for the closed socket.
+struct NewSocket : TestSocket {
+    int receives = 0;
+    int ReceivePacket(void*, u32, int, OrbisNetSockaddr*, u32*) override { return ++receives; }
+    int ReceiveMessage(OrbisNetMsghdr*, int) override { return ++receives; }
+};
+
+static void BindLoopback(OrbisNetId s) {
+    OrbisNetSockaddrIn address{};
+    address.sin_len = sizeof(address);
+    address.sin_family = ORBIS_NET_AF_INET;
+    address.sin_addr = htonl(INADDR_LOOPBACK);
+    CHECK(sceNetBind(s, reinterpret_cast<OrbisNetSockaddr*>(&address), sizeof(address)) == 0);
+}
+
+template <class Receive>
+static void ReusedDuringReceive(Receive receive) {
+    using namespace std::chrono_literals;
+    auto held = std::make_shared<HeldSocket>();
+    const auto id = Register(held);
+    BindLoopback(id);
+    std::promise<std::pair<int, int>> result;
+    auto received = result.get_future();
+    auto interrupted = held->interrupted.get_future();
+    std::thread receiver([&] {
+        const int value = receive(id);
+        result.set_value({value, *sceNetErrnoLoc()});
+    });
+    CHECK(interrupted.wait_for(300ms) == std::future_status::timeout); // waiting for data
+    CHECK(sceNetSocketClose(id) == 0);
+    CHECK(interrupted.wait_for(2s) == std::future_status::ready);
+    auto next = std::make_shared<NewSocket>();
+    CHECK(Register(next) == id);
+    held->let_return.set_value();
+    CHECK(received.wait_for(2s) == std::future_status::ready);
+    const auto [value, error] = received.get();
+    receiver.join();
+    CHECK(next->receives == 0); // the new socket was left alone
+    CHECK(value < 0);
+    CHECK(error == ORBIS_NET_EBADF);
+}
+
+static void CloseEndsReceive() {
+    using namespace std::chrono_literals;
+    const auto id = sceNetSocket("net-socket-test", ORBIS_NET_AF_INET, ORBIS_NET_SOCK_DGRAM, 0);
+    CHECK(id >= 0);
+    BindLoopback(id);
+    std::weak_ptr<Socket> socket = FDTable::Instance()->GetFile(id)->socket;
+    std::promise<int> result;
+    auto received = result.get_future();
+    std::thread receiver([&] {
+        char buf[4];
+        result.set_value(int(sceNetRecvfrom(id, buf, sizeof(buf), 0, nullptr, nullptr)));
+    });
+    CHECK(received.wait_for(300ms) == std::future_status::timeout);
+    CHECK(sceNetSocketClose(id) == 0);
+    CHECK(received.wait_for(2s) == std::future_status::ready);
+    CHECK(received.get() < 0);
+    receiver.join();
+    CHECK(socket.expired());
+    CHECK(!FDTable::Instance()->GetFile(id));
+}
+
+static void ClosedTwice() {
+    auto socket = std::make_shared<TestSocket>();
+    socket->close_again = true;
+    const auto id = Register(socket);
+    CHECK(sceNetSocketClose(id) == 0);
+    CHECK(socket->closes == 1);
+    CHECK(!FDTable::Instance()->GetFile(id));
+}
+
 int main(int argc, char** argv) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     const std::string_view name = argc == 2 ? argv[1] : "";
@@ -128,6 +234,20 @@ int main(int argc, char** argv) {
     else if (name == "connect") ClosedDuringCall([&](int s) { return sceNetConnect(s, &address, sizeof(address)); });
     else if (name == "getsockopt") ClosedDuringCall([&](int s) { return sceNetGetsockopt(s, 1, 1, buf, &size); });
     else if (name == "reused_before_close") ReusedBeforeClose();
+    else if (name == "closed_twice") ClosedTwice();
+    else if (name == "close_ends_receive") CloseEndsReceive();
+    else if (name == "reused_during_recv") ReusedDuringReceive([](int s) {
+        char data[4];
+        return int(sceNetRecvfrom(s, data, sizeof(data), 0, nullptr, nullptr));
+    });
+    else if (name == "reused_during_recvmsg") ReusedDuringReceive([](int s) {
+        char data[4];
+        OrbisNetIovec part{data, sizeof(data)};
+        OrbisNetMsghdr message{};
+        message.msg_iov = &part;
+        message.msg_iovlen = 1;
+        return int(sceNetRecvmsg(s, &message, 0));
+    });
     else CHECK(!"unknown case");
     std::printf("net socket %s passed\n", argv[1]);
     std::fflush(stdout);
