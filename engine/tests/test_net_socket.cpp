@@ -222,6 +222,23 @@ static void ClosedTwice() {
     CHECK(!FDTable::Instance()->GetFile(id));
 }
 
+// A TCP message call that fails must report the error, not hand the error number back as a size.
+template <class Call>
+static void TcpMessageError(Call call) {
+    const auto id = sceNetSocket("net-socket-test", ORBIS_NET_AF_INET, ORBIS_NET_SOCK_STREAM, 0);
+    CHECK(id >= 0);
+    char data[2][4]{};
+    OrbisNetIovec parts[2]{{data[0], sizeof(data[0])}, {data[1], sizeof(data[1])}};
+    OrbisNetMsghdr message{};
+    message.msg_iov = parts;
+    message.msg_iovlen = 1;
+    CHECK(call(id, &message) < 0); // not connected
+    CHECK(*sceNetErrnoLoc() == ORBIS_NET_ENOTCONN);
+    message.msg_iovlen = 2;
+    CHECK(call(id, &message) < 0);
+    CHECK(sceNetSocketClose(id) == 0);
+}
+
 int main(int argc, char** argv) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     const std::string_view name = argc == 2 ? argv[1] : "";
@@ -248,6 +265,8 @@ int main(int argc, char** argv) {
         message.msg_iovlen = 1;
         return int(sceNetRecvmsg(s, &message, 0));
     });
+    else if (name == "tcp_recvmsg_error") TcpMessageError([](int s, auto* m) { return int(sceNetRecvmsg(s, m, 0)); });
+    else if (name == "tcp_sendmsg_error") TcpMessageError([](int s, auto* m) { return sceNetSendmsg(s, m, 0); });
     else CHECK(!"unknown case");
     std::printf("net socket %s passed\n", argv[1]);
     std::fflush(stdout);
