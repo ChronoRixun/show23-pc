@@ -752,6 +752,9 @@ STUBS_PER_GAME = 200                      # invented flat amount until win/loss 
 STARTING_STUBS = 5000                     # a new install's opening balance, enough for a few packs
 PROGRAM_ID = 1                            # local reward path
 PROGRAM_NAME = 'Season 1 XP Reward Path'
+# Local programs never end, but the Programs menu writes "Ends In: EXPIRED" without a time. Every reply sends this
+# one, so it always reads "365 days 00 hours"; the half hour keeps it there while the menu is open.
+PERMANENT_PROGRAM_TIME = 365 * 86400 + 1800
 PROGRAM_DESCRIPTION = 'Earn XP by playing games.'
 STUBS_EXTRA_TYPE = 0                       # GUESS: currency icon index in the extra-reward widgets
 
@@ -8770,11 +8773,8 @@ def home_panels(params):
     slots = {c.get('lineup_pos'): c for c in lineup + dh}
     if starters:
         slots[0] = starters[0]
-    # The season never expires locally: it rolls over every 30 days from a fixed start.
-    period = 30 * 86400
-    remaining = period - int(time.time() - 1679961600) % period  # 2023-03-28 00:00 UTC
     # The Collect screen's season box prints curr_season time_remaining as a plain count
-    # ("N Remaining"), so it stays 0; only the program panel below carries the countdown.
+    # ("N Remaining"), so it stays 0; only the program panel below carries a time.
     s6 = ranked_enabled()
     number = 6 if s6 else 1
     season_days = math.ceil((ranked_season()[1] - time.time()) / 86400) if s6 else 0
@@ -8784,7 +8784,7 @@ def home_panels(params):
               f'time_remaining="{season_days}" all_sets_eligible="1">{sets}</season></curr_season>')
     # The hub reads ARENA_PANELS.program.id / remaining_time for the Programs menu's "Ends In"
     # (EXPIRED when the panel is missing; found by the Show 24 session).
-    season += '<program id="%d" remaining_time="%d"/>' % (PROGRAM_ID, remaining)
+    season += '<program id="%d" remaining_time="%d"/>' % (PROGRAM_ID, PERMANENT_PROGRAM_TIME)
     season += summary
     state = load_state()
     if s6:
