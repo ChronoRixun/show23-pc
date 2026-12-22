@@ -431,6 +431,12 @@ add_executable(upscaler-support-test EXCLUDE_FROM_ALL ../tests/test_upscaler_sup
 target_include_directories(upscaler-support-test PRIVATE shim)
 target_compile_options(upscaler-support-test PRIVATE -UNDEBUG)
 
+add_executable(present-mode-test EXCLUDE_FROM_ALL ../tests/test_present_mode.cpp
+    shim/bbport_settings.cpp)
+target_include_directories(present-mode-test PRIVATE shim)
+target_compile_options(present-mode-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME test_present_mode COMMAND present-mode-test "${CMAKE_CURRENT_BINARY_DIR}/present-mode.ini")
+
 add_executable(fsr4-guard-test EXCLUDE_FROM_ALL ../tests/test_fsr4_guard.cpp
     shim/bbport_settings.cpp)
 target_include_directories(fsr4-guard-test PRIVATE shim)
@@ -484,5 +490,18 @@ if (WIN32)
                  destroyed_during_wait churn)
         add_test(NAME net_epoll_${case} COMMAND net-epoll-test ${case})
         set_tests_properties(net_epoll_${case} PROPERTIES TIMEOUT 30)
+    endforeach()
+endif()
+
+if (WIN32)
+    add_executable(net-socket-test EXCLUDE_FROM_ALL
+        ../tests/test_net_socket.cpp ../tests/test_gpu_runtime_stubs.cpp)
+    target_include_directories(net-socket-test PRIVATE shim shadps4)
+    target_link_libraries(net-socket-test PRIVATE bbgpu onecore)
+    foreach(case recv send connect getsockopt reused_before_close closed_twice
+                 close_ends_receive reused_during_recv reused_during_recvmsg
+                 tcp_recvmsg_error tcp_sendmsg_error)
+        add_test(NAME net_socket_${case} COMMAND net-socket-test ${case})
+        set_tests_properties(net_socket_${case} PROPERTIES TIMEOUT 30)
     endforeach()
 endif()

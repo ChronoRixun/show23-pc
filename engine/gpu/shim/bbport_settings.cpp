@@ -15,6 +15,17 @@ namespace BbSettings {
 
 namespace {
 
+constexpr struct {
+    PresentMode mode;
+    const char* key;
+    const char* env;
+} PresentModes[] = {
+    {PresentMailbox, "mailbox", "Mailbox"},
+    {PresentFifo, "fifo", "Fifo"},
+    {PresentFifoRelaxed, "fifo_relaxed", "FifoRelaxed"},
+    {PresentImmediate, nullptr, "Immediate"},
+};
+
 int saved_upscaler = UpscalerFsr3;
 bool upscaler_override = false;
 bool fsr4_guard_applied = false;
@@ -149,6 +160,14 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.model_lod = std::clamp(i, -2, 2);
     } else if (key == "live_resolution") {
         v.live_resolution = value == "auto" ? -1 : std::clamp(i, 0, 1);
+    } else if (key == "present_mode") {
+        v.present_mode = PresentAuto;
+        for (const auto& mode : PresentModes) {
+            if (mode.key && value == mode.key) {
+                v.present_mode = mode.mode;
+                break;
+            }
+        }
     } else if (key == "output_res") {
         for (int r = 0; r < OutputCount; ++r) {
             if (value == std::to_string(OutputWidths[r]) + "x" + std::to_string(OutputHeights[r])) {
@@ -174,6 +193,7 @@ Values& Get() {
 void Load() {
     auto& v = Get();
     v.upscaler = UpscalerFsr3;
+    v.present_mode = PresentAuto;
     upscaler_override = false;
     fsr4_guard_applied = false;
     fsr4_guard_warning = false;
@@ -224,7 +244,28 @@ void Load() {
     }
     v.startup_model_lod = v.model_lod;
     v.startup_output_res = v.output_res;
+    v.startup_present_mode = v.present_mode;
     v.startup_live_resolution = v.live_resolution;
+}
+
+PresentDecision ResolvePresentMode(std::string_view env, PresentMode ini, unsigned supported) {
+    PresentMode requested = ini == PresentAuto ? PresentMailbox : ini;
+    const char* source = ini == PresentAuto ? "default" : "bbport.ini";
+    for (const auto& mode : PresentModes) {
+        // The launcher always asks for Mailbox, so that value must not undo a choice from the menu.
+        if (env == mode.env && (ini == PresentAuto || mode.mode != PresentMailbox)) {
+            requested = mode.mode;
+            source = "BB_PRESENT_MODE";
+            break;
+        }
+    }
+    // An unavailable explicit request follows the automatic order. Vulkan guarantees FIFO.
+    for (auto mode : {requested, PresentMailbox, PresentFifoRelaxed}) {
+        if (supported & mode) {
+            return {requested, mode, source};
+        }
+    }
+    return {requested, PresentFifo, source};
 }
 
 void ConfigureFsr4Guard(unsigned vendor, std::string_view device_name, bool accelerated_int8,
@@ -357,6 +398,15 @@ void Save() {
     // Read by run.sh at start.
     std::fprintf(file, "live_resolution=%s\n", v.live_resolution < 0 ? "auto"
                                                   : v.live_resolution ? "1" : "0");
+    const auto present = v.present_mode.load();
+    const char* present_key = "auto";
+    for (const auto& mode : PresentModes) {
+        if (mode.key && mode.mode == present) {
+            present_key = mode.key;
+            break;
+        }
+    }
+    std::fprintf(file, "present_mode=%s\n", present_key);
     std::fclose(file);
 }
 
