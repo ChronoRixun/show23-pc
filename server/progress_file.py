@@ -403,7 +403,7 @@ class ProgressFile:
         name = os.path.basename(self.path)
         if damaged is None:
             _say(f'progress: {name} was missing. The last good copy took its place. '
-                 f'To start over, remove every file whose name starts with {os.path.basename(self.stem)}.')
+                 f'To start over, move every file whose name starts with "{os.path.basename(self.stem)}." to another folder.')
         else:
             kept = self._dated(self.stem + '.damaged' + self.suffix)
             error = _put(kept, damaged)
@@ -474,8 +474,8 @@ class ProgressFile:
         if damaged is None:
             raise StateUnreadable(
                 f'The progress file {self.name} is missing and its backup cannot be used ({_why(problem)}). Restore '
-                'a copy of your own. Or, to start over, remove every file whose name starts with '
-                f'"{os.path.basename(self.stem)}."', self.path)
+                'a copy of your own. Or, to start over, move every file whose name starts with '
+                f'"{os.path.basename(self.stem)}." to another folder.', self.path)
         raise StateUnreadable(
             f'The progress file {self.name} is damaged ({_why(failure)}) and there is no good backup. '
             'It was left untouched. Restore a copy of your own, then start again.', self.path)

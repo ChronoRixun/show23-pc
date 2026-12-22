@@ -692,6 +692,13 @@ class Promises(ProgressCase):
         for text in source.split('raise StateUnreadable(')[1:]:
             self.assertTrue(text.strip().startswith("f'The progress file {"), text[:80])
 
+    def test_no_text_tells_a_player_to_delete_progress(self):
+        # Copies set aside earlier have the same beginning and can hold the only old progress.
+        for name in ('progress_file.py', 'README.md'):
+            text = ' '.join(Path(server.__file__).with_name(name).read_text(encoding='utf-8').split())
+            self.assertIn('move every file whose name starts with', text)
+            self.assertNotRegex(text, r'(remove|delete) (every|all)\b[^.]*\b(file|starts)')
+
     def test_no_message_shows_the_folder(self):
         # Players share these texts, and the folder can hold their name.
         refused, lines = [], []
