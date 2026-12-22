@@ -127,6 +127,8 @@ class ProgressFile:
         self.waiting = None         # the newest progress, while it is not in the file
         self.waiting_kept = False   # ... but is in the unsaved file
         self.backup_due = None      # progress that is in the file but not in the backup
+        self.known = None           # the newest progress this server read or wrote
+        self.locked = False         # the last read failed, although this server knows the progress
         self.disk = None            # what the file holds: a digest, or '' without a file
         self.started = False
         self.end_told = False
@@ -136,6 +138,8 @@ class ProgressFile:
         """The newest progress; {} for a first run. Raises StateUnreadable."""
         if self.waiting is not None:
             return _parse(self.waiting)
+        if self.locked:
+            tries = 1               # The game must not wait for every read of a locked file.
         failure = damaged = None
         for attempt in range(tries):
             if attempt:
@@ -145,6 +149,8 @@ class ProgressFile:
                 with open(self.path, 'rb') as file:
                     data = file.read()
             except FileNotFoundError:
+                if self.known is not None:
+                    return _parse(self.known)   # it disappeared while the server runs; the next save writes it
                 data, state = None, {}
                 break
             except OSError as error:
@@ -156,12 +162,16 @@ class ProgressFile:
             except (ValueError, RecursionError) as error:
                 failure, damaged = error, data
         else:
+            if damaged is None and self.known is not None:
+                self.locked = True
+                return _parse(self.known)       # locked for now, but this server knows what is in it
             if damaged is None:
                 raise StateUnreadable(
                     f'The progress file {self.path} exists but cannot be read ({failure}). It was left '
                     'untouched. Close other programs that may be using it, then start again.')
             return self._recover(damaged, failure)
         self.disk = '' if data is None else _digest(data)
+        self.known, self.locked = data, False
         if not self.started:
             state = self._start(data, state)
         return state
@@ -220,8 +230,11 @@ class ProgressFile:
     def _recover(self, damaged, failure):
         """The file holds no progress. Use the newest good copy, and keep the damaged file too."""
         found = self._read_unsaved()
-        state = found[1] if found is not None else None
-        if state is None:
+        if found is not None:
+            state = found[1]
+        elif self.known is not None:
+            state = _parse(self.known)
+        else:
             try:
                 with open(self.backup, 'rb') as file:
                     state = _parse(file.read())
@@ -249,7 +262,7 @@ class ProgressFile:
         # While saves fail, each one gets a single try, so that the game does not wait for all of them.
         tries = WRITE_TRIES if self.waiting is None else 1
         failing = self.waiting is not None
-        self.waiting, self.waiting_kept = data, False
+        self.known, self.waiting, self.waiting_kept = data, data, False
         return self._store(tries, failing)
 
     def _store(self, tries, failing):

@@ -21,6 +21,14 @@ HOLDER = ('import sys, time\n'
           'file = open(sys.argv[1], "rb")\n'
           'print("open", flush=True)\n'
           'time.sleep(float(sys.argv[2]))\n')
+# Holds a file so that other programs cannot even read it.
+LOCKER = ('import ctypes, sys, time\n'
+          'create = ctypes.windll.kernel32.CreateFileW\n'
+          'create.restype = ctypes.c_void_p\n'
+          'handle = create(sys.argv[1], 0xC0000000, 0, None, 3, 0, None)\n'
+          'assert handle != ctypes.c_void_p(-1).value\n'
+          'print("open", flush=True)\n'
+          'time.sleep(float(sys.argv[2]))\n')
 # A server process that saves, and ends without warning at one step of a save.
 SAVER = '''
 import os, sys
@@ -74,8 +82,8 @@ class ProgressCase(unittest.TestCase):
         if hasattr(server, 'progress_file'):
             server.progress_file.forget()
 
-    def hold(self, path, seconds):
-        holder = subprocess.Popen([sys.executable, '-c', HOLDER, str(path), str(seconds)],
+    def hold(self, path, seconds, program=HOLDER):
+        holder = subprocess.Popen([sys.executable, '-c', program, str(path), str(seconds)],
                                   stdout=subprocess.PIPE, text=True)
         self.assertEqual(holder.stdout.readline().strip(), 'open')
 
@@ -129,6 +137,32 @@ class HeldByAnotherProgram(ProgressCase):
         end()
         self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
         self.assertEqual(self.on_disk(), {'stubs': 2})
+
+    def test_locked_file_does_not_stop_a_running_server(self):
+        server.save_state({'stubs': 1})
+        end = self.hold(self.path, 60, LOCKER)
+        with self.assertRaises(OSError):
+            self.path.read_bytes()
+        server.load_state(migrate_team=False)
+        started = time.monotonic()
+        for number in range(20):
+            self.assertEqual(server.load_state(migrate_team=False), {'stubs': 1})
+        self.assertLess(time.monotonic() - started, 1)
+        for number in range(3):
+            state = server.load_state(migrate_team=False)
+            state['stubs'] += 1
+            server.save_state(state)
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 4})
+        end()
+        self.assertTrue(server.progress_file.flush_all())
+        self.assertEqual(self.on_disk(), {'stubs': 4})
+
+    def test_locked_file_still_stops_a_start(self):
+        server.save_state({'stubs': 1})
+        self.restart()
+        self.hold(self.path, 60, LOCKER)
+        with self.assertRaises(server.StateUnreadable):
+            server.load_state(migrate_team=False)
 
     def test_failing_saves_do_not_stall_the_server(self):
         server.save_state({'stubs': 1})
@@ -302,6 +336,16 @@ class Leftovers(ProgressCase):
         server.save_state({'stubs': 2})
         old = list(self.root.glob('state.backup-*.json'))
         self.assertEqual([json.loads(p.read_text()) for p in old], [{'stubs': 50}])
+
+    def test_file_that_disappears_while_the_server_runs_is_written_again(self):
+        # For example a virus scanner moved it away.
+        server.save_state({'stubs': 50})
+        self.path.unlink()
+        state = server.load_state(migrate_team=False)
+        self.assertEqual(state, {'stubs': 50})
+        state['stubs'] += 1
+        server.save_state(state)
+        self.assertEqual(self.on_disk(), {'stubs': 51})
 
     def test_edit_between_saves_is_used(self):
         server.save_state({'stubs': 1})
