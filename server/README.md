@@ -116,7 +116,7 @@ Comments in the handlers cite the place in the game executable where a value is 
 - A change to the player's state and the reward that goes with it are saved in one write.
 - If an existing progress file cannot be read, the server retries briefly and leaves it intact if the read still fails.
 - A change that cannot be saved is kept in memory and in `state.unsaved.json`, and tried again until it is saved.
-- `state.backup.json` is a copy of the last good save. It replaces a damaged or missing `state.json`; a damaged file is kept too. `state.previous.json`, the progress of the last start, is the second choice. A file that can be read is never replaced. To start over, remove all three.
+- `state.backup.json` is a copy of the last good save. It replaces a damaged or missing `state.json`; a damaged file is kept too. `state.previous.json`, the progress of the last start, is the second choice. A file that can be read is never replaced. To start over, close the game and the launcher, then remove every file whose name starts with `state.`
 - A waiting change is never written over a `state.json` that another program changed in the meantime. It is kept beside it with a date.
 - Only one server at a time uses a progress file. It holds `state.lock` (an empty file) until it ends; a second one waits ten seconds and then refuses to start.
 - A request that arrives twice has its effect once.
