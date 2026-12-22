@@ -4,6 +4,7 @@ Real files in a temporary folder. Other programs are separate processes that hol
 """
 import errno
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -550,12 +551,14 @@ class Promises(ProgressCase):
 
     def test_reset_cut_off_halfway_never_brings_an_older_backup_back(self):
         real = os.rename
-        for steps in range(3):
-            with self.subTest(steps=steps):
+        good = {'state.json': '{"stubs": 2}', 'state.backup.json': '{"stubs": 1}', 'state.previous.json': '{"stubs": 0}'}
+        damaged = {'state.json': '{"stu', 'state.backup.json': '{"stubs": 2}', 'state.previous.json': '{"stubs": 1}'}
+        for steps, files in itertools.product(range(3), (good, damaged)):
+            with self.subTest(steps=steps, files=files):
                 for file in self.root.iterdir():
                     file.unlink()
-                for name, stubs in (('state.json', 2), ('state.backup.json', 1), ('state.previous.json', 0)):
-                    (self.root / name).write_text(json.dumps({'stubs': stubs}))
+                for name, data in files.items():
+                    (self.root / name).write_text(data)
                 self.restart()
                 done = []
 

@@ -95,6 +95,7 @@ def hold(path, wait=10):
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             file = open(name, 'ab')
+            file.seek(0)            # Windows locks from the current position.
             break
         except OSError as error:
             if time.monotonic() >= end:
@@ -106,7 +107,6 @@ def hold(path, wait=10):
     while True:
         try:
             if msvcrt:
-                file.seek(0)
                 msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -131,11 +131,17 @@ def start_over(path):
     Raises OSError if one cannot be moved. Then nothing has changed."""
     item = ProgressFile(os.path.abspath(path))
     stamp = time.strftime('%Y%m%d-%H%M%S', time.gmtime())
+    # The newest progress must be found again if the computer stops halfway. So the older copies go before a good
+    # file, but after a damaged one. A waiting change goes last, because it is newer than the file.
+    order = [item.previous, item.backup, item.path, item.unsaved]
+    try:
+        with open(item.path, 'rb') as file:
+            _parse(file.read())
+    except (OSError, ValueError, RecursionError):
+        order = [item.path, item.previous, item.backup, item.unsaved]
     moved = []
     try:
-        # In this order the newest progress is found again if the computer stops halfway: the older copies
-        # go first, and a waiting change goes last because it is newer than the file.
-        for name in (item.previous, item.backup, item.path, item.unsaved):
+        for name in order:
             if os.path.exists(name):
                 stem, suffix = os.path.splitext(name)
                 target = f'{stem}.before-reset-{stamp}{suffix}'
