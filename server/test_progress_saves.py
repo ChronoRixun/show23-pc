@@ -3,6 +3,7 @@
 Real files in a temporary folder. Other programs are separate processes that hold a file open.
 """
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -73,6 +74,9 @@ class ProgressCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.restart()
+
+    def backup(self):
+        return json.loads((self.root / 'state.backup.json').read_text(encoding='utf-8'))
 
     def on_disk(self):
         return json.loads(self.path.read_text(encoding='utf-8'))
@@ -164,6 +168,37 @@ class HeldByAnotherProgram(ProgressCase):
         with self.assertRaises(server.StateUnreadable):
             server.load_state(migrate_team=False)
 
+    def test_locked_unsaved_change_is_not_skipped(self):
+        server.save_state({'stubs': 1})
+        end = self.hold(self.path, 60)
+        server.save_state({'stubs': 2})
+        end()
+        self.restart()
+        end = self.hold(self.root / 'state.unsaved.json', 60, LOCKER)
+        with self.assertRaises(server.StateUnreadable):
+            server.load_state(migrate_team=False)
+        end()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+
+    def test_unsaved_file_that_cannot_be_removed_is_removed_later(self):
+        server.save_state({'stubs': 1})
+        end = self.hold(self.path, 60)
+        server.save_state({'stubs': 2})
+        end()
+        end = self.hold(self.root / 'state.unsaved.json', 60)
+        server.save_state({'stubs': 3})
+        self.assertTrue((self.root / 'state.unsaved.json').exists())
+        end()
+        server.progress_file.flush_all()
+        self.assertFalse((self.root / 'state.unsaved.json').exists())
+
+    def test_first_failed_save_is_short(self):
+        server.save_state({'stubs': 1})
+        self.hold(self.path, 60)
+        started = time.monotonic()
+        server.save_state({'stubs': 2})
+        self.assertLess(time.monotonic() - started, 1)
+
     def test_failing_saves_do_not_stall_the_server(self):
         server.save_state({'stubs': 1})
         self.hold(self.path, 60)
@@ -223,6 +258,36 @@ class FullDisk(ProgressCase):
         self.assertTrue(server.progress_file.flush_all())
         self.assertEqual(self.on_disk(), {'stubs': 2})
 
+    def test_caller_learns_that_a_change_is_only_in_memory(self):
+        self.assertTrue(server.save_state({'stubs': 1}))
+        with self.full():
+            self.assertFalse(server.save_state({'stubs': 2}))
+            with self.assertRaises(OSError):
+                server.confirm_saved()
+        server.confirm_saved()
+        self.assertEqual(self.on_disk(), {'stubs': 2})
+
+    def test_match_result_is_not_confirmed_while_it_is_only_in_memory(self):
+        server.save_state({})
+        view = {'match_id': 'm', 'outcome': 'win', 'side': 0, 'role': 'host',
+                'settlement': {'status': 'agreed'}}
+        with self.full():
+            for attempt in range(2):
+                with self.assertRaises(OSError):
+                    server.h2h_record_result(view)
+        self.assertFalse(server.h2h_record_result(view))    # kept already, and counted once
+        self.assertEqual(self.on_disk()['h2h']['rated'], {'wins': 1})
+
+    def test_log_on_the_full_disk_does_not_stop_a_save(self):
+        def log(text):
+            raise OSError(errno.ENOSPC, 'No space left on device')
+        server.save_state({'stubs': 1})
+        server.progress_file.log_to(log)
+        self.addCleanup(server.progress_file.log_to, None)
+        with self.full():
+            server.save_state({'stubs': 2})
+            self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+
     def test_first_save_on_a_full_disk(self):
         with self.full():
             server.save_state({'stubs': 5})
@@ -258,12 +323,14 @@ class EndedDuringASave(ProgressCase):
                 child.stdout.readline()
                 time.sleep(delay)
                 child.kill()
-                reported = [int(line) for line in child.stdout.read().split()] or [1]
+                reported = [int(line) for line in child.stdout.read().split()]
                 child.wait()
+                self.assertTrue(reported, 'the server ended by itself')
                 child.stdout.close()
                 self.restart()
                 self.assertGreaterEqual(server.load_state(migrate_team=False)['saves'], reported[-1])
-                self.path.unlink()
+                for path in self.root.iterdir():
+                    path.unlink()
                 self.restart()
 
 
@@ -309,6 +376,55 @@ class Damaged(ProgressCase):
         self.assertEqual(server.load_state(migrate_team=False), {'stubs': 7})
 
 
+class TwoWriters(ProgressCase):
+    """A server that is still stopping must not write over the next one."""
+    def servers(self):
+        make = server.progress_file.ProgressFile
+        first, second = make(str(self.path)), make(str(self.path))
+        first.write({'stubs': 1})
+        with patch.object(server.progress_file.os, 'replace', self.held_main(os.replace)):
+            self.assertTrue(first.write({'stubs': 2}))      # kept in the unsaved file
+        self.assertEqual(self.on_disk(), {'stubs': 1})
+        return first, second
+
+    def held_main(self, real):
+        def replace(source, target):
+            if os.path.basename(target) == 'state.json':
+                raise PermissionError(13, 'Permission denied')
+            real(source, target)
+        return replace
+
+    def test_old_server_does_not_undo_the_new_one(self):
+        first, second = self.servers()
+        state = second.read()
+        self.assertEqual(state, {'stubs': 2})
+        second.write({'stubs': 3})
+        first.flush(last=True)
+        self.assertEqual(self.on_disk(), {'stubs': 3})
+        self.assertEqual(self.backup(), {'stubs': 3})
+        self.assertEqual([json.loads(p.read_text())['state'] for p in self.root.glob('state.unsaved-*.json')],
+                         [{'stubs': 2}])
+
+    def test_same_change_in_the_file_counts_as_saved(self):
+        first, second = self.servers()
+        second.read()
+        self.assertTrue(first.flush())
+        self.assertEqual(list(self.root.glob('state.unsaved*')), [])
+
+    def test_edit_during_a_hold_is_not_overwritten(self):
+        first, _ = self.servers()
+        self.path.write_text('{"stubs": 99}')
+        self.assertTrue(first.flush())
+        self.assertEqual(self.on_disk(), {'stubs': 99})
+        self.assertEqual(first.read(), {'stubs': 99})
+
+    def test_damage_during_a_hold_is_repaired(self):
+        first, _ = self.servers()
+        self.path.write_bytes(b'{"stu')
+        self.assertTrue(first.flush())
+        self.assertEqual(self.on_disk(), {'stubs': 2})
+
+
 class Leftovers(ProgressCase):
     def unsaved(self, base, state):
         (self.root / 'state.unsaved.json').write_text(json.dumps({'base': base, 'state': state}))
@@ -327,15 +443,50 @@ class Leftovers(ProgressCase):
         (self.root / 'state.unsaved.json').write_bytes(b'\0' * 9)
         self.assertEqual(server.load_state(migrate_team=False), {'stubs': 9})
 
-    def test_removed_progress_file_is_a_new_start_and_keeps_the_old_backup(self):
+    def test_missing_progress_file_is_restored_from_the_backup(self):
         server.save_state({'stubs': 50})
         self.restart()
         self.path.unlink()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 50})
+        self.assertEqual(self.on_disk(), {'stubs': 50})
+
+    def test_removing_both_files_is_a_new_start(self):
+        server.save_state({'stubs': 50})
+        self.restart()
+        self.path.unlink()
+        (self.root / 'state.backup.json').unlink()
         self.assertEqual(server.load_state(migrate_team=False), {})
+
+    def test_start_brings_an_old_backup_up_to_date(self):
+        # The server ended between the two files of its last save.
         server.save_state({'stubs': 1})
-        server.save_state({'stubs': 2})
-        old = list(self.root.glob('state.backup-*.json'))
-        self.assertEqual([json.loads(p.read_text()) for p in old], [{'stubs': 50}])
+        self.restart()
+        self.path.write_text('{"stubs": 2}')
+        server.load_state(migrate_team=False)
+        self.assertEqual(self.backup(), {'stubs': 2})
+        self.restart()
+        self.path.write_bytes(b'')
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+
+    def test_leftover_unsaved_change_never_replaces_a_newer_backup(self):
+        server.save_state({'stubs': 1})
+        base = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        self.unsaved(base, {'stubs': 2})
+        time.sleep(.05)
+        (self.root / 'state.backup.json').write_text('{"stubs": 3}')
+        self.path.write_bytes(b'')
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 3})
+        self.assertEqual([json.loads(p.read_text())['state'] for p in self.root.glob('state.unsaved-*.json')],
+                         [{'stubs': 2}])
+
+    def test_unsaved_change_is_used_when_the_file_is_damaged_and_the_backup_is_older(self):
+        server.save_state({'stubs': 1})
+        self.unsaved(hashlib.sha256(self.path.read_bytes()).hexdigest(), {'stubs': 2})
+        self.path.write_bytes(b'')
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+        self.assertEqual(self.on_disk(), {'stubs': 2})
 
     def test_file_that_disappears_while_the_server_runs_is_written_again(self):
         # For example a virus scanner moved it away.

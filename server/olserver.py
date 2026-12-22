@@ -712,8 +712,19 @@ def load_state(*, migrate_team=True):
 
 
 def save_state(state):
-    """Never raises for a file problem: a change that cannot be written yet is kept and tried again."""
-    progress_file.progress(STATE_FILE).write(state)
+    """Never raises for a file problem: a change that cannot be written yet is kept and tried again.
+
+    False while the change is only in memory, for example on a full disk."""
+    return progress_file.progress(STATE_FILE).write(state)
+
+
+def confirm_saved():
+    """Raises OSError while the newest change is only in memory and would be lost if the server ended."""
+    progress = progress_file.progress(STATE_FILE)
+    if not progress.kept():
+        progress.flush()
+    if not progress.kept():
+        raise OSError('the progress is only in memory')
 
 
 async def retry_unsaved():
@@ -15333,6 +15344,7 @@ def h2h_record_result(view):
     h2h = state.setdefault('h2h', {})
     matches = h2h.setdefault('matches', {})
     if view['match_id'] in matches:
+        confirm_saved()
         return False
     mode = view.get('mode', 'online_rated')
     if mode not in ('online_rated', 'dd_casual', FRIEND_MODE, RANKED_MODE, EVENT_MODE, BR_MODE):
@@ -15386,6 +15398,7 @@ def h2h_record_result(view):
     elif mode == BR_MODE:
         settle_br_rewards(state, receipt, view)
     save_state(state)
+    confirm_saved()
     return True
 
 
