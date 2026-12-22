@@ -498,6 +498,11 @@ class OneServer(ProgressCase):
         self.addCleanup(timer.join)
         server.progress_file.hold(str(self.path), 10)
 
+    def test_server_lets_go_at_its_end(self):
+        server.progress_file.hold(str(self.path), 0)
+        server.progress_file.let_go()
+        self.owner()
+
     def test_other_progress_files_are_free(self):
         self.owner()
         server.progress_file.hold(str(self.root / 'other.json'), 0)

@@ -16656,6 +16656,7 @@ def main():
             pass
         finally:
             progress_file.flush_all(wait=UNSAVED_LAST_WAIT, last=True)
+            progress_file.let_go()
     else:
         sys.exit(__doc__ or 'usage: setup | play | gen-certs | selftest | run')
 

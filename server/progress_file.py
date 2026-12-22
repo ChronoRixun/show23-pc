@@ -102,6 +102,12 @@ def hold(path, wait=10):
             time.sleep(.1)
 
 
+def let_go():
+    """The server is done with its progress files. Call it after flush_all(last=True)."""
+    while _locks:
+        _locks.popitem()[1].close()
+
+
 def flush_all(wait=0, last=False):
     """Try again to write what is only in memory. True if nothing is left."""
     return all([item.flush(wait, last) for item in list(_files.values())])
@@ -110,8 +116,7 @@ def flush_all(wait=0, last=False):
 def forget():
     """For tests: act like a newly started server."""
     _files.clear()
-    while _locks:
-        _locks.popitem()[1].close()
+    let_go()
     _waiting_lines.clear()
 
 
