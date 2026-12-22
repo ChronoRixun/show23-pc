@@ -326,7 +326,7 @@ class EndedDuringASave(ProgressCase):
                 self.assertEqual(server.load_state(migrate_team=False), {'saves': expected})
                 server.save_state({'saves': 3})
                 self.assertEqual(sorted(p.name for p in self.root.iterdir()),
-                                 ['state.backup.json', 'state.json'])
+                                 ['state.backup.json', 'state.json', 'state.previous.json'])
 
     def test_kill_at_any_moment(self):
         for delay in (.05, .11, .17, .23):
@@ -387,6 +387,94 @@ class Damaged(ProgressCase):
     def test_byte_order_mark_from_an_editor_is_not_damage(self):
         self.path.write_bytes(b'\xef\xbb\xbf{"stubs": 7}')
         self.assertEqual(server.load_state(migrate_team=False), {'stubs': 7})
+
+
+class Promises(ProgressCase):
+    """What the game hears and what is kept must match, also around a failed step."""
+    def failing(self, *names):
+        real = os.replace
+
+        def replace(source, target):
+            if os.path.basename(target) in names:
+                raise PermissionError(13, 'Permission denied')
+            real(source, target)
+        return patch.object(server.progress_file.os, 'replace', replace)
+
+    def test_failed_restore_leaves_the_damaged_file_and_the_backup(self):
+        server.save_state({'stubs': 7})
+        self.path.write_bytes(b'{"stu')
+        self.restart()
+        with self.failing('state.json'):
+            self.assertEqual(server.load_state(migrate_team=False), {'stubs': 7})
+        self.assertEqual(self.path.read_bytes(), b'{"stu')
+        self.assertEqual(self.backup(), {'stubs': 7})
+        self.restart()              # The server was killed here.
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 7})
+        self.assertEqual(self.on_disk(), {'stubs': 7})
+
+    def test_error_after_a_good_save_is_no_failed_save(self):
+        server.save_state({'stubs': 1})
+
+        def log(text):
+            raise ValueError('I/O operation on closed file.')
+        server.progress_file.log_to(log)
+        self.addCleanup(server.progress_file.log_to, None)
+        with self.failing('state.backup.json'):
+            self.assertTrue(server.save_state({'stubs': 2}))
+        self.assertEqual(self.on_disk(), {'stubs': 2})
+        self.assertTrue(server.progress_file.flush_all())
+        self.assertEqual(self.backup(), {'stubs': 2})
+
+    def test_waiting_change_survives_a_kill(self):
+        server.save_state({'stubs': 1})
+        with self.failing('state.json'):
+            self.assertTrue(server.save_state({'stubs': 2}))
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+
+    def test_refused_change_can_be_taken_back(self):
+        # For a server that answers "failed" when a change is only in memory.
+        server.save_state({'stubs': 100})
+        with self.failing('state.json', 'state.unsaved.json'):
+            self.assertFalse(server.save_state({'stubs': 0, 'packs': 1}))
+            server.save_state({'stubs': 100})
+        server.progress_file.flush_all()
+        self.assertEqual(self.on_disk(), {'stubs': 100})
+
+    def test_readable_file_is_never_replaced(self):
+        server.save_state({'stubs': 1})
+        self.restart()
+        self.path.write_text('{"stubs": "not a number", "cards": [-1]}')
+        server.load_state(migrate_team=False)
+        self.assertEqual(self.on_disk(), {'stubs': 'not a number', 'cards': [-1]})
+
+    def test_progress_of_the_last_start_is_the_second_choice(self):
+        server.save_state({'stubs': 1})
+        self.restart()
+        server.load_state(migrate_team=False)
+        server.save_state({'stubs': 2})
+        self.assertEqual(json.loads((self.root / 'state.previous.json').read_text()), {'stubs': 1})
+        self.path.write_bytes(b'')
+        (self.root / 'state.backup.json').write_bytes(b'')
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 1})
+        self.assertEqual(self.on_disk(), {'stubs': 1})
+
+    def test_start_over_keeps_old_progress_out_of_the_way(self):
+        server.save_state({'stubs': 1})
+        self.restart()
+        server.load_state(migrate_team=False)
+        server.progress_file.start_over(str(self.path))
+        self.assertEqual(server.load_state(migrate_team=False), {})
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {})
+        self.assertEqual(sorted(p.name.split('-2')[0] for p in self.root.iterdir()),
+                         ['state.backup.before-reset', 'state.before-reset', 'state.previous.before-reset'])
+
+    def test_every_refusal_starts_the_same_way(self):
+        source = Path(server.progress_file.__file__).read_text(encoding='utf-8')
+        for text in source.split('raise StateUnreadable(')[1:]:
+            self.assertTrue(text.strip().startswith("f'The progress file {"), text[:80])
 
 
 class TwoWriters(ProgressCase):

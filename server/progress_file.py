@@ -5,6 +5,7 @@
 #
 #   state.json                 the progress
 #   state.backup.json          the same progress, written after each good save
+#   state.previous.json        the progress when the server last started, for when both of these are damaged
 #   state.unsaved.json         a change that could not be put into state.json yet
 #   state.damaged-<time>.json  a damaged state.json, kept when a good copy took its place
 #   state.unsaved-<time>.json  a change that was not used, because state.json was newer
@@ -14,7 +15,9 @@
 # again by the next write(), by flush_all() while the server runs, and by flush_all(last=True) at the end.
 # It is never written over a file that another program changed in the meantime.
 #
-# A missing state.json is restored from the backup. To start over, remove both files.
+# Only a file that is missing or cannot be read as JSON is replaced. One that reads but looks wrong to the
+# game's own checks stays: a changed card list can be the cause, and an older copy would drop progress.
+# A missing state.json is restored too. To start over, call start_over(path) while no server runs.
 #
 # All calls must come from one thread, and only one server may use a progress file at a time: call
 # hold(path) once when the server starts, before the first read. It uses state.lock, an empty file.
@@ -59,8 +62,8 @@ def _say(text):
     else:
         try:
             _log(text)
-        except OSError:
-            pass                    # The log can be on the same full disk. The save goes on.
+        except (OSError, ValueError):
+            pass                    # The log can be closed, or on the same full disk. The save goes on.
 
 
 def progress(path):
@@ -97,9 +100,21 @@ def hold(path, wait=10):
         except OSError:
             if time.monotonic() >= end:
                 file.close()
-                raise StateUnreadable(f'Another server is still using the progress file {path}. '
+                raise StateUnreadable(f'The progress file {path} is still in use by another server. '
                                       'Close it, then start again.') from None
             time.sleep(.1)
+
+
+def start_over(path):
+    """Put the progress and every copy of it aside, so that the next start is a new one."""
+    item = ProgressFile(os.path.abspath(path))
+    stamp = time.strftime('%Y%m%d-%H%M%S', time.gmtime())
+    # The copies go first. If one cannot be moved, the progress itself is still in place.
+    for name in (item.previous, item.backup, item.unsaved, item.path):
+        if os.path.exists(name):
+            stem, suffix = os.path.splitext(name)
+            os.rename(name, f'{stem}.before-reset-{stamp}{suffix}')
+    _files.pop(item.path, None)
 
 
 def let_go():
@@ -177,6 +192,7 @@ class ProgressFile:
         stem, self.suffix = os.path.splitext(path)
         self.stem = stem
         self.backup = stem + '.backup' + self.suffix
+        self.previous = stem + '.previous' + self.suffix
         self.unsaved = stem + '.unsaved' + self.suffix
         self.waiting = None         # the newest progress, while it is not in the file
         self.waiting_kept = False   # ... but is in the unsaved file
@@ -235,6 +251,7 @@ class ProgressFile:
         found = self._read_unsaved()
         self.started = True
         self._remove_parts()
+        _put(self.previous, data)   # A failure only loses this extra copy.
         if found is not None:
             base, newer, _ = found
             if base == self.disk:
@@ -254,7 +271,7 @@ class ProgressFile:
         return state
 
     def _remove_parts(self):
-        for path in (self.path, self.backup, self.unsaved):
+        for path in (self.path, self.backup, self.unsaved, self.previous):
             _remove(path + '.part')
 
     def _read_unsaved(self):
@@ -272,7 +289,8 @@ class ProgressFile:
                 failure = error
         else:
             raise StateUnreadable(
-                f'The last change of the previous run is in {self.unsaved}, which cannot be read ({failure}). '
+                f'The progress file {self.path} has a newer change in {os.path.basename(self.unsaved)}, '
+                f'which cannot be read ({failure}). '
                 'Close other programs that may be using it, then start again.')
         try:
             record = _parse(data)
@@ -366,6 +384,16 @@ class ProgressFile:
             return found[1]
         if backup is not None:
             return backup
+        try:
+            with open(self.previous, 'rb') as file:
+                older = _parse(file.read())
+        except (OSError, ValueError, RecursionError):
+            pass
+        else:
+            self._set_aside(self.backup)
+            _say('progress: the backup is damaged or missing too. The progress of the last start is used; '
+                 'what was earned after it is gone')
+            return older
         if damaged is None and problem is None:
             return None
         if damaged is None:
