@@ -3997,9 +3997,7 @@ Rasterizer::ImageDescCacheEntry& Rasterizer::CachedImageDescEntry(const AmdGpu::
     if (entry.flags != flags || entry.sharp != key ||
         BbToggle::Disabled(BbToggle::ImageDescCache)) {
         entry.desc = VideoCore::TextureCache::ImageDesc{sharp, res};
-        const auto& info = entry.desc.info;
-        entry.implausible = info.size.width > 16384 || info.size.height > 16384 ||
-                            info.guest_size == 0 || info.guest_size > (256u << 20);
+        entry.implausible = !entry.desc.info.Plausible();
         entry.sharp = key;
         entry.flags = flags;
         entry.found_generation = ~0ULL;
@@ -4189,8 +4187,7 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
                 // The whole texture must be mapped and of a plausible size: a stale entry can
                 // look valid and span unmapped memory (an upload from it lost the device).
                 auto& desc = image_desc_storage.emplace_back(entry_sharp, image_desc);
-                if (desc.info.size.width > 16384 || desc.info.size.height > 16384 ||
-                    desc.info.guest_size == 0 || desc.info.guest_size > (256u << 20) ||
+                if (!desc.info.Plausible() ||
                     !memory->IsValidGpuMapping(desc.info.guest_address, desc.info.guest_size)) {
                     image_bindings.emplace_back(VideoCore::ImageId{}, &desc);
                     image_binding_entries.push_back(nullptr);
