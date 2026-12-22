@@ -3250,13 +3250,8 @@ def seasonal_affinity_grant(state, track, saved):
     saved['paid'] = reached
 
 
-def seasonal_affinity_record_game(state, receipt, record, awards, *, card_ids=None):
-    tracks = active_title_content().team_affinity
-    affinity = state.setdefault('team_affinity', {})
-    receipts = affinity.setdefault('game_receipts', {})
-    if receipt in receipts:
-        return
-    migrate_seasonal_affinity(state, tracks)
+def seasonal_affinity_appearances(state, record, awards, *, card_ids=None):
+    """The player's cards in this game, with their stat lines and Parallel XP."""
     sides = [side for side in SUMMARY_SIDES if record['players'][side] == ACCOUNT_ID]
     stats = (record.get('stats') or {}).get(sides[0]) if len(sides) == 1 else None
     appearances = []
@@ -3275,6 +3270,21 @@ def seasonal_affinity_record_game(state, receipt, record, awards, *, card_ids=No
                 if not saves_valid and 'saves' in line.get('pitching', {}):
                     line = dict(line, pitching={k: v for k, v in line['pitching'].items() if k != 'saves'})
                 appearances.append((item, card, line, pxp_by_card.get(card.get('uuid'), 0)))
+    return appearances
+
+
+def seasonal_affinity_record_game(state, receipt, record, awards, *, card_ids=None):
+    seasonal_affinity_settle(state, receipt, record,
+                             seasonal_affinity_appearances(state, record, awards, card_ids=card_ids))
+
+
+def seasonal_affinity_settle(state, receipt, record, appearances):
+    tracks = active_title_content().team_affinity
+    affinity = state.setdefault('team_affinity', {})
+    receipts = affinity.setdefault('game_receipts', {})
+    if receipt in receipts:
+        return
+    migrate_seasonal_affinity(state, tracks)
     receipts[receipt] = affinity_card_clubs(card for _, card, _, _ in appearances
                                            if type(card.get('team_id')) is int)
     voucher = record['sub_mode'] == 6
@@ -13331,7 +13341,12 @@ def conquest_settle(state, run):
         profile = state.setdefault('profile', {})
         profile['games'] = profile.get('games', 0) + 1
         profile['stubs'] = profile.get('stubs', 0) + STUBS_PER_GAME
-        if not active_title_content().team_affinity:
+        staged = saved.pop('affinity_lines', [])
+        if active_title_content().team_affinity:
+            played = match_stat_cards(state, record, [item for item, _, _ in staged])
+            seasonal_affinity_settle(state, saved['digest'], record,
+                                     [(item, played[item], line, pxp) for item, line, pxp in staged if played.get(item)])
+        else:
             clubs = saved.get('affinity_clubs')
             if clubs is None:  # Battle staged before the affinity patch.
                 clubs = affinity_upload_clubs(state, record)
@@ -13389,6 +13404,8 @@ def conquest_upload(state, run, data):
     won = record['totals']['away']['runs'] > record['totals']['home']['runs']
     credits = mission_game_credits(state, record, won)
     awards = measure_parallel_awards(state, record, won)
+    appearances = (seasonal_affinity_appearances(state, record, awards)
+                   if record['outcome'] == 'FINISHED' and active_title_content().team_affinity else [])
     record.pop('log')
     record.pop('stats')
     battle['to'] = target
@@ -13400,6 +13417,9 @@ def conquest_upload(state, run, data):
             battle['upload']['mission_credits'] = credits
         if awards:
             battle['upload']['parallel_awards'] = awards
+        if appearances:
+            # The fight request can come later, after a restart. Keep what it needs to pay.
+            battle['upload']['affinity_lines'] = [[item, line, pxp] for item, _, line, pxp in appearances]
     conquest_settle(state, run)
     save_state(state)
     return conquest_ack(run)
