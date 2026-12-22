@@ -12344,6 +12344,24 @@ def exchange_protected_cards(state, *, program=False):
     return protected
 
 
+def event_squad_cards(state):
+    """Cards in the saved Events squads. Matchmaking checks them against the inventory."""
+    ids = set()
+    for saved in state.get('h2h', {}).get(EVENT_MODE, {}).values():
+        squad = saved.get('squad') if isinstance(saved, dict) else None
+        if isinstance(squad, dict):
+            ids.update(slot[0] for slot in squad.get('lineup', ()))
+            for group in ('bench', 'starters', 'relief'):
+                ids.update(squad.get(group, ()))
+    return ids
+
+
+def exchange_reserved_uuids(state):
+    """Editions that keep one copy: collection locks and cards in a saved Events squad."""
+    in_events = event_squad_cards(state)
+    return collection_locked_uuids(state) | {card['uuid'] for card in cards(state) if card['item_id'] in in_events}
+
+
 def exchange_spare(card, locked=()):
     # The research collection keeps one copy of every card; with cards from the game folder a
     # player can trade any card that is not in a squad, as in the original game.
@@ -12353,7 +12371,7 @@ def exchange_spare(card, locked=()):
 
 def exchange_eligible(state, rule):
     protected = exchange_protected_cards(state)
-    locked = collection_locked_uuids(state)
+    locked = exchange_reserved_uuids(state)
     return {card['item_id']: card for card in cards(state)
             if card['rarity'] == rule.rarity and exchange_spare(card, locked) > 0
             and card['item_id'] not in protected and card['display_position'] in FIELD_NUMBER}
@@ -12370,7 +12388,7 @@ def exchange_feed(state, mission_id, page):
     description = rule.description if rule else 'Exchange unavailable'
     target = rule.target if rule else 1
     items = []
-    locked = collection_locked_uuids(state)
+    locked = exchange_reserved_uuids(state)
     for card in visible:
         row = ET.fromstring(shop_revealed_card(card, exchange_spare(card, locked), is_new=False))
         row.set('feed_value', str(rule.points))
@@ -12419,7 +12437,8 @@ def program_exchange_inventory(state):
     # The development snapshot can supply a simulated copy of each card.
     owned = {card['uuid']: card['quantity'] - int(card.get('simulated_ownership', False))
              for card in cards(state)}
-    return owned, exchange_protected_cards(state, program=True), collection_locked_uuids(state)
+    protected = exchange_protected_cards(state, program=True) | event_squad_cards(state)
+    return owned, protected, collection_locked_uuids(state)
 
 
 def program_exchange_feed(state, mission_id, rule, page):
@@ -12535,7 +12554,7 @@ def exchange_advance(state, mission_id, query):
     if not rule.target <= points < rule.target + rule.points:
         return False
     eligible = exchange_eligible(state, rule)
-    locked = collection_locked_uuids(state)
+    locked = exchange_reserved_uuids(state)
     if any(i not in eligible or qty > exchange_spare(eligible[i], locked) for i, qty in selection):
         return False
     spent = exchange.setdefault('spent_cards', {})
