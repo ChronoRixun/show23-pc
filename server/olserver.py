@@ -729,11 +729,7 @@ def confirm_saved():
 
 
 def refuse_start(log, error):
-    # Players send the log file, not the console text. The folder can hold their name, so it stays out.
-    folder, text = os.path.dirname(os.path.abspath(STATE_FILE)), str(error)
-    for name in (folder.replace('\\', '\\\\'), folder):
-        text = text.replace(name, '...')
-    log(f'progress: the server does not start. {text}')
+    log(f'progress: the server does not start. {error}')    # Players send this file, not the console text.
     sys.exit(str(error))
 
 

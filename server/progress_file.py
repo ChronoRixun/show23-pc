@@ -24,6 +24,7 @@
 # hold(path) once when the server starts, before the first read.
 #
 # A server that can still answer "failed" to the game calls take_back(old state) when write() returns False.
+import errno
 import hashlib
 import json
 import os
@@ -47,7 +48,12 @@ _waiting_lines = []
 
 
 class StateUnreadable(Exception):
-    """The progress file exists but could not be read, and no good backup could take its place."""
+    """The progress file exists but could not be read, and no good backup could take its place.
+
+    The text names the file only: players share it, and a folder can hold their name. The whole path is in .path."""
+    def __init__(self, text, path=None):
+        super().__init__(text)
+        self.path = path
 
 
 def log_to(log):
@@ -92,9 +98,10 @@ def hold(path, wait=10):
             break
         except OSError as error:
             if time.monotonic() >= end:
-                raise StateUnreadable(f'The progress file {path} cannot be used safely: {os.path.basename(name)} '
-                                      f'beside it could not be opened ({_why(error)}). Close other programs that '
-                                      'may be using that folder, then start again.') from None
+                raise StateUnreadable(
+                    f'The progress file {os.path.basename(path)} cannot be used safely: {os.path.basename(name)} '
+                    f'beside it could not be opened ({_why(error)}). Close other programs that may be using '
+                    'that folder, then start again.', path) from None
             time.sleep(.1)
     while True:
         try:
@@ -105,11 +112,16 @@ def hold(path, wait=10):
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             _locks[path] = file
             return
-        except OSError:
+        except OSError as error:
+            if error.errno not in (errno.EACCES, errno.EAGAIN):     # not "somebody else has it"
+                _say(f'progress: this drive has no file locks ({_why(error)}). The server goes on without one; '
+                     'do not start a second one with the same progress')
+                _locks[path] = file
+                return
             if time.monotonic() >= end:
                 file.close()
-                raise StateUnreadable(f'The progress file {path} is still in use by another server. '
-                                      'Close it, then start again.') from None
+                raise StateUnreadable(f'The progress file {os.path.basename(path)} is still in use by another '
+                                      'server. Close it, then start again.', path) from None
             time.sleep(.1)
 
 
@@ -216,7 +228,7 @@ def _put(path, data, tries=1):
 
 class ProgressFile:
     def __init__(self, path):
-        self.path = path
+        self.path, self.name = path, os.path.basename(path)
         stem, self.suffix = os.path.splitext(path)
         self.stem = stem
         self.backup = stem + '.backup' + self.suffix
@@ -267,8 +279,8 @@ class ProgressFile:
                 return _parse(self.known)       # locked for now, but this server knows what is in it
             if damaged is None:
                 raise StateUnreadable(
-                    f'The progress file {self.path} exists but cannot be read ({failure}). It was left '
-                    'untouched. Close other programs that may be using it, then start again.')
+                    f'The progress file {self.name} exists but cannot be read ({_why(failure)}). It was left '
+                    'untouched. Close other programs that may be using it, then start again.', self.path)
             return self._recover(damaged, failure)
         self.disk = self.base = _digest(data)
         self.known, self.locked = data, False
@@ -326,9 +338,9 @@ class ProgressFile:
                 failure = error
         else:
             raise StateUnreadable(
-                f'The progress file {self.path} has a newer change in {os.path.basename(self.unsaved)}, '
-                f'which cannot be read ({failure}). '
-                'Close other programs that may be using it, then start again.')
+                f'The progress file {self.name} has a newer change in {os.path.basename(self.unsaved)}, '
+                f'which cannot be read ({_why(failure)}). '
+                'Close other programs that may be using it, then start again.', self.path)
         try:
             record = _parse(data)
             if isinstance(record.get('base'), str) and isinstance(record.get('state'), dict):
@@ -364,9 +376,9 @@ class ProgressFile:
         error = _put(target, data)
         if error is not None:
             raise StateUnreadable(
-                f'The progress file {self.path} is missing or damaged. A good copy exists, but '
-                f'{os.path.basename(path)} holds other progress and could not be copied first ({error}). '
-                'Free some disk space, then start again.')
+                f'The progress file {self.name} is missing or damaged. A good copy exists, but '
+                f'{os.path.basename(path)} holds other progress and could not be copied first ({_why(error)}). '
+                'Free some disk space, then start again.', self.path)
         _say(f'progress: kept an older file as {os.path.basename(target)}')
 
     def _recover(self, damaged, failure):
@@ -391,8 +403,9 @@ class ProgressFile:
             error = _put(kept, damaged)
             if error is not None:
                 raise StateUnreadable(
-                    f'The progress file {self.path} is damaged ({failure}). A good backup exists, but the damaged '
-                    f'file could not be copied first ({error}). Free some disk space, then start again.')
+                    f'The progress file {self.name} is damaged ({_why(failure)}). A good backup exists, but the '
+                    f'damaged file could not be copied first ({_why(error)}). Free some disk space, then start '
+                    'again.', self.path)
             _say(f'progress: the progress file was damaged ({_why(failure)}). A good copy took its place; '
                  f'the damaged file was kept as {os.path.basename(kept)}')
         self.started = True
@@ -417,8 +430,9 @@ class ProgressFile:
                 failure = error
         else:
             raise StateUnreadable(
-                f'The progress file {self.path} is missing or damaged, and its copy {os.path.basename(path)} '
-                f'cannot be read ({failure}). Close other programs that may be using it, then start again.')
+                f'The progress file {self.name} is missing or damaged, and its copy {os.path.basename(path)} '
+                f'cannot be read ({_why(failure)}). Close other programs that may be using it, then start again.',
+                self.path)
         try:
             return data, _parse(data), written, None
         except (ValueError, RecursionError) as error:
@@ -453,11 +467,12 @@ class ProgressFile:
             return None
         if damaged is None:
             raise StateUnreadable(
-                f'The progress file {self.path} is missing and its backup cannot be used ({problem}). Restore a copy '
-                f'of your own, or remove every file whose name starts with {os.path.basename(self.stem)}. to start over.')
+                f'The progress file {self.name} is missing and its backup cannot be used ({_why(problem)}). Restore '
+                'a copy of your own. Or, to start over, remove every file whose name starts with '
+                f'"{os.path.basename(self.stem)}."', self.path)
         raise StateUnreadable(
-            f'The progress file {self.path} is damaged ({failure}) and there is no good backup. '
-            'It was left untouched. Restore a copy of your own, then start again.')
+            f'The progress file {self.name} is damaged ({_why(failure)}) and there is no good backup. '
+            'It was left untouched. Restore a copy of your own, then start again.', self.path)
 
     # ------------------------------------------------------------ writing
     def write(self, state):

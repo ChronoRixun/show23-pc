@@ -689,6 +689,50 @@ class Promises(ProgressCase):
         for text in source.split('raise StateUnreadable(')[1:]:
             self.assertTrue(text.strip().startswith("f'The progress file {"), text[:80])
 
+    def test_no_message_shows_the_folder(self):
+        # Players share these texts, and the folder can hold their name.
+        refused, lines = [], []
+        server.progress_file.log_to(lines.append)
+        self.addCleanup(server.progress_file.log_to, None)
+        real_open, real_replace = open, os.replace
+
+        def attempt(files, *, locked=(), stuck=()):
+            self.restart()
+            for file in self.root.iterdir():
+                file.unlink()
+            for name, data in files.items():
+                (self.root / name).write_text(data)
+
+            def opened(path, *args, **kwargs):
+                if os.path.basename(str(path)) in locked:
+                    raise PermissionError(13, 'Permission denied', str(path))
+                return real_open(path, *args, **kwargs)
+
+            def replaced(source, target):
+                if any(part in os.path.basename(target) for part in stuck):
+                    raise PermissionError(13, 'Permission denied', str(source), None, str(target))
+                real_replace(source, target)
+            with patch('builtins.open', opened), patch.object(server.progress_file.os, 'replace', replaced):
+                with self.assertRaises(server.StateUnreadable) as caught:
+                    server.progress_file.hold(str(self.path), 0)
+                    server.load_state(migrate_team=False)
+            refused.append(caught.exception)
+        good, bad = '{"stubs": 1}', '{"stu'
+        waiting = '{"base": "other", "state": {"stubs": 2}}'
+        attempt({'state.json': good}, locked=['state.lock'])
+        attempt({'state.json': good}, locked=['state.json'])
+        attempt({'state.json': good, 'state.unsaved.json': waiting}, locked=['state.unsaved.json'])
+        attempt({'state.json': bad, 'state.backup.json': good}, locked=['state.backup.json'])
+        attempt({'state.json': bad, 'state.backup.json': good}, stuck=['damaged-'])
+        attempt({'state.unsaved.json': waiting, 'state.backup.json': good}, stuck=['unsaved-', 'backup-'])
+        attempt({'state.backup.json': bad})
+        attempt({'state.json': bad})
+        self.assertEqual(len({str(error) for error in refused}), 8)
+        for error in refused:
+            self.assertEqual(error.path, str(self.path))
+        for text in [str(error) for error in refused] + lines:
+            self.assertNotIn(self.root.name, text)
+
 
 class TwoWriters(ProgressCase):
     """A server that is still stopping must not write over the next one."""
@@ -807,6 +851,24 @@ class OneServer(ProgressCase):
     def test_other_progress_files_are_free(self):
         self.owner()
         server.progress_file.hold(str(self.root / 'other.json'), 0)
+
+    def test_drive_without_locks_does_not_stop_the_server(self):
+        module, lines = server.progress_file, []
+        module.log_to(lines.append)
+        self.addCleanup(module.log_to, None)
+        target, name = (module.msvcrt, 'locking') if module.msvcrt else (module.fcntl, 'flock')
+        with patch.object(target, name, side_effect=OSError(errno.EINVAL, 'Invalid argument')):
+            module.hold(str(self.path), 10)
+            module.hold(str(self.path), 10)
+        self.assertEqual(len(lines), 1)
+        self.assertIn('no file locks', lines[0])
+
+    def test_refusal_by_another_server_shows_no_folder(self):
+        self.owner()
+        with self.assertRaises(server.StateUnreadable) as caught:
+            server.progress_file.hold(str(self.path), 0)
+        self.assertNotIn(self.root.name, str(caught.exception))
+        self.assertEqual(caught.exception.path, str(self.path))
 
     def test_server_does_not_start_without_the_lock(self):
         with patch('builtins.open', side_effect=PermissionError(13, 'Permission denied')):
@@ -930,7 +992,7 @@ class Messages(ProgressCase):
             server.load_state(migrate_team=False)
         with self.assertRaises(SystemExit) as end:
             server.refuse_start(lines.append, refused.exception)
-        self.assertIn(str(self.path), str(end.exception.code))
+        self.assertNotIn(self.root.name, str(end.exception.code))
         self.assertIn('state.json', lines[0])
         self.assertNotIn(self.root.name, lines[0])
 
