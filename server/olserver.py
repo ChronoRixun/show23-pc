@@ -8863,7 +8863,7 @@ def update_art(c):
     return None
 
 
-def register_picture(registry, name, art_id, url_id, data, extension='.webp'):
+def register_picture(registry, name, art_id, url_id, data, extension='.webp', limit=512 * 1024):
     """Publish one texture ZIP using the existing manifest and HTTP routes."""
     import io
 
@@ -8871,7 +8871,7 @@ def register_picture(registry, name, art_id, url_id, data, extension='.webp'):
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_STORED, allowZip64=False) as z:
         z.writestr(zipfile.ZipInfo(name + extension), data)
     body = buf.getvalue()
-    if len(body) > 512 * 1024:
+    if len(body) > limit:
         return False
     digest = hashlib.md5(body).hexdigest()
     path = '%s%s-%s.zip' % (CARD_ART_PATH, url_id, digest)
@@ -9113,19 +9113,32 @@ def player_art():
 
 
 @lru_cache(maxsize=8)
-def authored_preview_art(update_dir, previews, namespace, art_base):
+def authored_preview_art(update_dir, previews, namespace, art_base, limit=512 * 1024):
     """Expose update-only covers through the existing texture registry."""
     registry = {'entries': [], 'files': {}}
     if update_dir:
         for index, name in enumerate(previews):
             try:
                 with open(Path(update_dir, 'CROSS', 'LIVE', name + '.WEBP'), 'rb') as source:
-                    data = source.read(512 * 1024 + 1)
+                    data = source.read(limit + 1)
             except OSError:
                 continue
             if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
-                register_picture(registry, name, art_base + index, f'{namespace}-{index}', data)
+                register_picture(registry, name, art_base + index, f'{namespace}-{index}', data, limit=limit)
     return registry
+
+
+# Full-screen backgrounds run to 1.6 MB in the update; other downloads keep the 512 KiB limit.
+MOMENT_BACKGROUND_LIMIT = 2 * 1024 * 1024
+
+
+def moment_backgrounds(content, registered=()):
+    """Update-only Moment and Showdown moment backgrounds not already served as program art."""
+    names = [row.get('texture_name') for row in (content.moments or {}).values()]
+    names.extend(node.get('art') for row in (content.showdowns or {}).values() for node in row.get('moments', ()))
+    return tuple(dict.fromkeys(
+        name for name in names if name and name not in registered
+        and not Path(LAYOUT.base, 'CROSS', 'LIVE', name + '.WEBP').is_file()))
 
 
 def card_art():
@@ -9152,13 +9165,15 @@ def card_art():
         if not Path(LAYOUT.base, 'CROSS', 'LIVE', row['texture'] + '.WEBP').is_file()))
     collections = authored_preview_art(UPDATE_DIR, collection_textures, 'collection', 521400)
     events = event_banner_art(UPDATE_DIR)
+    moments = authored_preview_art(UPDATE_DIR, moment_backgrounds(content, program_textures), 'moment', 521600,
+                                   limit=MOMENT_BACKGROUND_LIMIT)
     gear = equipment_faces()
     return {'entries': (players['entries'] + packs['entries'] + affinity['entries'] + conquest['entries']
                         + showdown['entries'] + gear['entries'] + program['entries'] + collections['entries']
-                        + events['entries']),
+                        + events['entries'] + moments['entries']),
             'files': ChainMap(players['files'], packs['files'], affinity['files'], conquest['files'],
                               showdown['files'], gear['files'], program['files'], collections['files'],
-                              events['files']),
+                              events['files'], moments['files']),
             'override': players['override']}
 
 
