@@ -121,8 +121,9 @@ def start_over(path):
     stamp = time.strftime('%Y%m%d-%H%M%S', time.gmtime())
     moved = []
     try:
-        # In this order the newest progress is found again if the computer stops halfway.
-        for name in (item.path, item.previous, item.backup, item.unsaved):
+        # In this order the newest progress is found again if the computer stops halfway: the older copies
+        # go first, and a waiting change goes last because it is newer than the file.
+        for name in (item.previous, item.backup, item.path, item.unsaved):
             if os.path.exists(name):
                 stem, suffix = os.path.splitext(name)
                 target = f'{stem}.before-reset-{stamp}{suffix}'
@@ -358,13 +359,15 @@ class ProgressFile:
             _say(f'progress: {os.path.basename(path)} could not be moved out of the way ({_why(error)})')
 
     def _keep_copy(self, path, data):
-        """The same for a file that must stay in place until something better is written."""
+        """The same for a file that stays in place until the repair has worked and then is written over."""
         target = self._dated(path)
         error = _put(target, data)
-        if error is None:
-            _say(f'progress: kept an older file as {os.path.basename(target)}')
-        else:
-            _say(f'progress: no copy of {os.path.basename(path)} could be kept ({_why(error)})')
+        if error is not None:
+            raise StateUnreadable(
+                f'The progress file {self.path} is missing or damaged. A good copy exists, but '
+                f'{os.path.basename(path)} holds other progress and could not be copied first ({error}). '
+                'Free some disk space, then start again.')
+        _say(f'progress: kept an older file as {os.path.basename(target)}')
 
     def _recover(self, damaged, failure):
         """The file is damaged, or missing (damaged is None). Use the newest good copy; keep a damaged file too."""
@@ -547,8 +550,13 @@ class ProgressFile:
         if self.disk is None:
             return False            # never read, so nobody could tell later which file is newer
         record = _record(self.base, data)
-        if _digest(record) == self.side:
-            return True             # It is there already.
+        try:
+            with open(self.unsaved, 'rb') as file:
+                if file.read() == record:
+                    self.side = _digest(record)
+                    return True     # It is there already. A full disk could not take it again.
+        except OSError:
+            pass
         if _put(self.unsaved, record) is not None:
             return False
         self.side = _digest(record)

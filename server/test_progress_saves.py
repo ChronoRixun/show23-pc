@@ -548,6 +548,61 @@ class Promises(ProgressCase):
                 self.restart()
                 self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
 
+    def test_reset_cut_off_halfway_never_brings_an_older_backup_back(self):
+        real = os.rename
+        for steps in range(3):
+            with self.subTest(steps=steps):
+                for file in self.root.iterdir():
+                    file.unlink()
+                for name, stubs in (('state.json', 2), ('state.backup.json', 1), ('state.previous.json', 0)):
+                    (self.root / name).write_text(json.dumps({'stubs': stubs}))
+                self.restart()
+                done = []
+
+                def rename(source, target):
+                    if len(done) == steps:
+                        raise SystemExit    # The process ends here.
+                    done.append(source)
+                    real(source, target)
+                with patch.object(server.progress_file.os, 'rename', rename), self.assertRaises(SystemExit):
+                    server.progress_file.start_over(str(self.path))
+                self.restart()
+                self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+
+    def test_repair_waits_until_other_progress_is_copied(self):
+        for newer in ('state.unsaved.json', 'state.backup.json'):
+            with self.subTest(newer=newer):
+                for file in self.root.iterdir():
+                    file.unlink()
+                (self.root / 'state.unsaved.json').write_text('{"base": "other", "state": {"stubs": 2}}')
+                (self.root / 'state.backup.json').write_text('{"stubs": 99}')
+                for name in ('state.unsaved.json', 'state.backup.json'):
+                    os.utime(self.root / name, (2, 2) if name == newer else (1, 1))
+                before = {p.name: p.read_bytes() for p in self.root.iterdir()}
+                self.restart()
+                real = os.replace
+
+                def replace(source, target):
+                    if '-' in os.path.basename(target):
+                        raise PermissionError(13, 'Permission denied')
+                    real(source, target)
+                with patch.object(server.progress_file.os, 'replace', replace):
+                    with self.assertRaises(server.StateUnreadable):
+                        server.load_state(migrate_team=False)
+                self.assertEqual({p.name: p.read_bytes() for p in self.root.iterdir()}, before)
+                self.restart()
+                self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2 if 'unsaved' in newer else 99})
+                self.assertEqual(len(list(self.root.glob('state.*-2*.json'))), 1)
+
+    def test_waiting_change_that_was_moved_away_is_written_again(self):
+        server.save_state({'stubs': 1})
+        with self.failing('state.json'):
+            server.save_state({'stubs': 2})
+            (self.root / 'state.unsaved.json').unlink()
+            self.assertTrue(server.save_state({'stubs': 2}))
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+
     def test_failed_repair_leaves_the_copies_as_they_were(self):
         server.save_state({'stubs': 1})
         original = self.path.read_bytes()
