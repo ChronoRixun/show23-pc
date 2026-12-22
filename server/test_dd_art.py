@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import olserver
@@ -54,6 +55,48 @@ class EventBannerTest(unittest.TestCase):
                                   "kaiju-part-1": "EVENT_KAIJU_THECITY",
                                   "career-tribute": "EVENT_TECHTEST"})
         self.assertEqual(served, ["EVENT_APRILMONTHLYAWARDS", "EVENT_KAIJU_THECITY"])
+
+
+class MomentBackgroundTest(unittest.TestCase):
+    def test_update_only_backgrounds_are_served_once(self):
+        with tempfile.TemporaryDirectory() as root:
+            base, update = Path(root, "base"), Path(root, "update")
+            fake_webp(base / "CROSS/LIVE/MOM_BKG_WBC.WEBP")
+            for name in ("MOM_PRO_ALLSTARGAME_BKG", "MOM_KAIJU_BKG", "PRO_KAIJU"):
+                fake_webp(update / "CROSS/LIVE" / f"{name}.WEBP")
+            content = SimpleNamespace(
+                moments={1: {"texture_name": "MOM_PRO_ALLSTARGAME_BKG"}, 2: {"texture_name": "MOM_BKG_WBC"}},
+                showdowns={7: {"moments": [{"art": "MOM_KAIJU_BKG"}, {"art": "PRO_KAIJU"}, {"art": "MOM_KAIJU_BKG"}]}})
+            with patch.object(olserver, "LAYOUT", olserver.LAYOUT._replace(base=str(base), update=str(update))):
+                names = olserver.moment_backgrounds(content, registered=("PRO_KAIJU",))
+                self.assertEqual(names, ("MOM_PRO_ALLSTARGAME_BKG", "MOM_KAIJU_BKG"))
+                served = olserver.authored_preview_art(str(update), names, "moment", 521600)
+            self.assertEqual([entry[0] for entry in served["entries"]], list(names))
+
+    def test_every_served_picture_has_its_own_number(self):
+        with tempfile.TemporaryDirectory() as root:
+            update = Path(root, "update")
+            content = olserver.active_title_content()
+            for name in (*olserver.EVENT_BANNERS.values(), *olserver.moment_backgrounds(content)):
+                fake_webp(update / "CROSS/LIVE" / f"{name}.WEBP")
+            empty = {"entries": [], "files": {}, "override": {}}
+            with (patch.object(olserver, "LAYOUT", olserver.LAYOUT._replace(base=root, update=str(update))),
+                  patch.object(olserver, "UPDATE_DIR", str(update)),
+                  patch.object(olserver, "player_art", return_value=empty),
+                  patch.object(olserver, "equipment_faces", return_value=empty)):
+                numbers = [entry[1] for entry in olserver.card_art()["entries"]]
+        self.assertGreater(len(numbers), 5)
+        self.assertEqual(len(numbers), len(set(numbers)))
+
+    def test_large_backgrounds_need_the_moment_limit(self):
+        with tempfile.TemporaryDirectory() as root:
+            update = Path(root)
+            fake_webp(update / "CROSS/LIVE/MOM_KAIJU_BKG.WEBP", size=1_300_000)
+            names = ("MOM_KAIJU_BKG",)
+            self.assertEqual(olserver.authored_preview_art(str(update), names, "big", 1)["entries"], [])
+            served = olserver.authored_preview_art(str(update), names, "big", 1,
+                                                   limit=olserver.MOMENT_BACKGROUND_LIMIT)
+            self.assertEqual([entry[0] for entry in served["entries"]], ["MOM_KAIJU_BKG"])
 
 
 if __name__ == "__main__":
