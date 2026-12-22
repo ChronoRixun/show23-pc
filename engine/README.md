@@ -131,7 +131,8 @@ bash engine/build.sh        # engine/out/bb-probe.exe, bb-gpu-capabilities.exe, 
 
 `build.sh` applies this project's patches to FSR-Vulkan (`gpu/patches/fsr-vulkan/`) once and builds
 a RelWithDebInfo binary with link-time optimisation off. `BB_PREFIX_MAP=OFF bash engine/build.sh`
-keeps absolute source paths for local debugging. The version in the executables comes from
+keeps absolute source paths for local debugging. If the build runs out of memory, limit how many files it
+compiles at once, for example `BB_JOBS=4 bash engine/build.sh`. The version in the executables comes from
 [VERSION](VERSION) (the upstream release number, 0.4.5).
 
 ## Credits
