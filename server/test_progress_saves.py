@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -179,6 +180,18 @@ class HeldByAnotherProgram(ProgressCase):
             server.load_state(migrate_team=False)
         end()
         self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+
+    def test_recovery_waits_for_a_locked_backup(self):
+        server.save_state({'stubs': 3})
+        (self.root / 'state.unsaved.json').write_text('{"base": "0", "state": {"stubs": 2}}')
+        self.path.write_bytes(b'')
+        self.restart()
+        end = self.hold(self.root / 'state.backup.json', 60, LOCKER)
+        with self.assertRaises(server.StateUnreadable):
+            server.load_state(migrate_team=False)
+        end()
+        os.utime(self.root / 'state.unsaved.json', (1, 1))
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 3})
 
     def test_unsaved_file_that_cannot_be_removed_is_removed_later(self):
         server.save_state({'stubs': 1})
@@ -418,11 +431,80 @@ class TwoWriters(ProgressCase):
         self.assertEqual(self.on_disk(), {'stubs': 99})
         self.assertEqual(first.read(), {'stubs': 99})
 
+    def test_newer_file_is_left_alone_when_the_waiting_change_cannot_be_put_aside(self):
+        first, _ = self.servers()
+        self.path.write_text('{"stubs": 99}')
+        real = os.replace
+
+        def replace(source, target):
+            if 'unsaved-' in target:
+                raise PermissionError(13, 'Permission denied')
+            real(source, target)
+        with patch.object(server.progress_file.os, 'replace', replace):
+            self.assertFalse(first.flush())
+        self.assertEqual(self.on_disk(), {'stubs': 99})
+        self.assertTrue(first.flush())
+        self.assertEqual(self.on_disk(), {'stubs': 99})
+
+    def test_match_result_is_recorded_again_when_the_file_was_changed(self):
+        server.save_state({'stubs': 1})
+        with patch.object(server.progress_file.os, 'replace', self.held_main(os.replace)):
+            server.save_state({'stubs': 2})
+        self.path.write_text('{"stubs": 99}')
+        self.assertTrue(server.h2h_record_result({'match_id': 'm', 'outcome': 'win', 'side': 0, 'role': 'host',
+                                                  'settlement': {'status': 'agreed'}}))
+        self.assertEqual(self.on_disk()['stubs'], 99)
+        self.assertEqual(self.on_disk()['h2h']['rated'], {'wins': 1})
+
     def test_damage_during_a_hold_is_repaired(self):
         first, _ = self.servers()
         self.path.write_bytes(b'{"stu')
         self.assertTrue(first.flush())
         self.assertEqual(self.on_disk(), {'stubs': 2})
+
+
+class OneServer(ProgressCase):
+    """Only one server at a time may use a progress file."""
+    OWNER = ('import sys, time\n'
+             'sys.path.insert(0, sys.argv[1])\n'
+             'import progress_file\n'
+             'progress_file.hold(sys.argv[2], 0)\n'
+             'print("open", flush=True)\n'
+             'time.sleep(60)\n')
+
+    def owner(self):
+        child = subprocess.Popen([sys.executable, '-c', self.OWNER, HERE, str(self.path)],
+                                 stdout=subprocess.PIPE, text=True)
+
+        def end():
+            child.kill()
+            child.wait()
+            child.stdout.close()
+        self.addCleanup(end)
+        self.assertEqual(child.stdout.readline().strip(), 'open')
+        return end
+
+    def test_second_server_is_refused_until_the_first_has_ended(self):
+        end = self.owner()
+        with self.assertRaises(server.StateUnreadable):
+            server.progress_file.hold(str(self.path), .2)
+        end()                       # Also a killed server lets go.
+        server.progress_file.hold(str(self.path), 5)
+
+    def test_second_server_waits_for_the_first_to_end(self):
+        end = self.owner()
+        timer = threading.Timer(.5, end)
+        timer.start()
+        self.addCleanup(timer.join)
+        server.progress_file.hold(str(self.path), 10)
+
+    def test_other_progress_files_are_free(self):
+        self.owner()
+        server.progress_file.hold(str(self.root / 'other.json'), 0)
+
+    def test_folder_that_takes_no_lock_file_does_not_stop_the_server(self):
+        with patch('builtins.open', side_effect=OSError(errno.ENOSPC, 'No space left on device')):
+            server.progress_file.hold(str(self.path), 0)
 
 
 class Leftovers(ProgressCase):

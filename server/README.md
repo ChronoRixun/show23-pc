@@ -118,5 +118,6 @@ Comments in the handlers cite the place in the game executable where a value is 
 - A change that cannot be saved is kept in memory and in `state.unsaved.json`, and tried again until it is saved.
 - `state.backup.json` is a copy of the last good save. It replaces a damaged or missing `state.json`; a damaged file is kept too. To start over, remove both files.
 - A waiting change is never written over a `state.json` that another program changed in the meantime. It is kept beside it with a date.
+- Only one server at a time uses a progress file. It holds `state.lock` (an empty file) until it ends; a second one waits ten seconds and then refuses to start.
 - A request that arrives twice has its effect once.
 - Nothing that is the only way to earn something is one-time or capped.

@@ -714,7 +714,8 @@ def load_state(*, migrate_team=True):
 def save_state(state):
     """Never raises for a file problem: a change that cannot be written yet is kept and tried again.
 
-    False while the change is only in memory, for example on a full disk."""
+    False while the change is only in memory, for example on a full disk, or if another program changed the
+    file while an earlier save was waiting: then that file is used, and load_state() returns it."""
     return progress_file.progress(STATE_FILE).write(state)
 
 
@@ -15397,8 +15398,10 @@ def h2h_record_result(view):
         close_expired_event_runs(state, event_rotation(), settled=(view['event_id'], view['event_run']))
     elif mode == BR_MODE:
         settle_br_rewards(state, receipt, view)
-    save_state(state)
-    confirm_saved()
+    if not save_state(state):
+        confirm_saved()
+        if view['match_id'] not in load_state(migrate_team=False).get('h2h', {}).get('matches', {}):
+            return h2h_record_result(view)  # The file was changed by another program. Record it there.
     return True
 
 
@@ -16591,6 +16594,7 @@ def main():
             if not LAYOUT.install:
                 STATE_FILE = derived_roster_path('state.json')
             try:
+                progress_file.hold(STATE_FILE)
                 prepare_disc_roster(log)
                 state = load_state()
                 if CARD_SOURCE == 'disc' and 'disc_starter' not in state:
@@ -16606,6 +16610,7 @@ def main():
             except (OSError, ValueError, KeyError, struct.error) as error:
                 sys.exit(f'cannot prepare disc roster: {error}')
         try:
+            progress_file.hold(STATE_FILE)
             load_state()                # before any listener: an unreadable progress file stops the start
         except StateUnreadable as error:
             sys.exit(str(error))

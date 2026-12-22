@@ -16,7 +16,8 @@
 #
 # A missing state.json is restored from the backup. To start over, remove both files.
 #
-# All calls must come from one thread, and only one server may use a progress file at a time.
+# All calls must come from one thread, and only one server may use a progress file at a time: call
+# hold(path) once when the server starts, before the first read. It uses state.lock, an empty file.
 import hashlib
 import json
 import os
@@ -27,7 +28,14 @@ READ_PAUSE = 0.05
 WRITE_TRIES = 6
 WRITE_PAUSE = 0.05
 
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
+    import fcntl
+
 _files = {}
+_locks = {}
 _log = None
 _waiting_lines = []
 
@@ -62,6 +70,38 @@ def progress(path):
     return _files[path]
 
 
+def hold(path, wait=10):
+    """Keep other servers away from this progress file until this process ends, however it ends.
+
+    Raises StateUnreadable if another one still uses it after this many seconds."""
+    path = os.path.abspath(path)
+    if path in _locks:
+        return
+    name = os.path.splitext(path)[0] + '.lock'
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        file = open(name, 'ab')
+    except OSError as error:
+        _say(f'progress: {os.path.basename(name)} could not be made ({_why(error)}); the server goes on without it')
+        return
+    end = time.monotonic() + wait
+    while True:
+        try:
+            if msvcrt:
+                file.seek(0)
+                msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _locks[path] = file
+            return
+        except OSError:
+            if time.monotonic() >= end:
+                file.close()
+                raise StateUnreadable(f'Another server is still using the progress file {path}. '
+                                      'Close it, then start again.') from None
+            time.sleep(.1)
+
+
 def flush_all(wait=0, last=False):
     """Try again to write what is only in memory. True if nothing is left."""
     return all([item.flush(wait, last) for item in list(_files.values())])
@@ -70,6 +110,8 @@ def flush_all(wait=0, last=False):
 def forget():
     """For tests: act like a newly started server."""
     _files.clear()
+    while _locks:
+        _locks.popitem()[1].close()
     _waiting_lines.clear()
 
 
@@ -288,14 +330,26 @@ class ProgressFile:
         """The progress in the unsaved file or the backup. None if there is no progress at all."""
         found = self._read_unsaved()
         backup = problem = None
-        try:
-            with open(self.backup, 'rb') as file:
-                data, written = file.read(), os.fstat(file.fileno()).st_mtime_ns
-            backup = _parse(data)
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError, RecursionError) as error:
-            problem = error
+        for attempt in range(READ_TRIES):
+            if attempt:
+                time.sleep(READ_PAUSE)
+            problem = None
+            try:
+                with open(self.backup, 'rb') as file:
+                    data, written = file.read(), os.fstat(file.fileno()).st_mtime_ns
+                backup = _parse(data)
+                break
+            except FileNotFoundError:
+                break
+            except (ValueError, RecursionError) as error:
+                problem = error
+                break
+            except OSError as error:
+                problem = error
+        if isinstance(problem, OSError):    # It may hold the newest progress, so do not go on without it.
+            raise StateUnreadable(
+                f'The progress file {self.path} is missing or damaged, and its backup cannot be read ({problem}). '
+                'Close other programs that may be using it, then start again.')
         if found is not None and backup is not None and found[0] != _digest(data):
             # They do not follow each other, so the times decide. The other one is kept too.
             newer = found[2] > written
@@ -321,14 +375,15 @@ class ProgressFile:
     def write(self, state):
         """Save the whole progress. If it does not get into the file, it is kept and tried again.
 
-        True if it is on the disk: in the file, or in the unsaved file that the next start uses."""
+        True if it is on the disk: in the file, or in the unsaved file that the next start uses.
+        False if it is only in memory, or was put aside because another program changed the file."""
         data = json.dumps(state, indent=1).encode('utf-8')
         # While saves fail, each one gets a single try, so that the game does not wait for all of them.
         tries = WRITE_TRIES if self.waiting is None else 1
         failing = self.waiting is not None
         self.known, self.waiting, self.waiting_kept = data, data, False
         self._store(tries, failing)
-        return self.kept()
+        return self.kept() and self.known is data
 
     def kept(self):
         """False while the newest change is only in memory."""
@@ -340,8 +395,8 @@ class ProgressFile:
         if failing or self.locked:
             # Some time has passed, so somebody else may have written the file.
             error, other = self._changed_by_others()
-            if other is not None and other != data and self._give_way(other):
-                return True
+            if other is not None and other != data:
+                return self._give_way(other)
         if error is None:
             error = _put(self.path, data, tries)
         if error is None:
