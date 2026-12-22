@@ -804,6 +804,17 @@ class TwoWriters(ProgressCase):
         self.assertEqual(self.on_disk()['stubs'], 99)
         self.assertEqual(self.on_disk()['h2h']['rated'], {'wins': 1})
 
+    def test_next_request_works_on_the_file_the_player_put_back(self):
+        server.save_state({'profile': {'stubs': 500}})
+        with patch.object(server.progress_file.os, 'replace', self.held_main(os.replace)):
+            server.save_state({'profile': {'stubs': 200}})
+        self.path.write_text('{"profile": {"stubs": 9000}}')
+        self.assertTrue(server.progress_file.flush_all())
+        self.assertNotIn('conquest', self.on_disk())
+        server.reply_body('arena_quests.view', 'empty', '{}')   # opens the first campaign and saves it
+        self.assertIn('conquest', self.on_disk())
+        self.assertEqual(self.on_disk()['profile']['stubs'], 9000)
+
     def test_damage_during_a_hold_is_repaired(self):
         first, _ = self.servers()
         self.path.write_bytes(b'{"stu')
