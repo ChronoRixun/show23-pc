@@ -697,40 +697,29 @@ STATE_READ_TRIES = 5
 STATE_READ_PAUSE = 0.05
 
 
-class StateUnreadable(Exception):
-    """The progress file exists but could not be read; it has been left untouched."""
+# Reloaded reply code uses the running server's module, because that one may hold an unsaved change.
+progress_file = globals().get('_INHERITED_PROGRESS') or load_adjacent('progress_file')
+StateUnreadable = progress_file.StateUnreadable
+UNSAVED_RETRY = 5.0         # seconds between tries to write a change that could not be saved
+UNSAVED_LAST_WAIT = 3.0     # the same when the server ends; stop_service has this much time left
 
 
 def load_state(*, migrate_team=True):
-    failure = None
-    for attempt in range(STATE_READ_TRIES):
-        try:
-            with open(STATE_FILE, encoding='utf-8') as f:
-                state = json.load(f)
-        except FileNotFoundError:
-            return {}                   # a first run
-        except (OSError, ValueError, RecursionError) as error:
-            failure = error
-            if attempt + 1 < STATE_READ_TRIES:
-                time.sleep(STATE_READ_PAUSE)
-            continue
-        if isinstance(state, dict):
-            break
-        failure = ValueError('it does not hold a progress record')
-    else:
-        raise StateUnreadable(
-            'The progress file %s exists but cannot be read (%s). It was left untouched. Close other '
-            'programs that may be using it, or restore a backup, then start again.' % (STATE_FILE, failure))
+    state = progress_file.progress(STATE_FILE).read(STATE_READ_TRIES, STATE_READ_PAUSE)
     if migrate_team and migrate_local_team(state):
         save_state(state)
     return state
 
 
 def save_state(state):
-    os.makedirs(os.path.dirname(os.path.abspath(STATE_FILE)), exist_ok=True)
-    with open(STATE_FILE + '.part', 'w', encoding='utf-8') as f:
-        json.dump(state, f, indent=1)
-    os.replace(STATE_FILE + '.part', STATE_FILE)
+    """Never raises for a file problem: a change that cannot be written yet is kept and tried again."""
+    progress_file.progress(STATE_FILE).write(state)
+
+
+async def retry_unsaved():
+    while True:
+        await asyncio.sleep(UNSAVED_RETRY)
+        progress_file.flush_all()
 
 
 # ---------------------------------------------------------------- profile XP and rewards
@@ -7444,9 +7433,8 @@ def equipment_face_coverage():
     """Slot counts over owned identities and all catalogue faces; no persistent writes."""
     inv = inventory_data()
     try:
-        with open(STATE_FILE, encoding='utf-8') as f:
-            state = json.load(f)
-    except (OSError, ValueError):
+        state = load_state(migrate_team=False)
+    except StateUnreadable:
         state = {}
     owned = {r['uuid'] for r in equip_owned_rows('Equipment',state if isinstance(state,dict) else {})
              if r['quantity'] > 0}
@@ -7757,9 +7745,8 @@ def equip_coverage():
     inv = inventory_data()
     counts = {slot:dict(resolved=0, neutral=0, hidden=0) for slot in sorted(set(inv['slots'].values()))}
     try:
-        with open(STATE_FILE, encoding='utf-8') as f:
-            state = json.load(f)
-    except (OSError, ValueError):
+        state = load_state(migrate_team=False)
+    except StateUnreadable:
         state = {}
     for row in equip_owned_rows('Equipment', state if isinstance(state, dict) else {}):
         if row['quantity'] <= 0:
@@ -11090,6 +11077,7 @@ def live_module():
             module = importlib.util.module_from_spec(spec)
             module._IS_RELOAD = True
             module._INHERITED_LAYOUT = LAYOUT
+            module._INHERITED_PROGRESS = progress_file
             spec.loader.exec_module(module)
             module.GAME_STAT_DIAGNOSTICS = GAME_STAT_DIAGNOSTICS
             module.ONLINE_OFF = ONLINE_OFF
@@ -16079,6 +16067,8 @@ async def stop_service(listeners, opts, config, log):
     _, late = await asyncio.wait(closing, timeout=CONNECTION_STOP_WAIT)
     for task in late:
         task.cancel()
+    # Here and not only in main(): leftover threads can keep asyncio.run() until the deadline above.
+    progress_file.flush_all(wait=UNSAVED_LAST_WAIT, last=True)
 
 
 # ---------------------------------------------------------------- the account service's web API
@@ -16583,6 +16573,7 @@ def main():
             opts['log'] = os.path.join(LOGDIR, opts['log'])
             os.makedirs(os.path.dirname(os.path.abspath(opts['log'])), exist_ok=True)
         log = Log(opts['log'])
+        progress_file.log_to(log)
         if LAYOUT.install or CARD_SOURCE == 'disc':
             if not LAYOUT.install:
                 STATE_FILE = derived_roster_path('state.json')
@@ -16616,6 +16607,7 @@ def main():
             log(f'cards: none ({type(e).__name__}: {e})')
 
         async def go():
+            retry = asyncio.create_task(retry_unsaved())  # The name keeps the task alive.
             pvp = pvp_setup()
             if _pvp.get('error'):
                 log(f'head-to-head disabled: {_pvp["error"]}')
@@ -16644,6 +16636,8 @@ def main():
             asyncio.run(go())
         except KeyboardInterrupt:
             pass
+        finally:
+            progress_file.flush_all(wait=UNSAVED_LAST_WAIT, last=True)
     else:
         sys.exit(__doc__ or 'usage: setup | play | gen-certs | selftest | run')
 

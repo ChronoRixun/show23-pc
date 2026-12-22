@@ -1,6 +1,6 @@
 # Local server
 
-`olserver.py` runs the local server with `roster_decode.py`, `card_import.py`, and `manual_mode.py` beside it. Only the standard library is required. Pillow can convert imported pictures when available. The server makes its own certificate authority and server certificate on first use.
+`olserver.py` runs the local server with `progress_file.py`, `roster_decode.py`, `card_import.py`, and `manual_mode.py` beside it. Only the standard library is required. Pillow can convert imported pictures when available. The server makes its own certificate authority and server certificate on first use.
 
 ```text
 python olserver.py run --install <install folder>         listen on 127.0.0.1:10000 and 10080
@@ -97,6 +97,7 @@ The special-card import has yet to be retested on the native engine.
 | Path | Contents |
 |---|---|
 | `olserver.py` | Transport, message codec, and every request handler |
+| `progress_file.py` | Saves the player's progress safely: retries, a backup, and recovery. It is independent of the game |
 | `roster_decode.py` | Reads the game's roster files: player records, looks, pitch data, the disc card pool and picture index |
 | `card_import.py` | The optional special-card import and the matching of special cards to roster players |
 | `replies/` | Fixed answers for a handful of requests, as XML written for this project |
@@ -114,5 +115,7 @@ Comments in the handlers cite the place in the game executable where a value is 
 - Storylines is unavailable on the local server. It returns an unavailable message so the game can handle the request without crashing.
 - A change to the player's state and the reward that goes with it are saved in one write.
 - If an existing progress file cannot be read, the server retries briefly and leaves it intact if the read still fails.
+- A change that cannot be saved is kept in memory and in `state.unsaved.json`, and tried again until it is saved.
+- `state.backup.json` is a copy of the last good save. It replaces a damaged `state.json`; the damaged file is kept too.
 - A request that arrives twice has its effect once.
 - Nothing that is the only way to earn something is one-time or capped.
