@@ -728,6 +728,15 @@ def confirm_saved():
         raise OSError('the progress is only in memory')
 
 
+def refuse_start(log, error):
+    # Players send the log file, not the console text. The folder can hold their name, so it stays out.
+    folder, text = os.path.dirname(os.path.abspath(STATE_FILE)), str(error)
+    for name in (folder.replace('\\', '\\\\'), folder):
+        text = text.replace(name, '...')
+    log(f'progress: the server does not start. {text}')
+    sys.exit(str(error))
+
+
 async def retry_unsaved():
     while True:
         await asyncio.sleep(UNSAVED_RETRY)
@@ -15346,7 +15355,9 @@ def h2h_record_result(view):
     matches = h2h.setdefault('matches', {})
     if view['match_id'] in matches:
         confirm_saved()
-        return False
+        if view['match_id'] in load_state(migrate_team=False).get('h2h', {}).get('matches', {}):
+            return False
+        return h2h_record_result(view)      # The file was changed by another program. Record it there.
     mode = view.get('mode', 'online_rated')
     if mode not in ('online_rated', 'dd_casual', FRIEND_MODE, RANKED_MODE, EVENT_MODE, BR_MODE):
         return False
@@ -16606,21 +16617,21 @@ def main():
                 elif not os.path.exists(STATE_FILE):
                     save_state(state)
             except StateUnreadable as error:
-                sys.exit(str(error))
+                refuse_start(log, error)
             except (OSError, ValueError, KeyError, struct.error) as error:
                 sys.exit(f'cannot prepare disc roster: {error}')
         try:
             progress_file.hold(STATE_FILE)
             load_state()                # before any listener: an unreadable progress file stops the start
         except StateUnreadable as error:
-            sys.exit(str(error))
+            refuse_start(log, error)
         build_content(log)
         try:
             log(f'cards: collection "{COLLECTION}", {len(cards())} cards with a roster player')
             if unlock_all_cards_enabled():
                 log(f'cards: unlock mode active, {len(playable_cards())} playable editions')
         except StateUnreadable as error:
-            sys.exit(str(error))
+            refuse_start(log, error)
         except Exception as e:  # the snapshot or the roster may be absent; the server still runs
             log(f'cards: none ({type(e).__name__}: {e})')
 

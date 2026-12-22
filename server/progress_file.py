@@ -6,6 +6,7 @@
 #   state.json                 the progress
 #   state.backup.json          the same progress, written after each good save
 #   state.previous.json        the progress when the server last started, for when both of these are damaged
+#   state.lock                 empty; held open by the server that uses this progress
 #   state.unsaved.json         a change that could not be put into state.json yet
 #   state.damaged-<time>.json  a damaged state.json, kept when a good copy took its place
 #   state.unsaved-<time>.json  a change that was not used, because state.json was newer
@@ -20,7 +21,9 @@
 # A missing state.json is restored too. To start over, call start_over(path) while no server runs.
 #
 # All calls must come from one thread, and only one server may use a progress file at a time: call
-# hold(path) once when the server starts, before the first read. It uses state.lock, an empty file.
+# hold(path) once when the server starts, before the first read.
+#
+# A server that can still answer "failed" to the game calls take_back(old state) when write() returns False.
 import hashlib
 import json
 import os
@@ -76,18 +79,23 @@ def progress(path):
 def hold(path, wait=10):
     """Keep other servers away from this progress file until this process ends, however it ends.
 
-    Raises StateUnreadable if another one still uses it after this many seconds."""
+    Raises StateUnreadable if that is not possible within this many seconds."""
     path = os.path.abspath(path)
     if path in _locks:
         return
     name = os.path.splitext(path)[0] + '.lock'
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        file = open(name, 'ab')
-    except OSError as error:
-        _say(f'progress: {os.path.basename(name)} could not be made ({_why(error)}); the server goes on without it')
-        return
     end = time.monotonic() + wait
+    while True:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            file = open(name, 'ab')
+            break
+        except OSError as error:
+            if time.monotonic() >= end:
+                raise StateUnreadable(f'The progress file {path} cannot be used safely: {os.path.basename(name)} '
+                                      f'beside it could not be opened ({_why(error)}). Close other programs that '
+                                      'may be using that folder, then start again.') from None
+            time.sleep(.1)
     while True:
         try:
             if msvcrt:
@@ -106,14 +114,24 @@ def hold(path, wait=10):
 
 
 def start_over(path):
-    """Put the progress and every copy of it aside, so that the next start is a new one."""
+    """Put the progress and every copy of it aside, so that the next start is a new one.
+
+    Raises OSError if one cannot be moved. Then nothing has changed."""
     item = ProgressFile(os.path.abspath(path))
     stamp = time.strftime('%Y%m%d-%H%M%S', time.gmtime())
-    # The copies go first. If one cannot be moved, the progress itself is still in place.
-    for name in (item.previous, item.backup, item.unsaved, item.path):
-        if os.path.exists(name):
-            stem, suffix = os.path.splitext(name)
-            os.rename(name, f'{stem}.before-reset-{stamp}{suffix}')
+    moved = []
+    try:
+        # In this order the newest progress is found again if the computer stops halfway.
+        for name in (item.path, item.previous, item.backup, item.unsaved):
+            if os.path.exists(name):
+                stem, suffix = os.path.splitext(name)
+                target = f'{stem}.before-reset-{stamp}{suffix}'
+                os.rename(name, target)
+                moved.append((name, target))
+    except OSError:
+        for name, target in reversed(moved):
+            os.rename(target, name)
+        raise
     _files.pop(item.path, None)
 
 
@@ -141,6 +159,15 @@ def _parse(data):
     if not isinstance(state, dict):
         raise ValueError('it does not hold a progress record')
     return state
+
+
+def _dump(state):
+    return json.dumps(state, indent=1).encode('utf-8')
+
+
+def _record(base, data):
+    """What the unsaved file holds: the progress, and the digest of the good file it follows."""
+    return b'{"base": "' + (base or '').encode('ascii') + b'", "state": ' + data + b'}'
 
 
 def _digest(data):
@@ -201,6 +228,8 @@ class ProgressFile:
         self.locked = False         # the last read failed, although this server knows the progress
         self.side = None            # digest of the unsaved file, while there is one to remove
         self.disk = None            # what the file holds: a digest, or '' without a file
+        self.base = None            # the good file that the newest progress follows; not the damaged one
+        self.start_due = None       # the progress of this start, until it is in the previous file
         self.started = False
         self.end_told = False
 
@@ -240,7 +269,7 @@ class ProgressFile:
                     f'The progress file {self.path} exists but cannot be read ({failure}). It was left '
                     'untouched. Close other programs that may be using it, then start again.')
             return self._recover(damaged, failure)
-        self.disk = _digest(data)
+        self.disk = self.base = _digest(data)
         self.known, self.locked = data, False
         if not self.started:
             state = self._start(data, state)
@@ -251,11 +280,12 @@ class ProgressFile:
         found = self._read_unsaved()
         self.started = True
         self._remove_parts()
-        _put(self.previous, data)   # A failure only loses this extra copy.
+        self.start_due = data
         if found is not None:
             base, newer, _ = found
             if base == self.disk:
                 _say('progress: the last change of the previous run was not in the progress file; it is now used')
+                self.start_due = _dump(newer)
                 self.write(newer)
                 return newer
             # The file changed after that failed save, so the file is the newer one.
@@ -268,7 +298,13 @@ class ProgressFile:
             current = False
         if not current:             # The last run ended before it wrote the backup.
             self._back_up(data)
+        self._keep_start()
         return state
+
+    def _keep_start(self):
+        """Only after the progress itself is in the file: until then the older copy may still be needed."""
+        if self.start_due is not None and _put(self.previous, self.start_due) is None:
+            self.start_due = None
 
     def _remove_parts(self):
         for path in (self.path, self.backup, self.unsaved, self.previous):
@@ -321,20 +357,32 @@ class ProgressFile:
         except OSError as error:
             _say(f'progress: {os.path.basename(path)} could not be moved out of the way ({_why(error)})')
 
+    def _keep_copy(self, path, data):
+        """The same for a file that must stay in place until something better is written."""
+        target = self._dated(path)
+        error = _put(target, data)
+        if error is None:
+            _say(f'progress: kept an older file as {os.path.basename(target)}')
+        else:
+            _say(f'progress: no copy of {os.path.basename(path)} could be kept ({_why(error)})')
+
     def _recover(self, damaged, failure):
         """The file is damaged, or missing (damaged is None). Use the newest good copy; keep a damaged file too."""
         if self.known is not None:
             state = _parse(self.known)
         else:
-            state = self._newest_copy(damaged, failure)
-            if state is None:       # neither a file nor a copy: a new start
-                self.disk, self.started = '', True
+            found = self._newest_copy(damaged, failure)
+            if found is None:       # neither a file nor a copy: a new start
+                self.disk = self.base = ''
+                self.started = True
                 self._remove_parts()
                 return {}
+            state, self.base = found
+            self.start_due = _dump(state)
         name = os.path.basename(self.path)
         if damaged is None:
             _say(f'progress: {name} was missing. The last good copy took its place. '
-                 f'To start over, remove {os.path.basename(self.backup)} too')
+                 f'To start over, remove every file whose name starts with {os.path.basename(self.stem)}.')
         else:
             kept = self._dated(self.stem + '.damaged' + self.suffix)
             error = _put(kept, damaged)
@@ -349,57 +397,61 @@ class ProgressFile:
         self.write(state)
         return state
 
-    def _newest_copy(self, damaged, failure):
-        """The progress in the unsaved file or the backup. None if there is no progress at all."""
-        found = self._read_unsaved()
-        backup = problem = None
+    def _read_copy(self, path):
+        """(its data, its progress, time, None); no data if it is missing, and the problem if it is damaged.
+
+        Raises StateUnreadable if it is locked: it may hold the newest progress, so do not go on without it."""
         for attempt in range(READ_TRIES):
             if attempt:
                 time.sleep(READ_PAUSE)
-            problem = None
             try:
-                with open(self.backup, 'rb') as file:
+                with open(path, 'rb') as file:
                     data, written = file.read(), os.fstat(file.fileno()).st_mtime_ns
-                backup = _parse(data)
                 break
             except FileNotFoundError:
-                break
-            except (ValueError, RecursionError) as error:
-                problem = error
-                break
+                return None, None, 0, None
             except OSError as error:
-                problem = error
-        if isinstance(problem, OSError):    # It may hold the newest progress, so do not go on without it.
+                failure = error
+        else:
             raise StateUnreadable(
-                f'The progress file {self.path} is missing or damaged, and its backup cannot be read ({problem}). '
-                'Close other programs that may be using it, then start again.')
+                f'The progress file {self.path} is missing or damaged, and its copy {os.path.basename(path)} '
+                f'cannot be read ({failure}). Close other programs that may be using it, then start again.')
+        try:
+            return data, _parse(data), written, None
+        except (ValueError, RecursionError) as error:
+            return data, None, written, error
+
+    def _newest_copy(self, damaged, failure):
+        """(the newest progress in a copy, digest of the good file it follows). None if there is no progress at all.
+
+        The copies themselves stay in place, because the repair can still fail."""
+        found = self._read_unsaved()
+        data, backup, written, problem = self._read_copy(self.backup)
         if found is not None and backup is not None and found[0] != _digest(data):
             # They do not follow each other, so the times decide. The other one is kept too.
-            newer = found[2] > written
-            self._set_aside(self.backup if newer else self.unsaved)
-            if not newer:
-                self.side = None
-                return backup
+            if found[2] > written:
+                self._keep_copy(self.backup, data)
+            else:
+                self._keep_copy(self.unsaved, _record(found[0], _dump(found[1])))
+                found = None
         if found is not None:
-            return found[1]
+            return found[1], found[0]
         if backup is not None:
-            return backup
-        try:
-            with open(self.previous, 'rb') as file:
-                older = _parse(file.read())
-        except (OSError, ValueError, RecursionError):
-            pass
-        else:
-            self._set_aside(self.backup)
+            return backup, _digest(data)
+        older_data, older, _, older_problem = self._read_copy(self.previous)
+        if older is not None:
+            if data is not None:
+                self._keep_copy(self.backup, data)
             _say('progress: the backup is damaged or missing too. The progress of the last start is used; '
                  'what was earned after it is gone')
-            return older
+            return older, _digest(older_data)
+        problem = problem or older_problem
         if damaged is None and problem is None:
             return None
         if damaged is None:
             raise StateUnreadable(
-                f'The progress file {self.path} is missing and its backup cannot be used ({problem}). '
-                f'Restore a copy of your own, or remove {os.path.basename(self.backup)} to start over.')
+                f'The progress file {self.path} is missing and its backup cannot be used ({problem}). Restore a copy '
+                f'of your own, or remove every file whose name starts with {os.path.basename(self.stem)}. to start over.')
         raise StateUnreadable(
             f'The progress file {self.path} is damaged ({failure}) and there is no good backup. '
             'It was left untouched. Restore a copy of your own, then start again.')
@@ -409,14 +461,22 @@ class ProgressFile:
         """Save the whole progress. If it does not get into the file, it is kept and tried again.
 
         True if it is on the disk: in the file, or in the unsaved file that the next start uses.
-        False if it is only in memory, or was put aside because another program changed the file."""
-        data = json.dumps(state, indent=1).encode('utf-8')
+        False if it is only in memory, or was put aside because another program changed the file. Then kept()
+        is True and read() returns that file."""
+        data = _dump(state)
         # While saves fail, each one gets a single try, so that the game does not wait for all of them.
         tries = WRITE_TRIES if self.waiting is None else 1
         failing = self.waiting is not None
         self.known, self.waiting, self.waiting_kept = data, data, False
         self._store(tries, failing)
         return self.kept() and self.known is data
+
+    def take_back(self, state):
+        """Return to the progress before a change that write() could not keep and the game will hear has failed.
+
+        If another program changed the file, the change is out already, and that file stays."""
+        if not self.kept():
+            self.write(state)
 
     def kept(self):
         """False while the newest change is only in memory."""
@@ -429,12 +489,16 @@ class ProgressFile:
             # Some time has passed, so somebody else may have written the file.
             error, other = self._changed_by_others()
             if other is not None and other != data:
-                return self._give_way(other)
+                if self._give_way(other):
+                    return True
+                self._keep_unsaved(data)    # So it is not lost, but the next start uses the other file.
+                return False
         if error is None:
             error = _put(self.path, data, tries)
         if error is None:
             self.waiting, self.waiting_kept, self.locked = None, False, False
-            self.disk, self.started = _digest(data), True
+            self.disk = self.base = _digest(data)
+            self.started = True
             self._remove_unsaved()
             if failing:
                 _say('progress: saved again; no change was lost')
@@ -468,23 +532,23 @@ class ProgressFile:
     def _give_way(self, other):
         """Another server or the player wrote newer progress. Use that, and keep the waiting change beside it."""
         kept = self._dated(self.unsaved)
-        if _put(kept, self._record(self.waiting)) is not None:
+        if _put(kept, _record(self.base, self.waiting)) is not None:
             return False
         _say(f'progress: {os.path.basename(self.path)} was changed by another program while a save was waiting. '
              f'That file is used; the waiting change was kept as {os.path.basename(kept)}')
         self._remove_unsaved()
-        self.known, self.disk = other, _digest(other)
+        self.known = other
+        self.disk = self.base = _digest(other)
         self.waiting, self.waiting_kept, self.locked = None, False, False
         self._back_up(other)
         return True
 
-    def _record(self, data):
-        return b'{"base": "' + (self.disk or '').encode('ascii') + b'", "state": ' + data + b'}'
-
     def _keep_unsaved(self, data):
         if self.disk is None:
             return False            # never read, so nobody could tell later which file is newer
-        record = self._record(data)
+        record = _record(self.base, data)
+        if _digest(record) == self.side:
+            return True             # It is there already.
         if _put(self.unsaved, record) is not None:
             return False
         self.side = _digest(record)
@@ -511,6 +575,8 @@ class ProgressFile:
         self.backup_due = data if error is not None else None
         if error is not None and not failed_before:
             _say(f'progress: saved, but the backup could not be written ({_why(error)}); it will be tried again')
+        if error is None:
+            self._keep_start()
 
     def flush(self, wait=0, last=False):
         end = time.monotonic() + (0 if self.end_told else wait)

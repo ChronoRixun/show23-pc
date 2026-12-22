@@ -437,7 +437,7 @@ class Promises(ProgressCase):
         server.save_state({'stubs': 100})
         with self.failing('state.json', 'state.unsaved.json'):
             self.assertFalse(server.save_state({'stubs': 0, 'packs': 1}))
-            server.save_state({'stubs': 100})
+            server.progress_file.progress(server.STATE_FILE).take_back({'stubs': 100})
         server.progress_file.flush_all()
         self.assertEqual(self.on_disk(), {'stubs': 100})
 
@@ -470,6 +470,164 @@ class Promises(ProgressCase):
         self.assertEqual(server.load_state(migrate_team=False), {})
         self.assertEqual(sorted(p.name.split('-2')[0] for p in self.root.iterdir()),
                          ['state.backup.before-reset', 'state.before-reset', 'state.previous.before-reset'])
+
+    def previous(self):
+        return json.loads((self.root / 'state.previous.json').read_text(encoding='utf-8'))
+
+    def test_locked_copy_of_the_last_start_is_not_skipped(self):
+        (self.root / 'state.previous.json').write_text('{"stubs": 5}')
+        real = open
+
+        def locked(path, *args, **kwargs):
+            if str(path).endswith('state.previous.json'):
+                raise PermissionError(13, 'Permission denied')
+            return real(path, *args, **kwargs)
+        with patch('builtins.open', locked), self.assertRaises(server.StateUnreadable):
+            server.load_state(migrate_team=False)
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 5})
+
+    def test_copy_of_the_last_start_holds_what_was_used(self):
+        server.save_state({'stubs': 1})
+        with self.failing('state.json'):
+            server.save_state({'stubs': 2})
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+        self.assertEqual(self.previous(), {'stubs': 2})
+        server.save_state({'stubs': 3})
+        self.path.write_bytes(b'')
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 3})   # from the backup
+        self.assertEqual(self.previous(), {'stubs': 3})
+
+    def test_failed_reset_changes_nothing(self):
+        server.save_state({'stubs': 1})
+        self.restart()
+        server.load_state(migrate_team=False)
+        with self.failing('state.json'):
+            server.save_state({'stubs': 2})
+        names = ('state.json', 'state.previous.json', 'state.backup.json', 'state.unsaved.json')
+        before = {name: (self.root / name).read_bytes() for name in names}
+        real = os.rename
+        for stuck in names:
+            with self.subTest(stuck=stuck):
+                def rename(source, target):
+                    if os.path.basename(source) == stuck:
+                        raise PermissionError(13, 'Permission denied')
+                    real(source, target)
+                with patch.object(server.progress_file.os, 'rename', rename), self.assertRaises(OSError):
+                    server.progress_file.start_over(str(self.path))
+                self.assertEqual({p.name: p.read_bytes() for p in self.root.iterdir()}, before)
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+
+    def test_reset_cut_off_halfway_keeps_the_newest_progress(self):
+        server.save_state({'stubs': 1})
+        self.restart()
+        server.load_state(migrate_team=False)
+        with self.failing('state.json'):
+            server.save_state({'stubs': 2})
+        saved = {p.name: p.read_bytes() for p in self.root.iterdir()}
+        real = os.rename
+        for steps in range(4):
+            with self.subTest(steps=steps):
+                for file in self.root.iterdir():
+                    file.unlink()
+                for name, data in saved.items():
+                    (self.root / name).write_bytes(data)
+                self.restart()
+                done = []
+
+                def rename(source, target):
+                    if len(done) == steps:
+                        raise SystemExit    # The process ends here.
+                    done.append(source)
+                    real(source, target)
+                with patch.object(server.progress_file.os, 'rename', rename), self.assertRaises(SystemExit):
+                    server.progress_file.start_over(str(self.path))
+                self.restart()
+                self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+
+    def test_failed_repair_leaves_the_copies_as_they_were(self):
+        server.save_state({'stubs': 1})
+        original = self.path.read_bytes()
+        with self.failing('state.json'):
+            server.save_state({'stubs': 2})
+        (self.root / 'state.backup.json').write_text('{"stubs": 0}')
+        os.utime(self.root / 'state.backup.json', (1, 1))
+        waiting = (self.root / 'state.unsaved.json').read_bytes()
+        self.path.write_bytes(b'{"stu')
+        self.restart()
+        with self.failing('state.json'):
+            self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+        self.assertEqual(self.backup(), {'stubs': 0})
+        self.assertEqual((self.root / 'state.unsaved.json').read_bytes(), waiting)
+        self.restart()
+        self.path.write_bytes(original)     # The player puts the good file back.
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+
+    def test_change_made_during_a_failed_repair_is_kept(self):
+        server.save_state({'stubs': 1})
+        self.path.write_bytes(b'{"stu')
+        self.restart()
+        with self.failing('state.json'):
+            server.load_state(migrate_team=False)
+            self.assertTrue(server.save_state({'stubs': 2}))
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+        self.assertEqual(self.on_disk(), {'stubs': 2})
+
+    def conflict(self):
+        """A change waits, and another program writes other progress."""
+        server.save_state({'stubs': 1})
+        with self.failing('state.json'):
+            server.save_state({'stubs': 2})
+        self.path.write_text('{"stubs": 99}')
+
+    def test_change_that_cannot_be_put_aside_is_still_on_the_disk(self):
+        self.conflict()
+        real = os.replace
+
+        def replace(source, target):
+            if 'unsaved-' in target:
+                raise PermissionError(13, 'Permission denied')
+            real(source, target)
+        with patch.object(server.progress_file.os, 'replace', replace):
+            self.assertFalse(server.save_state({'stubs': 3}))
+        self.assertEqual(json.loads((self.root / 'state.unsaved.json').read_text())['state'], {'stubs': 3})
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 99})
+        self.assertEqual([json.loads(p.read_text())['state'] for p in self.root.glob('state.unsaved-*.json')],
+                         [{'stubs': 3}])
+
+    def test_taking_back_never_replaces_the_file_of_another_program(self):
+        self.conflict()
+        self.assertFalse(server.save_state({'stubs': 3}))
+        server.progress_file.progress(server.STATE_FILE).take_back({'stubs': 2})
+        self.assertEqual(self.on_disk(), {'stubs': 99})
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 99})
+
+    def test_taking_back_to_a_waiting_change_keeps_that_change(self):
+        server.save_state({'stubs': 1})
+        with self.failing('state.json'):
+            self.assertTrue(server.save_state({'stubs': 2}))
+            with self.failing('state.json', 'state.unsaved.json'):
+                self.assertFalse(server.save_state({'stubs': 3}))
+                progress = server.progress_file.progress(server.STATE_FILE)
+                progress.take_back({'stubs': 2})
+                self.assertTrue(progress.kept())
+        self.restart()
+        self.assertEqual(server.load_state(migrate_team=False), {'stubs': 2})
+
+    def test_repeated_match_result_is_recorded_if_the_first_one_is_gone(self):
+        server.save_state({'stubs': 1})
+        view = {'match_id': 'm', 'outcome': 'win', 'side': 0, 'role': 'host', 'settlement': {'status': 'agreed'}}
+        with self.failing('state.json', 'state.unsaved.json'), self.assertRaises(OSError):
+            server.h2h_record_result(view)
+        self.path.write_text('{"stubs": 99}')
+        server.h2h_record_result(view)
+        self.assertEqual(self.on_disk()['stubs'], 99)
+        self.assertEqual(self.on_disk()['h2h']['rated'], {'wins': 1})
 
     def test_every_refusal_starts_the_same_way(self):
         source = Path(server.progress_file.__file__).read_text(encoding='utf-8')
@@ -595,9 +753,11 @@ class OneServer(ProgressCase):
         self.owner()
         server.progress_file.hold(str(self.root / 'other.json'), 0)
 
-    def test_folder_that_takes_no_lock_file_does_not_stop_the_server(self):
-        with patch('builtins.open', side_effect=OSError(errno.ENOSPC, 'No space left on device')):
-            server.progress_file.hold(str(self.path), 0)
+    def test_server_does_not_start_without_the_lock(self):
+        with patch('builtins.open', side_effect=PermissionError(13, 'Permission denied')):
+            with self.assertRaises(server.StateUnreadable):
+                server.progress_file.hold(str(self.path), 0)
+        server.progress_file.hold(str(self.path), 0)
 
 
 class Leftovers(ProgressCase):
@@ -705,6 +865,19 @@ class Messages(ProgressCase):
             lines.clear()
             self.assertFalse(server.progress_file.flush_all(wait=.1, last=True))
         self.assertTrue(any('LOST' in line for line in lines), lines)
+
+    def test_refused_start_is_logged_without_the_folder(self):
+        self.path.write_bytes(b'')
+        self.path.unlink()
+        self.path.mkdir()           # It exists, and cannot be read.
+        lines = []
+        with self.assertRaises(server.StateUnreadable) as refused:
+            server.load_state(migrate_team=False)
+        with self.assertRaises(SystemExit) as end:
+            server.refuse_start(lines.append, refused.exception)
+        self.assertIn(str(self.path), str(end.exception.code))
+        self.assertIn('state.json', lines[0])
+        self.assertNotIn(self.root.name, lines[0])
 
     def test_state_that_cannot_be_written_as_json_changes_nothing(self):
         server.save_state({'stubs': 1})
