@@ -3224,6 +3224,9 @@ def affinity_pay_tiers(state, track, tiers):
                 grant_owned_pack(shop, pack_id)
             if substitute:
                 grant_owned_pack(shop, AFFINITY_PACK_REWARDS['unlock'])
+        role = tier['reward']
+        if role in AFFINITY_ROLES and not choices.get(role):    # the division pack was paid instead
+            owed_rewards(state).append({'affinity': track.id, 'role': role})
         if item:
             grant_affinity_inventory(state, item, 1)
         if stubs or xp:
@@ -3529,6 +3532,12 @@ def grant_reward_packs(state, products, quantity):
 def pay_owed_reward(state, place):
     """Grant the card or pack of this place without its Stubs and XP, which were paid at the time."""
     content = active_title_content()
+    if 'affinity' in place:
+        track, role = (content.team_affinity or {}).get(place['affinity']), place['role']
+        if track is None or role not in AFFINITY_ROLES or not affinity_available_choices(track, {role}).get(role):
+            return False
+        grant_owned_pack(state.setdefault('pack_shop', {}), track.choices[role])
+        return True
     if 'collection' in place:
         definition = ((content.collections or {}).get('collections') or {}).get(place['collection'])
         if definition is None:
@@ -3632,7 +3641,7 @@ def pay_owed_rewards_at_start(log):
     if paid:
         log(f'rewards: {paid} earned before the card import are paid now')
     if waiting:
-        log(f'rewards: {waiting} paid in Stubs wait for the card import')
+        log(f'rewards: {waiting} wait for the card import')
 
 
 def grant_authored_tiers(state, program, saved, points, *, upgrades_only=False):

@@ -116,7 +116,7 @@ class OwedRewardTests(unittest.TestCase):
         self.assertEqual(len(state['profile']['owed_rewards']), 3)
         lines, waiting = self.start(state)              # a start in between, still without the import
         self.assertEqual(self.holdings(waiting), (stubs, {}, [PLAIN]))
-        self.assertIn('3 paid in Stubs wait', lines[0])
+        self.assertIn('3 wait for the card import', lines[0])
         self.imported = True
         lines, paid = self.start()
         self.assertIn('3 earned before the card import', lines[0])
@@ -218,6 +218,44 @@ class OwedRewardTests(unittest.TestCase):
             server.collection_advance(definition, [('Player', B)], state, str(B['item_id']))
         self.assertEqual(state['profile']['stubs'], 300)
         self.assertEqual(state['profile']['owed_rewards'], [{'collection': '901', 'tier': 'all'}])
+
+    def affinity(self):
+        track = SimpleNamespace(id=799100, division=0, season=1, choices={'boss': CHOICE, 'captain': OTHER_CHOICE},
+                                tiers=[{'ta': 10, 'reward': 'boss'}, {'ta': 20, 'reward': 'captain'},
+                                       {'ta': 30, 'reward': 'division'}])
+        self.content.team_affinity = {track.id: track}
+        offers = patch.object(server, 'affinity_available_choices',
+                              side_effect=lambda track, roles: {role: int(self.imported) for role in roles})
+        offers.start()
+        self.addCleanup(offers.stop)
+        return track
+
+    def test_team_affinity_pays_the_missing_packs_once(self):
+        track, division = self.affinity(), 510010
+        state = {'profile': {'stubs': 0}}
+        server.affinity_pay_tiers(state, track, track.tiers)
+        self.assertEqual(self.holdings(state)[2], [division] * 3)
+        self.assertEqual(len(self.start(state)[1]['profile']['owed_rewards']), 2)
+        self.imported = True
+        _, paid = self.start()
+        self.assertEqual(self.holdings(paid)[2], sorted([division] * 3 + [CHOICE, OTHER_CHOICE]))
+        self.assertEqual(self.start()[0], [])
+
+    def test_team_affinity_with_the_import_notes_nothing(self):
+        track = self.affinity()
+        self.imported = True
+        state = {'profile': {'stubs': 0}}
+        server.affinity_pay_tiers(state, track, track.tiers)
+        self.assertEqual(self.holdings(state)[2], sorted([CHOICE, OTHER_CHOICE, 510010]))
+        self.assertNotIn('owed_rewards', state['profile'])
+
+    def test_team_affinity_from_before_the_list_is_left_alone(self):
+        track = self.affinity()
+        self.imported = True
+        state = {'profile': {'stubs': 0}, 'team_affinity': {'tracks': {str(track.id): {'points': 30, 'paid': 3}}},
+                 'pack_shop': {'owned_packs': {'610001': 510010, '610002': 510010, '610003': 510010}}}
+        _, after = self.start(state)
+        self.assertEqual(after['pack_shop'], state['pack_shop'])
 
     def test_equipment_is_not_noted(self):
         state = {}
