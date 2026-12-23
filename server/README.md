@@ -92,6 +92,8 @@ In an install the cards come from the game folder: on first start (or with `buil
 
 The special-card import has yet to be retested on the native engine.
 
+A program or collection reward that needs the import pays Stubs while the import is missing. `profile.owed_rewards` in the progress file lists these, and the first start with the card there pays the card or pack; the Stubs stay with the player. A save from an older version is looked through once (`owed_rewards_checked`).
+
 ## What is here
 
 | Path | Contents |
