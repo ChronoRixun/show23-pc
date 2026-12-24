@@ -91,7 +91,7 @@
      "id": 737104,
      "name": "The Bee Ball",
      "description": "You could hear it buzz, but hitting it was another matter.",
-     "video": "S_PAIGE_04",
+     "video": "",
      "teams": [
       [
        108,
@@ -117,7 +117,7 @@
      "id": 737105,
      "name": "Warming Up His Way",
      "description": "Home plate was too easy a target, so he picked a smaller one.",
-     "video": "S_PAIGE_05",
+     "video": "S_PAIGE_04",
      "teams": [
       [
        108,
@@ -147,7 +147,7 @@
      "id": 737106,
      "name": "Send Them All Home",
      "description": "An insult from the other side, and an answer from the mound.",
-     "video": "",
+     "video": "S_PAIGE_05",
      "teams": [
       [
        108,
@@ -308,7 +308,7 @@
      "id": 737202,
      "name": "Best of 1938",
      "description": "That year he led the league in wins and strikeouts.",
-     "video": "H_SMITH_02",
+     "video": "",
      "teams": [
       [
        108,
@@ -334,7 +334,7 @@
      "id": 737203,
      "name": "The Curveball",
      "description": "Hitters who faced it spoke of it for years.",
-     "video": "H_SMITH_03",
+     "video": "H_SMITH_02",
      "teams": [
       [
        108,
@@ -360,7 +360,7 @@
      "id": 737204,
      "name": "Both Sides of the Ball",
      "description": "On days off from the mound, his bat stayed in the lineup.",
-     "video": "H_SMITH_04",
+     "video": "H_SMITH_03",
      "teams": [
       [
        108,
@@ -382,7 +382,7 @@
      "id": 737205,
      "name": "A Bat in Wartime",
      "description": "Teammates left for the war, and Hilton hit in their place.",
-     "video": "H_SMITH_05",
+     "video": "",
      "teams": [
       [
        108,
@@ -404,7 +404,7 @@
      "id": 737206,
      "name": "The First Start",
      "description": "He introduced himself to the Monarchs in style.",
-     "video": "H_SMITH_06",
+     "video": "H_SMITH_04",
      "teams": [
       [
        108,
@@ -442,7 +442,7 @@
      "id": 737207,
      "name": "Year After Year",
      "description": "More than ten seasons, and hardly a bad one.",
-     "video": "",
+     "video": "H_SMITH_05",
      "teams": [
       [
        108,
@@ -468,7 +468,7 @@
      "id": 737208,
      "name": "Closing for Satchel",
      "description": "Satchel started, Hilton finished. Most fans remember only one of them.",
-     "video": "",
+     "video": "H_SMITH_06",
      "teams": [
       [
        108,
@@ -595,7 +595,7 @@
      "id": 737304,
      "name": "Still Winning",
      "description": "Soon he was among the best pitchers anywhere.",
-     "video": "R_FOSTER_04",
+     "video": "",
      "teams": [
       [
        105,
@@ -621,7 +621,7 @@
      "id": 737305,
      "name": "An Eye for Players",
      "description": "He surrounded himself with talent and let it play.",
-     "video": "R_FOSTER_05",
+     "video": "R_FOSTER_04",
      "teams": [
       [
        105,
@@ -643,7 +643,7 @@
      "id": 737306,
      "name": "Three in a Row",
      "description": "His American Giants took one pennant after another.",
-     "video": "R_FOSTER_06",
+     "video": "",
      "teams": [
       [
        105,
@@ -669,7 +669,7 @@
      "id": 737307,
      "name": "Run, Bunt, Run",
      "description": "Speed won games, and Rube had his own ways to teach it.",
-     "video": "",
+     "video": "R_FOSTER_05",
      "teams": [
       [
        105,
@@ -695,7 +695,7 @@
      "id": 737308,
      "name": "Ahead of His Time",
      "description": "His teams played fast, and people came to watch.",
-     "video": "",
+     "video": "R_FOSTER_06",
      "teams": [
       [
        105,
@@ -780,7 +780,7 @@
      "id": 737403,
      "name": "Only Seventeen",
      "description": "They called him Youngblood, and he already hit over .300.",
-     "video": "H_THOMPSON_03",
+     "video": "",
      "teams": [
       [
        108,
@@ -802,7 +802,7 @@
      "id": 737404,
      "name": "He Could Do It All",
      "description": "Speed, arm, glove, average and power.",
-     "video": "H_THOMPSON_04",
+     "video": "H_THOMPSON_03",
      "teams": [
       [
        108,
@@ -824,7 +824,7 @@
      "id": 737405,
      "name": "Home in Kansas City",
      "description": "Back with the Monarchs, he picked up where he had left off.",
-     "video": "H_THOMPSON_05",
+     "video": "H_THOMPSON_04",
      "teams": [
       [
        108,
@@ -850,7 +850,7 @@
      "id": 737406,
      "name": "Among the Stars",
      "description": "A barnstorming game full of big names, and Hank stood out.",
-     "video": "H_THOMPSON_06",
+     "video": "H_THOMPSON_05",
      "teams": [
       [
        108,
@@ -872,7 +872,7 @@
      "id": 737407,
      "name": "Two Teams, Two Firsts",
      "description": "He broke the color line in St. Louis and again in New York.",
-     "video": "",
+     "video": "H_THOMPSON_06",
      "teams": [
       [
        24,
@@ -953,7 +953,7 @@
      "id": 737502,
      "name": "The City Loves Buck",
      "description": "He played and managed there for almost twenty years.",
-     "video": "B_ONEIL_02",
+     "video": "",
      "teams": [
       [
        108,
@@ -975,7 +975,7 @@
      "id": 737503,
      "name": "Line Drives",
      "description": "No big swing, just hard contact all over the field.",
-     "video": "B_ONEIL_03",
+     "video": "B_ONEIL_02",
      "teams": [
       [
        108,
@@ -997,7 +997,7 @@
      "id": 737504,
      "name": "The Leader",
      "description": "Four pennants in a row, with Buck in the middle of it.",
-     "video": "B_ONEIL_04",
+     "video": "",
      "teams": [
       [
        108,
@@ -1019,7 +1019,7 @@
      "id": 737505,
      "name": "A Glove at First",
      "description": "Few played the position better.",
-     "video": "B_ONEIL_05",
+     "video": "B_ONEIL_03",
      "teams": [
       [
        108,
@@ -1041,7 +1041,7 @@
      "id": 737506,
      "name": "The Best Day of All",
      "description": "A great day at the park, and an even better evening.",
-     "video": "B_ONEIL_06",
+     "video": "B_ONEIL_04",
      "teams": [
       [
        108,
@@ -1063,7 +1063,7 @@
      "id": 737507,
      "name": "Back With a Title",
      "description": "Home from the war, he won the batting crown.",
-     "video": "",
+     "video": "B_ONEIL_05",
      "teams": [
       [
        108,
@@ -1085,7 +1085,7 @@
      "id": 737508,
      "name": "No Regrets",
      "description": "Feel sorry for him? Buck never saw a reason to.",
-     "video": "",
+     "video": "B_ONEIL_06",
      "teams": [
       [
        108,
@@ -1148,7 +1148,7 @@
      "id": 737602,
      "name": "Four Sports, One Tryout",
      "description": "A college star in four sports, now playing for a living.",
-     "video": "J_ROBINSON_02",
+     "video": "",
      "teams": [
       [
        108,
@@ -1170,7 +1170,7 @@
      "id": 737603,
      "name": "A Spot in the Lineup",
      "description": "The war had thinned the rosters, and Jackie got his chance.",
-     "video": "J_ROBINSON_03",
+     "video": "J_ROBINSON_02",
      "teams": [
       [
        108,
@@ -1192,7 +1192,7 @@
      "id": 737604,
      "name": "One Fine Season",
      "description": "He played one year for the Monarchs, and what a year.",
-     "video": "J_ROBINSON_04",
+     "video": "J_ROBINSON_03",
      "teams": [
       [
        108,
@@ -1214,7 +1214,7 @@
      "id": 737605,
      "name": "Life on the Road",
      "description": "Long rides and closed doors, but also a place to play.",
-     "video": "J_ROBINSON_05",
+     "video": "J_ROBINSON_04",
      "teams": [
       [
        108,
@@ -1236,7 +1236,7 @@
      "id": 737606,
      "name": "An All-Star at Short",
      "description": "In 1945 he was already among the best of the league.",
-     "video": "J_ROBINSON_06",
+     "video": "",
      "teams": [
       [
        108,
@@ -1258,7 +1258,7 @@
      "id": 737607,
      "name": "On the Move",
      "description": "Put him on base, and the other team got nervous.",
-     "video": "J_ROBINSON_07",
+     "video": "J_ROBINSON_05",
      "teams": [
       [
        108,
@@ -1280,7 +1280,7 @@
      "id": 737608,
      "name": "April 15, 1947",
      "description": "First day in Brooklyn, and baseball was never the same.",
-     "video": "",
+     "video": "J_ROBINSON_06",
      "teams": [
       [
        27,
@@ -1302,7 +1302,7 @@
      "id": 737609,
      "name": "Under Pressure",
      "description": "Everybody was watching, and he delivered.",
-     "video": "",
+     "video": "J_ROBINSON_07",
      "teams": [
       [
        27,
@@ -1373,7 +1373,7 @@
      "id": 737702,
      "name": "Hundreds of Wins",
      "description": "More than 400 are on record, and there may be more.",
-     "video": "J_DONALDSON_02",
+     "video": "",
      "teams": [
       [
        106,
@@ -1399,7 +1399,7 @@
      "id": 737703,
      "name": "Any Town, Any Team",
      "description": "He took the game to places that had never seen the like.",
-     "video": "J_DONALDSON_03",
+     "video": "J_DONALDSON_02",
      "teams": [
       [
        106,
@@ -1421,7 +1421,7 @@
      "id": 737704,
      "name": "A Pitch With a Future",
      "description": "Some say he threw a slider before it had a name.",
-     "video": "J_DONALDSON_04",
+     "video": "J_DONALDSON_03",
      "teams": [
       [
        106,
@@ -1443,7 +1443,7 @@
      "id": 737705,
      "name": "Pity the Catcher",
      "description": "His fastball was hard to hit and hard to hold.",
-     "video": "J_DONALDSON_05",
+     "video": "J_DONALDSON_04",
      "teams": [
       [
        106,
@@ -1469,7 +1469,7 @@
      "id": 737706,
      "name": "A Show on the Mound",
      "description": "He knew what the crowd had come for.",
-     "video": "J_DONALDSON_06",
+     "video": "J_DONALDSON_05",
      "teams": [
       [
        106,
@@ -1507,7 +1507,7 @@
      "id": 737707,
      "name": "He Could Hit, Too",
      "description": "When he did not pitch, he played the outfield and hit.",
-     "video": "",
+     "video": "J_DONALDSON_06",
      "teams": [
       [
        108,
@@ -1596,7 +1596,7 @@
      "id": 737802,
      "name": "Wins and Titles",
      "description": "Over 250 wins as a pitcher, and batting titles as well.",
-     "video": "M_DIHIGO_02",
+     "video": "",
      "teams": [
       [
        107,
@@ -1618,7 +1618,7 @@
      "id": 737803,
      "name": "Dihigo Against Satchel",
      "description": "Two of the greatest, sixty feet apart.",
-     "video": "M_DIHIGO_03",
+     "video": "M_DIHIGO_02",
      "teams": [
       [
        107,
@@ -1640,7 +1640,7 @@
      "id": 737804,
      "name": "Learning the Curve",
      "description": "It gave him trouble at first, so he worked on it.",
-     "video": "M_DIHIGO_04",
+     "video": "M_DIHIGO_03",
      "teams": [
       [
        107,
@@ -1666,7 +1666,7 @@
      "id": 737805,
      "name": "What an Arm",
      "description": "His throws were compared with the best there ever were.",
-     "video": "M_DIHIGO_05",
+     "video": "M_DIHIGO_04",
      "teams": [
       [
        107,
@@ -1688,7 +1688,7 @@
      "id": 737806,
      "name": "Welcome to the Club",
      "description": "Players from many countries found a place to play here.",
-     "video": "M_DIHIGO_06",
+     "video": "M_DIHIGO_05",
      "teams": [
       [
        107,
@@ -1736,7 +1736,7 @@
      "id": 737808,
      "name": "Taught by the Best",
      "description": "A great teacher helped to make a great player.",
-     "video": "",
+     "video": "M_DIHIGO_06",
      "teams": [
       [
        107,
