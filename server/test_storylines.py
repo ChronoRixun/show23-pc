@@ -57,10 +57,10 @@ class StorylinesTest(unittest.TestCase):
         for row in self.main().findall("storyline"):
             self.assertRegex(row.get("narrative_thumbnail"), "^NGL_EPISODE_[A-Z_]+_RECAP$")
             for episode in row.findall("episode"):
-                for field in ("team_1_city", "team_1_name", "team_2_city", "team_2_name"):
+                for field in ("team_a_city", "team_a_name", "team_b_city", "team_b_name"):
                     self.assertTrue(episode.get(field), field)
         first = self.main().find("storyline/episode")
-        self.assertEqual(" ".join((first.get("team_1_city"), first.get("team_1_name"))), self.story["episodes"][0]["teams"][0][1])
+        self.assertEqual(" ".join((first.get("team_a_city"), first.get("team_a_name"))), self.story["episodes"][0]["teams"][0][1])
 
     def engine_note(self, text, *folder):
         path = self.profile.joinpath(*(folder or ("engine", "user")), "storylines.txt")

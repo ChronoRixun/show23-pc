@@ -6702,7 +6702,7 @@ def story_art(kind, story, number=None):
 def story_teams(episode):
     """The matchup line: 'KC MONARCHS' is the city KC and the name MONARCHS."""
     fields = {}
-    for side, (_, club) in enumerate(episode['teams'], 1):
+    for side, (_, club) in zip('ab', episode['teams']):
         fields[f'team_{side}_city'], _, fields[f'team_{side}_name'] = club.partition(' ')
     return fields
 
