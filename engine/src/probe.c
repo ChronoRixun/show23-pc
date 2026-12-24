@@ -1583,6 +1583,7 @@ int main(int argc, char **argv) {
         sfo_value(sfo,"TITLE",title,sizeof(title),NULL);
         sfo_value(sfo,"APP_VER",version,sizeof(version),NULL);
         runtime_file_set_show23_preview(serial,version);
+        runtime_file_set_show23_update(serial,version);
         bbnet_configure(app0,serial,title,version);
         show23_local_verify(app0,argv[1],serial,version); /* exits unless CUSA35521 1.00 verified */
         runtime_show23_repair_uniforms(serial);

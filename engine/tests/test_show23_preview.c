@@ -82,6 +82,13 @@ static void reparse(const unsigned char *asset, size_t size, const char *query) 
     }
 }
 
+static void storylines_note_is(const char *expected) {
+    char text[8] = "";
+    FILE *file = fopen("user/storylines.txt", "rb");
+    assert(file && fread(text, 1, sizeof(text) - 1, file) == strlen(expected) && !fclose(file));
+    assert(!strcmp(text, expected));
+}
+
 static void read_query(const char *path, const char *expected) {
     char query[sizeof(original_query)];
     int64_t fd = runtime_file_open(path, 0, 0);
@@ -96,6 +103,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Usage: %s <CUSA35521 01.00 app0 directory>\n", argv[0]);
         return 2;
     }
+    runtime_file_configure(argv[1], "user");
     assert(!runtime_file_mount("/app0", argv[1]));
     assert(!runtime_file_mount("/hostapp", argv[1]));
     unsigned char *base = malloc(SHOW23_FRONTEND_SIZE);
@@ -122,12 +130,32 @@ int main(int argc, char **argv) {
     assert(!memcmp(base + query_end, patched + query_end, SHOW23_FRONTEND_SIZE - query_end));
     reparse(patched, SHOW23_FRONTEND_SIZE, patched_query);
 
+    /* Storylines: five words of the video screen's script, and only if all of them are the original. */
+    static const unsigned storylines[] = {0x315ea0 + 0x1118, 0x315ea0 + 0x1140, 0x315ea0 + 0x1148,
+                                          0x315ea0 + 0x114c, 0x315ea0 + 0x1840};
+    memcpy(patched, base, SHOW23_FRONTEND_SIZE);
+    patched[storylines[4]] ^= 1;
+    assert(!show23_storylines_patch(patched, SHOW23_FRONTEND_SIZE));
+    patched[storylines[4]] ^= 1;
+    assert(!memcmp(base, patched, SHOW23_FRONTEND_SIZE));
+    assert(!show23_storylines_patch(patched, SHOW23_FRONTEND_SIZE - 1));
+    assert(show23_storylines_patch(patched, SHOW23_FRONTEND_SIZE));
+    assert(!show23_storylines_patch(patched, SHOW23_FRONTEND_SIZE));
+    assert(le32(patched + storylines[0]) == 0x30 && le32(patched + storylines[1]) == 1 &&
+           le32(patched + storylines[2]) == 0x30 && !le32(patched + storylines[3]) &&
+           le32(patched + storylines[4]) == 0x30);
+    for (size_t i = 0; i < sizeof(storylines) / sizeof(storylines[0]); ++i)
+        memcpy(patched + storylines[i], base + storylines[i], 4);
+    assert(!memcmp(base, patched, SHOW23_FRONTEND_SIZE));
+
     runtime_file_set_show23_preview("CUSA00000", "01.00");
     read_query("/app0/" FRONTEND, original_query);
     runtime_file_set_show23_preview("CUSA35521", "01.21");
     read_query("/app0/" FRONTEND, original_query);
     runtime_file_set_show23_preview("CUSA35521", "01.00");
+    storylines_note_is("wait");
     read_query("/hostapp/" FRONTEND, patched_query);
+    storylines_note_is("back");
     read_query("/app0/ps4/ui/frontend/frontend.ps4", patched_query);
 
     fd = (int)runtime_file_open(FRONTEND, 0, 0);
