@@ -12402,6 +12402,11 @@ def exchange_eligible(state, rule):
             and card['item_id'] not in protected and card['display_position'] in FIELD_NUMBER}
 
 
+def exchange_progress(state, mission_id, rule):
+    """The points already traded in towards the goal. One more card is always needed to finish."""
+    return min(mission_count(state.get('exchanges', {}).get('progress', {}), str(mission_id)), rule.target - 1)
+
+
 def exchange_feed(state, mission_id, page):
     rule = EXCHANGE_RULES.get(mission_id)
     available = rule and exchange_reward_available(rule)
@@ -12423,7 +12428,7 @@ def exchange_feed(state, mission_id, page):
     response = ET.Element('response')
     feed = mini_node(response, 'feed', page=page, total_pages=pages)
     mini_node(feed, 'mission', id=mission_id, display_type=0, max_progress=target,
-              current_progress=0, description=description,
+              current_progress=exchange_progress(state, mission_id, rule) if rule else 0, description=description,
               **{EXCHANGE_DESCRIPTION: description})
     mini_node(feed, 'items', count=len(visible), total=len(eligible)).extend(items)
     reply = mini_xml(response)
@@ -12434,6 +12439,9 @@ def exchange_feed(state, mission_id, page):
         # Receipts from the one-time implementation represent one prior completion.
         exchange.setdefault('completion_counts', {}).setdefault(key, 1)
         del completed[key]
+        save_state(state)
+    if key in exchange.get('partial', {}):
+        del exchange['partial'][key]
         save_state(state)
     return reply
 
@@ -12564,6 +12572,9 @@ def program_exchange_advance(state, mission_id, rule, query):
 
 
 def exchange_advance(state, mission_id, query):
+    """Trade in the selected cards. True once the goal is reached: the game then says the exchange is complete.
+    As in the original game, a smaller trade keeps its points for the next one. That returns False, and the game
+    shows the new progress when it loads the page again after the trade."""
     selection = exchange_selection(query)
     if selection is None:
         return False
@@ -12575,9 +12586,12 @@ def exchange_advance(state, mission_id, query):
     rule = EXCHANGE_RULES[mission_id]
     if not exchange_reward_available(rule):
         return False
-    points = sum(qty for _, qty in selection) * rule.points
-    if not rule.target <= points < rule.target + rule.points:
-        return False
+    partial = exchange.setdefault('partial', {})
+    if partial.get(key) == selection:
+        return False        # the same request again, before the page was loaded: its cards are already traded
+    points = exchange_progress(state, mission_id, rule) + sum(qty for _, qty in selection) * rule.points
+    if points >= rule.target + rule.points:
+        return False        # at least one card too many
     eligible = exchange_eligible(state, rule)
     locked = exchange_reserved_uuids(state)
     if any(i not in eligible or qty > exchange_spare(eligible[i], locked) for i, qty in selection):
@@ -12586,6 +12600,13 @@ def exchange_advance(state, mission_id, query):
     for i, qty in selection:
         card_id = eligible[i]['uuid']
         spent[card_id] = spent.get(card_id, 0) + qty
+    if points < rule.target:
+        exchange.setdefault('progress', {})[key] = points
+        partial[key] = selection
+        save_state(state)
+        return False
+    exchange.get('progress', {}).pop(key, None)
+    partial.pop(key, None)
     completed[key] = selection
     counts = exchange.setdefault('completion_counts', {})
     counts[key] = counts.get(key, 0) + 1
