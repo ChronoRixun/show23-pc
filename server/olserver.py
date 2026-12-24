@@ -3224,6 +3224,9 @@ def affinity_pay_tiers(state, track, tiers):
                 grant_owned_pack(shop, pack_id)
             if substitute:
                 grant_owned_pack(shop, AFFINITY_PACK_REWARDS['unlock'])
+        role = tier['reward']
+        if role in AFFINITY_ROLES and not choices.get(role):    # the division pack was paid instead
+            owed_rewards(state).append({'affinity': track.id, 'role': role})
         if item:
             grant_affinity_inventory(state, item, 1)
         if stubs or xp:
@@ -3499,6 +3502,148 @@ def settle_daily_missions(profile, credits):
             paid_cycles[key] = cycles
 
 
+# REWARDS THAT ARE STILL OWED. A card or a choice pack that needs the card import pays Stubs while the import is
+# missing. The profile keeps a list of these, and a later start pays the real reward; the Stubs stay with the player.
+# The list is outside the program's own progress, because every new round clears that.
+OWED_KINDS = ('card', 'pack')
+# These paid another reward in 0.2.5 or 0.2.6, so an old save does not show whether today's reward is missing.
+OWED_UNCLEAR = {(program, threshold) for program in (735002, 735005, 735006, 736008) for threshold in (10, 20, 30)}
+
+
+def owed_rewards(state):
+    return state.setdefault('profile', {}).setdefault('owed_rewards', [])
+
+
+def note_owed_reward(state, reward, substituted, place):
+    if substituted and reward['kind'] in OWED_KINDS:
+        owed_rewards(state).append(place)
+
+
+def grant_reward_packs(state, products, quantity):
+    shop = state.setdefault('pack_shop', {})
+    for _ in range(quantity):
+        product = products[0] if len(products) == 1 else PACK_RANDOM.choice(products)
+        if product in SHOP_BUNDLES:
+            grant_shop_bundle(shop, SHOP_BUNDLES[product])
+        else:
+            grant_owned_pack(shop, product)
+
+
+def pay_owed_reward(state, place):
+    """Grant the card or pack of this place without its Stubs and XP, which were paid at the time."""
+    content = active_title_content()
+    if 'affinity' in place:
+        track, role = (content.team_affinity or {}).get(place['affinity']), place['role']
+        if track is None or role not in AFFINITY_ROLES or not affinity_available_choices(track, {role}).get(role):
+            return False
+        grant_owned_pack(state.setdefault('pack_shop', {}), track.choices[role])
+        return True
+    if 'collection' in place:
+        definition = ((content.collections or {}).get('collections') or {}).get(place['collection'])
+        if definition is None:
+            return False
+        count = sum(1 for _ in collection_members(definition['selector']))
+        reward = next((row for key, _, row in collection_tiers(definition, count) if key == place['tier']), None)
+        if reward is None or reward['kind'] not in OWED_KINDS:
+            return False
+        tier = collection_reward(reward)
+        if tier.kind == 'Player':
+            grant_card_copies(state, tier.row, 1)
+        elif tier.kind == 'pack':
+            grant_reward_packs(state, [tier.product], tier.quantity)
+        else:
+            return False
+        return True
+    program = content.programs.get(place['program'])
+    level, definition = next(((level, row) for level, row in enumerate(program['tiers'], 1)
+                              if row['threshold'] == place['threshold']), (0, None)) if program else (0, None)
+    if definition is None or definition['reward']['kind'] not in OWED_KINDS:
+        return False
+    reward = definition['reward']
+    products = authored_reward_products(reward) if reward['kind'] == 'pack' else None
+    tier = authored_reward_tier(level, definition, products=products)
+    if tier.card is not None:
+        grant_card_copies(state, tier.card, 1)
+    elif tier.pack_id:
+        # Only programs with parallel goals pay a quantity (grant_authored_tiers pays one pack).
+        grant_reward_packs(state, products, reward.get('quantity', 1) if program.get('parallel_goals') else 1)
+    else:
+        return False
+    return True
+
+
+def find_unpaid_rewards(state):
+    """Places in a save from before the list that are marked as paid although their card or pack never came in.
+
+    Gained cards are never taken off again (exchanges count apart), and an opened choice pack leaves its picks. A
+    reward that could have come in some other way counts as received."""
+    content = active_title_content()
+    profile, shop = state.get('profile', {}), state.get('pack_shop', {})
+    gained, owned, choices = shop.get('gained_cards', {}), shop.get('owned_packs', {}), choice_pack_products()
+    holds = Counter(owned.values())
+    opened = [{item for receipt in draft.get('receipts', ()) for item in receipt.get('selected', receipt['picks'])}
+              for pack, draft in shop.get('choice_drafts', {}).items() if pack not in owned]
+    found, packs = [], {}
+    for program in content.programs.values():
+        saved = authored_program_state(profile, program)
+        parallel = program.get('parallel_goals')
+        claimed = authored_claim_thresholds(program, saved) if parallel else set(saved.get('claimed_tiers', ()))
+        for level, tier in enumerate(program['tiers'], 1):
+            reward, place = tier['reward'], {'program': program['id'], 'threshold': tier['threshold']}
+            if ((tier['threshold'] if parallel else level) not in claimed
+                    or (program['id'], tier['threshold']) in OWED_UNCLEAR):
+                continue
+            if 'replaces' in reward and (saved.get('claimed_pack_rewards', {}).get(str(level))
+                                         != reward.get('product_id')):
+                continue        # still the older pack; the program itself pays the replacement
+            if reward['kind'] == 'card' and not gained.get(reward['uuid']):
+                found.append(place)
+            elif reward['kind'] == 'pack':
+                products = tuple(reward.get('products') or (reward['product_id'],))
+                if all(product in choices for product in products):
+                    packs.setdefault(products, []).append(place)
+    for products, places in packs.items():
+        cards_in = {item for product in products for row in choices[product].get('rounds', ()) for item in row['options']}
+        received = sum(holds[product] for product in products) + sum(bool(row) and row <= cards_in for row in opened)
+        found.extend(places[received:])
+    for number, definition in ((content.collections or {}).get('collections') or {}).items():
+        paid = state.get('collections', {}).get(str(number), {}).get('paid')
+        if paid:
+            count = sum(1 for _ in collection_members(definition['selector']))
+            found.extend({'collection': number, 'tier': key} for key, _, reward in collection_tiers(definition, count)
+                         if key in paid and reward['kind'] == 'card' and not gained.get(reward['uuid']))
+    return found
+
+
+def settle_owed_rewards(state):
+    """Once per start, because imported cards appear only then. Returns (paid, still owed, changed)."""
+    profile = state.setdefault('profile', {})
+    changed = not profile.get('owed_rewards_checked')
+    if changed:
+        known = list(owed_rewards(state))
+        owed_rewards(state).extend(place for place in find_unpaid_rewards(state) if place not in known)
+        profile['owed_rewards_checked'] = 1
+    owed = profile.get('owed_rewards', [])
+    waiting = [place for place in owed if not pay_owed_reward(state, place)]
+    paid = len(owed) - len(waiting)
+    if waiting:
+        profile['owed_rewards'] = waiting
+    else:
+        profile.pop('owed_rewards', None)
+    return paid, len(waiting), changed or paid > 0
+
+
+def pay_owed_rewards_at_start(log):
+    state = load_state()
+    paid, waiting, changed = settle_owed_rewards(state)
+    if changed:
+        save_state(state)       # the rewards and the shorter list go into the file together
+    if paid:
+        log(f'rewards: {paid} earned before the card import are paid now')
+    if waiting:
+        log(f'rewards: {waiting} wait for the card import')
+
+
 def grant_authored_tiers(state, program, saved, points, *, upgrades_only=False):
     if program.get('parallel_goals'):
         return grant_authored_thresholds(state, program, saved, points)
@@ -3515,7 +3660,12 @@ def grant_authored_tiers(state, program, saved, points, *, upgrades_only=False):
                 continue
         elif upgrades_only or points < tier['threshold']:
             continue
-        grant_path_reward(state, state.setdefault('profile', {}), authored_reward_tier(level, tier))
+        paid = authored_reward_tier(level, tier)
+        place = {'program': program['id'], 'threshold': tier['threshold']}
+        if earned and place in state.get('profile', {}).get('owed_rewards', ()):
+            owed_rewards(state).remove(place)       # the replacement is paid instead
+        grant_path_reward(state, state.setdefault('profile', {}), paid)
+        note_owed_reward(state, reward, paid.card is None and not paid.pack_id, place)
         if replacement:
             pack_claims[str(level)] = product_id
         claimed.add(level)
@@ -3544,13 +3694,9 @@ def grant_authored_thresholds(state, program, saved, points):
             gains = items.setdefault(reward['kind'], {})
             gains[reward['uuid']] = gains.get(reward['uuid'], 0) + 1
         elif tier.pack_id:
-            shop = state.setdefault('pack_shop', {})
-            for _ in range(reward.get('quantity', 1)):
-                product = products[0] if len(products) == 1 else PACK_RANDOM.choice(products)
-                if product in SHOP_BUNDLES:
-                    grant_shop_bundle(shop, SHOP_BUNDLES[product])
-                else:
-                    grant_owned_pack(shop, product)
+            grant_reward_packs(state, products, reward.get('quantity', 1))
+        note_owed_reward(state, reward, tier.card is None and not tier.pack_id,
+                         {'program': program['id'], 'threshold': threshold})
         if tier.stubs:
             profile['stubs'] = profile.get('stubs', 0) + tier.stubs
         if tier.xp:
@@ -8688,6 +8834,7 @@ def collection_advance(definition, members, state, item_ids):
         if key in claimed or threshold > updated_count:
             continue
         tier = resolved[key] = collection_reward(reward)
+        note_owed_reward(state, reward, tier.kind == 'currency', {'collection': definition['id'], 'tier': key})
         if tier.kind == 'Player':
             grant_card_copies(state, tier.row, 1)
             gained.append(tier.row['item_id'])
@@ -16684,6 +16831,12 @@ def main():
             refuse_start(log, error)
         except Exception as e:  # the snapshot or the roster may be absent; the server still runs
             log(f'cards: none ({type(e).__name__}: {e})')
+        try:
+            pay_owed_rewards_at_start(log)
+        except StateUnreadable as error:
+            refuse_start(log, error)
+        except Exception as e:  # a reward must never stop the server; nothing was saved, the next start tries again
+            log(f'rewards: not checked ({type(e).__name__}: {e})')
 
         async def go():
             retry = asyncio.create_task(retry_unsaved())  # The name keeps the task alive.
