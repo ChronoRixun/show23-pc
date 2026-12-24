@@ -82,6 +82,13 @@ static void reparse(const unsigned char *asset, size_t size, const char *query) 
     }
 }
 
+static void storylines_note_is(const char *expected) {
+    char text[8] = "";
+    FILE *file = fopen("user/storylines.txt", "rb");
+    assert(file && fread(text, 1, sizeof(text) - 1, file) == strlen(expected) && !fclose(file));
+    assert(!strcmp(text, expected));
+}
+
 static void read_query(const char *path, const char *expected) {
     char query[sizeof(original_query)];
     int64_t fd = runtime_file_open(path, 0, 0);
@@ -96,6 +103,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Usage: %s <CUSA35521 01.00 app0 directory>\n", argv[0]);
         return 2;
     }
+    runtime_file_configure(argv[1], "user");
     assert(!runtime_file_mount("/app0", argv[1]));
     assert(!runtime_file_mount("/hostapp", argv[1]));
     unsigned char *base = malloc(SHOW23_FRONTEND_SIZE);
@@ -145,7 +153,9 @@ int main(int argc, char **argv) {
     runtime_file_set_show23_preview("CUSA35521", "01.21");
     read_query("/app0/" FRONTEND, original_query);
     runtime_file_set_show23_preview("CUSA35521", "01.00");
+    storylines_note_is("wait");
     read_query("/hostapp/" FRONTEND, patched_query);
+    storylines_note_is("back");
     read_query("/app0/ps4/ui/frontend/frontend.ps4", patched_query);
 
     fd = (int)runtime_file_open(FRONTEND, 0, 0);

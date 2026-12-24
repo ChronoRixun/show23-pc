@@ -74,7 +74,19 @@ static uint64_t bytes_read;
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static enum { PREVIEW_OFF, PREVIEW_BASE, PREVIEW_OTHER_VERSION } show23_preview;
 
+/* Tells the local server whether a Storylines video leads back to its story ("back") or not yet
+ * ("wait"): with a mod's own FRONTEND.PS4 it does not, and the server then keeps the mode closed. */
+static void storylines_note(const char *text) {
+    char path[600];
+    snprintf(path, sizeof(path), "%s/storylines.txt", runtime_file_user_dir());
+    FILE *file = fopen(path, "wb");
+    if (!file) return;
+    fputs(text, file);
+    fclose(file);
+}
+
 void runtime_file_set_show23_preview(const char *serial, const char *version) {
+    if (!strcmp(serial, "CUSA35521")) storylines_note("wait");
     show23_preview = PREVIEW_OFF;
     if (!strcmp(serial, "CUSA35521"))
         show23_preview = !strcmp(version, "01.00") ? PREVIEW_BASE : PREVIEW_OTHER_VERSION;
@@ -502,17 +514,22 @@ static int stock_path(const char *guest,char *out,size_t size) {
     return translate(guest,out,size);
 }
 
-/* BB_SHOW23_UPDATE_DIR, or the update folder that the launcher's Set up recorded: <install>/data/
- * games/CUSA35521/game.json, seen from the user folder <install>/data/profiles/default/user. */
+/* BB_SHOW23_UPDATE_DIR, or the update folder that the launcher's Set up recorded in <install>/data/
+ * games/CUSA35521/game.json. The user folder is <install>/data/profiles/default/engine/user for the
+ * launcher and <install>/data/profiles/default/user for the manual commands. */
 void runtime_file_set_show23_update(const char *serial,const char *version) {
     show23_update_root[0]=0;
     if (strcmp(serial,"CUSA35521") || strcmp(version,"01.00")) return;
     const char *folder=getenv("BB_SHOW23_UPDATE_DIR");
     if (folder && *folder) snprintf(show23_update_root,sizeof(show23_update_root),"%s",folder);
     else {
+        static const char *const data_folder[]={"/../../../..","/../../.."};
         char path[1024], text[65536];
-        if ((size_t)snprintf(path,sizeof(path),"%s/../../../games/CUSA35521/game.json",user_root)>=sizeof(path)) return;
-        FILE *file=fopen(path,"rb");
+        FILE *file=NULL;
+        for (size_t i=0;i<2 && !file;++i) {
+            if ((size_t)snprintf(path,sizeof(path),"%s%s/games/CUSA35521/game.json",user_root,data_folder[i])>=sizeof(path)) return;
+            file=fopen(path,"rb");
+        }
         if (!file) return;
         const size_t length=fread(text,1,sizeof(text),file);
         fclose(file);
@@ -735,8 +752,10 @@ static unsigned char *load_show23_frontend(const char *guest, int host, const Ho
                     const char *playable = getenv("BB_STORYLINES_PLAYABLE");
                     if (playable && playable[0] == '1')
                         puts("Show 23 Storylines: episodes start their game (BB_STORYLINES_PLAYABLE=1)");
-                    else if (show23_storylines_patch(bytes, size))
+                    else if (show23_storylines_patch(bytes, size)) {
+                        storylines_note("back");
                         puts("Show 23 Storylines: a video leads back to its story");
+                    }
                     else
                         puts("Show 23 Storylines: skipped, the video screen is not the expected one");
                     return bytes;

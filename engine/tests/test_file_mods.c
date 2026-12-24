@@ -83,7 +83,7 @@ static void storylines_videos(void) {
     static const char *const folders[]={"game/PS4","game/PS4/UI","game/PS4/UI/MOVIES","game/PS4/UI/MOVIES/STORYLINE",
         "update","update/PS4","update/PS4/UI","update/PS4/UI/MOVIES","update/PS4/UI/MOVIES/STORYLINE",
         "install","install/data","install/data/games","install/data/games/CUSA35521","install/data/profiles",
-        "install/data/profiles/default"};
+        "install/data/profiles/default","install/data/profiles/default/engine"};
     for (size_t i=0;i<sizeof(folders)/sizeof(*folders);++i) assert(!mkdir(folders[i],0755) || errno==EEXIST);
     write_file("game/PS4/UI/MOVIES/STORYLINE/A.BIK","working copy");
     write_file("game/PS4/UI/MOVIES/STORYLINE/B.BIK","only on the disc");
@@ -97,6 +97,11 @@ static void storylines_videos(void) {
     runtime_file_set_show23_update("CUSA35521","01.00");
     expect_file("/app0/PS4/UI/MOVIES/STORYLINE/A.BIK","finished");
     expect_file("ps4/ui/movies/storyline/a.bik","finished");
+    runtime_file_set_show23_update("","");
+    expect_file("/app0/PS4/UI/MOVIES/STORYLINE/A.BIK","working copy");
+    runtime_file_configure("game","install/data/profiles/default/engine/user");    /* the launcher's folder */
+    runtime_file_set_show23_update("CUSA35521","01.00");
+    expect_file("/app0/PS4/UI/MOVIES/STORYLINE/A.BIK","finished");
     expect_file("/app0/PS4/UI/MOVIES/STORYLINE/B.BIK","only on the disc");
     expect_file("/app0/PS4/UI/MOVIES/X.BIK","other");
     GuestStat stat;
