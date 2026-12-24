@@ -552,16 +552,30 @@ class NetworkError(Exception):
     pass
 
 
+class PicturesIncomplete(NetworkError):
+    """The cards are complete and usable; some pictures could not be fetched this time."""
+
+
+# One request per 0.75 s, and per 1.5 s after this many pictures. A connection dropped during the pictures gets
+# these pauses before each new try; then the import stops and keeps the cards.
+PICTURE_SLOWDOWN_AFTER = 200
+PICTURE_RETRY_PAUSES = (10, 30, 90)
+
+
 class Fetch:
     def __init__(self):
         self.api = build_opener(NoRedirect())
         self.images = build_opener(ImageRedirect())
         self.last = None
+        self.pictures = 0
 
     def __call__(self, url, *, picture=False):
+        gap = 1.5 if picture and self.pictures >= PICTURE_SLOWDOWN_AFTER else 0.75
+        if picture:
+            self.pictures += 1
         for attempt in range(4):
             if self.last is not None:
-                time.sleep(max(0, 0.75 - (time.monotonic() - self.last)))
+                time.sleep(max(0, gap - (time.monotonic() - self.last)))
             self.last = time.monotonic()
             try:
                 req = Request(url, headers={'User-Agent': 'CatalogueImporter/1.0'})
@@ -591,7 +605,7 @@ class Fetch:
             except (URLError, TimeoutError, ConnectionError, HTTPException) as error:
                 if attempt == 3:
                     raise NetworkError(str(error)) from None
-                delay = 2 ** (attempt + 1)
+                delay = PICTURE_RETRY_PAUSES[attempt] if picture else 2 ** (attempt + 1)
             time.sleep(delay)
 
 
@@ -739,13 +753,30 @@ def import_day(root):
             if not DATE.fullmatch(folder.name) or folder.name > today:
                 continue
             if (folder / 'manifest.json').is_file():
+                # Pictures that stopped partway are continued on any later day, without asking for a page again.
+                try:
+                    state = read_json(folder / 'manifest.json').get('pictures', {}).get('state')
+                except (OSError, ValueError, AttributeError):
+                    state = None
+                if state in ('pending', 'partial'):
+                    return folder.name
                 break
             if (folder / 'raw').is_dir():
                 return folder.name
     return today
 
 
+def write_manifest(folder, cards, total, pictures):
+    write_json(folder / 'manifest.json', {
+        'complete': True, 'cards': cards, 'date': folder.name,
+        'finished_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        'pages': total, 'source': 'mlb23.theshow.com', 'pictures': pictures,
+    })
+
+
 def import_catalogue(root, base, update, pictures=False, *, fetch=None, output=print, day=None):
+    """The cards count as soon as every page is in. The pictures come second, with their own state in the
+    manifest; a card whose picture is missing shows the player's photo or the general picture."""
     fetch = fetch or Fetch()
     root = Path(root)
     day = day or import_day(root)
@@ -770,6 +801,8 @@ def import_catalogue(root, base, update, pictures=False, *, fetch=None, output=p
             cards[card['uuid']] = card
         output(f'import: page {number}/{total}')
         number += 1
+    write_json(folder / 'items-mlb_card.json', list(cards.values()))
+    write_manifest(folder, len(cards), total, {'state': 'pending' if pictures else 'not asked'})
     if pictures:
         art = folder / 'art' / 'img'
         art.mkdir(parents=True, exist_ok=True)
@@ -780,19 +813,27 @@ def import_catalogue(root, base, update, pictures=False, *, fetch=None, output=p
         fetched = 0
         output(f'import: pictures 0/{len(wanted)} 0 bytes')
         for done, (uuid, url) in enumerate(wanted, 1):
-            data = fetch(url, picture=True)
+            try:
+                data = fetch(url, picture=True)
+            except ValueError:      # Too large, or sent to another site: this card goes without.
+                data = b''
+            except NetworkError as error:
+                missing = len(wanted) - done + 1
+                convert_cached_pictures(art)
+                write_manifest(folder, len(cards), total, {
+                    'state': 'partial', 'done': done - 1, 'wanted': len(wanted), 'missing': missing})
+                # For launchers: this line, exit code 2 and the manifest's "partial". The same in Show 22.
+                output(f'import: pictures incomplete {missing}')
+                output(f'import: All cards are here. {missing} pictures are still missing; '
+                       'run the download again later to get them.')
+                raise PicturesIncomplete(f'{missing} pictures still missing ({error})') from None
             extension = picture_suffix(data)
             if extension:
                 atomic_write(art / (uuid + extension), data)
                 fetched += len(data)
             output(f'import: pictures {done}/{len(wanted)} {fetched} bytes')
         convert_cached_pictures(art)
-    write_json(folder / 'items-mlb_card.json', list(cards.values()))
-    write_json(folder / 'manifest.json', {
-        'complete': True, 'cards': len(cards), 'date': day,
-        'finished_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        'pages': total, 'source': 'mlb23.theshow.com',
-    })
+        write_manifest(folder, len(cards), total, {'state': 'complete', 'done': len(wanted), 'wanted': len(wanted)})
     output(f'import: done {len(cards)} cards')
 
 
