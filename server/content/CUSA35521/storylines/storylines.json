@@ -1,0 +1,1760 @@
+{
+ "group_id": 737000,
+ "intro_mission_id": 737900,
+ "intro_video": "NLB_INTRO",
+ "captain_card": "297cd8900d7c36de492d67cc2886e76f",
+ "stories": [
+  {
+   "id": 737001,
+   "name": "Leroy \"Satchel\" Paige",
+   "position": "Pitcher",
+   "art": "SATCHEL_PAIGE",
+   "description": "A showman with a fastball to match. Generations of hitters found out how good he was.",
+   "card": "6fdf51ecb22f365cc01cbf187ce3353f",
+   "outro": {
+    "name": "A Class of His Own",
+    "description": "Nobody knew his age for sure. Everybody knew what his pitches did.",
+    "video": "S_PAIGE_09"
+   },
+   "episodes": [
+    {
+     "id": 737101,
+     "name": "King of the Mound",
+     "description": "He overpowered hitters for decades and never settled how old he was.",
+     "video": "S_PAIGE_01",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "strikeouts",
+       4
+      ]
+     ]
+    },
+    {
+     "id": 737102,
+     "name": "A Name for Every Pitch",
+     "description": "Satchel gave his pitches names of their own.",
+     "video": "S_PAIGE_02",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       2
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737103,
+     "name": "Faster Than Fast",
+     "description": "Ask Satchel, and he could always throw a little harder.",
+     "video": "S_PAIGE_03",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "strikeouts",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737104,
+     "name": "The Bee Ball",
+     "description": "You could hear it buzz, but hitting it was another matter.",
+     "video": "S_PAIGE_04",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       110,
+       "NW TRAVELERS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       1
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737105,
+     "name": "Warming Up His Way",
+     "description": "Home plate was too easy a target, so he picked a smaller one.",
+     "video": "S_PAIGE_05",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       1
+      ],
+      [
+       "no_walks",
+       1
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737106,
+     "name": "Send Them All Home",
+     "description": "An insult from the other side, and an answer from the mound.",
+     "video": "",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       110,
+       "NW TRAVELERS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       1
+      ],
+      [
+       "strikeouts",
+       3
+      ],
+      [
+       "no_hits",
+       1
+      ],
+      [
+       "no_walks",
+       1
+      ],
+      [
+       "no_hit_batters",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737107,
+     "name": "A Rookie at 42",
+     "description": "In 1948 the major leagues finally called, and he was ready.",
+     "video": "S_PAIGE_07",
+     "teams": [
+      [
+       6,
+       "CLE GUARDIANS"
+      ],
+      [
+       24,
+       "STL BROWNS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       1
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737108,
+     "name": "The Rookie Keeps Going",
+     "description": "His first season in Cleveland was no farewell tour.",
+     "video": "",
+     "teams": [
+      [
+       6,
+       "CLE GUARDIANS"
+      ],
+      [
+       5,
+       "CHI WHITE SOX"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       2
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737109,
+     "name": "One More Start",
+     "description": "In 1965 he took a big league mound once more, at about 59.",
+     "video": "S_PAIGE_08",
+     "teams": [
+      [
+       12,
+       "KC ATHLETICS"
+      ],
+      [
+       1,
+       "BOS RED SOX"
+      ]
+     ],
+     "goals": [
+      [
+       "strikeouts",
+       1
+      ],
+      [
+       "innings",
+       3
+      ],
+      [
+       "no_hits",
+       2
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": 737002,
+   "name": "Hilton Smith",
+   "position": "Pitcher/Outfield",
+   "art": "HILTON_SMITH",
+   "description": "Quiet, steady and hard to beat. He pitched and hit for the Monarchs and seldom got the headlines.",
+   "card": "aa0c1c360585020e8fb2d9f34fa25e7b",
+   "outro": {
+    "name": "A Tip for the Monarchs",
+    "description": "Hilton told Kansas City about a young infielder named Jackie.",
+    "video": "H_SMITH_07"
+   },
+   "episodes": [
+    {
+     "id": 737201,
+     "name": "The Quiet Star",
+     "description": "While Satchel drew the crowds, Hilton won the games.",
+     "video": "H_SMITH_01",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       1
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737202,
+     "name": "Best of 1938",
+     "description": "That year he led the league in wins and strikeouts.",
+     "video": "H_SMITH_02",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       2
+      ],
+      [
+       "no_runs",
+       2
+      ]
+     ]
+    },
+    {
+     "id": 737203,
+     "name": "The Curveball",
+     "description": "Hitters who faced it spoke of it for years.",
+     "video": "H_SMITH_03",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "strikeouts",
+       2
+      ],
+      [
+       "innings",
+       2
+      ]
+     ]
+    },
+    {
+     "id": 737204,
+     "name": "Both Sides of the Ball",
+     "description": "On days off from the mound, his bat stayed in the lineup.",
+     "video": "H_SMITH_04",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       110,
+       "NW TRAVELERS"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       2
+      ]
+     ]
+    },
+    {
+     "id": 737205,
+     "name": "A Bat in Wartime",
+     "description": "Teammates left for the war, and Hilton hit in their place.",
+     "video": "H_SMITH_05",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "extra_base_hits",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737206,
+     "name": "The First Start",
+     "description": "He introduced himself to the Monarchs in style.",
+     "video": "H_SMITH_06",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       3
+      ],
+      [
+       "no_hits",
+       1
+      ],
+      [
+       "no_walks",
+       1
+      ],
+      [
+       "no_hit_batters",
+       1
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737207,
+     "name": "Year After Year",
+     "description": "More than ten seasons, and hardly a bad one.",
+     "video": "",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       1
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737208,
+     "name": "Closing for Satchel",
+     "description": "Satchel started, Hilton finished. Most fans remember only one of them.",
+     "video": "",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       110,
+       "NW TRAVELERS"
+      ]
+     ],
+     "goals": [
+      [
+       "strikeouts",
+       2
+      ],
+      [
+       "innings",
+       3
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": 737003,
+   "name": "Andrew \"Rube\" Foster",
+   "position": "Pitcher/First Base",
+   "art": "RUBE_FOSTER",
+   "description": "Pitcher, manager, and founder of the Negro National League in 1920.",
+   "card": "e74ffccbab44ed6be7f6167684652aaa",
+   "outro": {
+    "name": "He Built a League",
+    "description": "Black baseball had a home of its own because Rube gave it one.",
+    "video": "R_FOSTER_07"
+   },
+   "episodes": [
+    {
+     "id": 737301,
+     "name": "The Organizer",
+     "description": "He led on the field first, and then he led a whole league.",
+     "video": "R_FOSTER_01",
+     "teams": [
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ],
+      [
+       108,
+       "KC MONARCHS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       3
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737302,
+     "name": "The Fadeaway",
+     "description": "His best pitch made even the greats of the game curious.",
+     "video": "R_FOSTER_02",
+     "teams": [
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "strikeouts",
+       1
+      ],
+      [
+       "innings",
+       2
+      ]
+     ]
+    },
+    {
+     "id": 737303,
+     "name": "Earning the Name",
+     "description": "One big win, and from then on he was \"Rube\".",
+     "video": "R_FOSTER_03",
+     "teams": [
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ],
+      [
+       110,
+       "NW TRAVELERS"
+      ]
+     ],
+     "goals": [
+      [
+       "strikeouts",
+       2
+      ],
+      [
+       "innings",
+       3
+      ],
+      [
+       "no_walks",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737304,
+     "name": "Still Winning",
+     "description": "Soon he was among the best pitchers anywhere.",
+     "video": "R_FOSTER_04",
+     "teams": [
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       2
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737305,
+     "name": "An Eye for Players",
+     "description": "He surrounded himself with talent and let it play.",
+     "video": "R_FOSTER_05",
+     "teams": [
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ],
+      [
+       107,
+       "HILLDALE CLUB"
+      ]
+     ],
+     "goals": [
+      [
+       "rbi",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737306,
+     "name": "Three in a Row",
+     "description": "His American Giants took one pennant after another.",
+     "video": "R_FOSTER_06",
+     "teams": [
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ],
+      [
+       108,
+       "KC MONARCHS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       1
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737307,
+     "name": "Run, Bunt, Run",
+     "description": "Speed won games, and Rube had his own ways to teach it.",
+     "video": "",
+     "teams": [
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ],
+      [
+       107,
+       "HILLDALE CLUB"
+      ]
+     ],
+     "goals": [
+      [
+       "steals",
+       1
+      ],
+      [
+       "no_caught",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737308,
+     "name": "Ahead of His Time",
+     "description": "His teams played fast, and people came to watch.",
+     "video": "",
+     "teams": [
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ],
+      [
+       108,
+       "KC MONARCHS"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       2
+      ],
+      [
+       "extra_base_hits",
+       1
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": 737004,
+   "name": "Hank Thompson",
+   "position": "Third Base/Outfield",
+   "art": "HANK_THOMPSON",
+   "description": "He could hit and field anywhere, and he made history with two major league teams.",
+   "card": "33c8c59cdc20e0e78feb6bdc1028c0e7",
+   "outro": {
+    "name": "What Might Have Been",
+    "description": "A big talent, and a career that ended too soon.",
+    "video": "H_THOMPSON_07"
+   },
+   "episodes": [
+    {
+     "id": 737401,
+     "name": "Opening Doors",
+     "description": "His way to the majors was a line of firsts.",
+     "video": "H_THOMPSON_01",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       2
+      ]
+     ]
+    },
+    {
+     "id": 737402,
+     "name": "An Instant Hit",
+     "description": "He joined the Monarchs and hit from day one.",
+     "video": "H_THOMPSON_02",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "extra_base_hits",
+       2
+      ]
+     ]
+    },
+    {
+     "id": 737403,
+     "name": "Only Seventeen",
+     "description": "They called him Youngblood, and he already hit over .300.",
+     "video": "H_THOMPSON_03",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       2
+      ]
+     ]
+    },
+    {
+     "id": 737404,
+     "name": "He Could Do It All",
+     "description": "Speed, arm, glove, average and power.",
+     "video": "H_THOMPSON_04",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "home_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737405,
+     "name": "Home in Kansas City",
+     "description": "Back with the Monarchs, he picked up where he had left off.",
+     "video": "H_THOMPSON_05",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "rbi",
+       1
+      ],
+      [
+       "no_strikeouts",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737406,
+     "name": "Among the Stars",
+     "description": "A barnstorming game full of big names, and Hank stood out.",
+     "video": "H_THOMPSON_06",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737407,
+     "name": "Two Teams, Two Firsts",
+     "description": "He broke the color line in St. Louis and again in New York.",
+     "video": "",
+     "teams": [
+      [
+       24,
+       "STL BROWNS"
+      ],
+      [
+       6,
+       "CLE GUARDIANS"
+      ]
+     ],
+     "goals": [
+      [
+       "total_bases",
+       3
+      ]
+     ]
+    },
+    {
+     "id": 737408,
+     "name": "A World Series Bat",
+     "description": "In 1954 he helped carry the Giants to the title.",
+     "video": "",
+     "teams": [
+      [
+       29,
+       "NY GIANTS"
+      ],
+      [
+       24,
+       "STL CARDINALS"
+      ]
+     ],
+     "goals": [
+      [
+       "rbi",
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": 737005,
+   "name": "John \"Buck\" O'Neil",
+   "position": "First Base",
+   "art": "BUCK_ONEIL",
+   "description": "A fine hitter and first baseman who spent his later years telling the story of the Negro Leagues.",
+   "card": "9a6425cb36dd69d7db5d71a90194436f",
+   "outro": {
+    "name": "The Storyteller",
+    "description": "He helped found the Negro Leagues Baseball Museum in Kansas City.",
+    "video": "B_ONEIL_07"
+   },
+   "episodes": [
+    {
+     "id": 737501,
+     "name": "Off to Kansas City",
+     "description": "A trade early in his career brought him to the right place.",
+     "video": "B_ONEIL_01",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "rbi",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737502,
+     "name": "The City Loves Buck",
+     "description": "He played and managed there for almost twenty years.",
+     "video": "B_ONEIL_02",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "rbi",
+       2
+      ]
+     ]
+    },
+    {
+     "id": 737503,
+     "name": "Line Drives",
+     "description": "No big swing, just hard contact all over the field.",
+     "video": "B_ONEIL_03",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "extra_base_hits",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737504,
+     "name": "The Leader",
+     "description": "Four pennants in a row, with Buck in the middle of it.",
+     "video": "B_ONEIL_04",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       3
+      ]
+     ]
+    },
+    {
+     "id": 737505,
+     "name": "A Glove at First",
+     "description": "Few played the position better.",
+     "video": "B_ONEIL_05",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       2
+      ]
+     ]
+    },
+    {
+     "id": 737506,
+     "name": "The Best Day of All",
+     "description": "A great day at the park, and an even better evening.",
+     "video": "B_ONEIL_06",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       110,
+       "NW TRAVELERS"
+      ]
+     ],
+     "goals": [
+      [
+       "total_bases",
+       3
+      ]
+     ]
+    },
+    {
+     "id": 737507,
+     "name": "Back With a Title",
+     "description": "Home from the war, he won the batting crown.",
+     "video": "",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       3
+      ]
+     ]
+    },
+    {
+     "id": 737508,
+     "name": "No Regrets",
+     "description": "Feel sorry for him? Buck never saw a reason to.",
+     "video": "",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "rbi",
+       2
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": 737006,
+   "name": "Jackie Robinson",
+   "position": "Shortstop/Second Base",
+   "art": "JACKIE_ROBINSON",
+   "description": "Talent, courage and will. In 1947 he broke the color line of the major leagues.",
+   "card": "acb40c8a57d50781194e37be2a94b3d5",
+   "outro": {
+    "name": "More Than Baseball",
+    "description": "What he began on the field went far beyond it.",
+    "video": "J_ROBINSON_08"
+   },
+   "episodes": [
+    {
+     "id": 737601,
+     "name": "Where It Began",
+     "description": "His road to Brooklyn started in Kansas City.",
+     "video": "J_ROBINSON_01",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       1
+      ],
+      [
+       "rbi",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737602,
+     "name": "Four Sports, One Tryout",
+     "description": "A college star in four sports, now playing for a living.",
+     "video": "J_ROBINSON_02",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "on_base",
+       2
+      ]
+     ]
+    },
+    {
+     "id": 737603,
+     "name": "A Spot in the Lineup",
+     "description": "The war had thinned the rosters, and Jackie got his chance.",
+     "video": "J_ROBINSON_03",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       110,
+       "NW TRAVELERS"
+      ]
+     ],
+     "goals": [
+      [
+       "extra_base_hits",
+       2
+      ]
+     ]
+    },
+    {
+     "id": 737604,
+     "name": "One Fine Season",
+     "description": "He played one year for the Monarchs, and what a year.",
+     "video": "J_ROBINSON_04",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "total_bases",
+       4
+      ]
+     ]
+    },
+    {
+     "id": 737605,
+     "name": "Life on the Road",
+     "description": "Long rides and closed doors, but also a place to play.",
+     "video": "J_ROBINSON_05",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "on_base",
+       3
+      ]
+     ]
+    },
+    {
+     "id": 737606,
+     "name": "An All-Star at Short",
+     "description": "In 1945 he was already among the best of the league.",
+     "video": "J_ROBINSON_06",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       107,
+       "HILLDALE CLUB"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       3
+      ]
+     ]
+    },
+    {
+     "id": 737607,
+     "name": "On the Move",
+     "description": "Put him on base, and the other team got nervous.",
+     "video": "J_ROBINSON_07",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "steals",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737608,
+     "name": "April 15, 1947",
+     "description": "First day in Brooklyn, and baseball was never the same.",
+     "video": "",
+     "teams": [
+      [
+       27,
+       "BKLYN DODGERS"
+      ],
+      [
+       15,
+       "BOS BRAVES"
+      ]
+     ],
+     "goals": [
+      [
+       "on_base",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737609,
+     "name": "Under Pressure",
+     "description": "Everybody was watching, and he delivered.",
+     "video": "",
+     "teams": [
+      [
+       27,
+       "BKLYN DODGERS"
+      ],
+      [
+       21,
+       "CIN REDS"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       2
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": 737007,
+   "name": "John Donaldson",
+   "position": "Pitcher/Outfield",
+   "art": "JOHN_DONALDSON",
+   "description": "A left-hander who pitched all over the country. Hundreds of his wins were nearly forgotten.",
+   "card": "8d3c396c1e9f2d8988c9e164f895232d",
+   "outro": {
+    "name": "Worth Remembering",
+    "description": "Researchers brought his story back, one newspaper at a time.",
+    "video": "J_DONALDSON_07"
+   },
+   "episodes": [
+    {
+     "id": 737701,
+     "name": "Before Satchel",
+     "description": "Years before the leagues, crowds came to see him pitch.",
+     "video": "J_DONALDSON_01",
+     "teams": [
+      [
+       106,
+       "KC ALL NATIONS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       2
+      ],
+      [
+       "no_walks",
+       1
+      ],
+      [
+       "no_hit_batters",
+       1
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737702,
+     "name": "Hundreds of Wins",
+     "description": "More than 400 are on record, and there may be more.",
+     "video": "J_DONALDSON_02",
+     "teams": [
+      [
+       106,
+       "KC ALL NATIONS"
+      ],
+      [
+       110,
+       "NW TRAVELERS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       1
+      ],
+      [
+       "no_runs",
+       3
+      ]
+     ]
+    },
+    {
+     "id": 737703,
+     "name": "Any Town, Any Team",
+     "description": "He took the game to places that had never seen the like.",
+     "video": "J_DONALDSON_03",
+     "teams": [
+      [
+       106,
+       "KC ALL NATIONS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "strikeouts",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737704,
+     "name": "A Pitch With a Future",
+     "description": "Some say he threw a slider before it had a name.",
+     "video": "J_DONALDSON_04",
+     "teams": [
+      [
+       106,
+       "KC ALL NATIONS"
+      ],
+      [
+       110,
+       "NW TRAVELERS"
+      ]
+     ],
+     "goals": [
+      [
+       "strikeouts",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737705,
+     "name": "Pity the Catcher",
+     "description": "His fastball was hard to hit and hard to hold.",
+     "video": "J_DONALDSON_05",
+     "teams": [
+      [
+       106,
+       "KC ALL NATIONS"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       2
+      ],
+      [
+       "no_hits",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737706,
+     "name": "A Show on the Mound",
+     "description": "He knew what the crowd had come for.",
+     "video": "J_DONALDSON_06",
+     "teams": [
+      [
+       106,
+       "KC ALL NATIONS"
+      ],
+      [
+       110,
+       "NW TRAVELERS"
+      ]
+     ],
+     "goals": [
+      [
+       "strikeouts",
+       3
+      ],
+      [
+       "innings",
+       1
+      ],
+      [
+       "no_walks",
+       1
+      ],
+      [
+       "no_hit_batters",
+       1
+      ],
+      [
+       "no_hits",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737707,
+     "name": "He Could Hit, Too",
+     "description": "When he did not pitch, he played the outfield and hit.",
+     "video": "",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       107,
+       "HILLDALE CLUB"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       3
+      ]
+     ]
+    },
+    {
+     "id": 737708,
+     "name": "Always Ready",
+     "description": "He was older now, but when they called, he pitched.",
+     "video": "",
+     "teams": [
+      [
+       108,
+       "KC MONARCHS"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       3
+      ],
+      [
+       "no_runs",
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": 737008,
+   "name": "Martín Dihigo",
+   "position": "Pitcher/Infield/Outfield",
+   "art": "MARTIN_DIHIGO",
+   "description": "El Maestro from Cuba pitched, hit, and played all over the field.",
+   "card": "1edee226a3ec95d234dbb32fc8b782a2",
+   "outro": {
+    "name": "El Inmortal",
+    "description": "He is in the halls of fame of several countries.",
+    "video": "M_DIHIGO_07"
+   },
+   "episodes": [
+    {
+     "id": 737801,
+     "name": "One Man, Nine Positions",
+     "description": "Wherever the team needed him, there he played.",
+     "video": "M_DIHIGO_01",
+     "teams": [
+      [
+       107,
+       "HILLDALE CLUB"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       3
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737802,
+     "name": "Wins and Titles",
+     "description": "Over 250 wins as a pitcher, and batting titles as well.",
+     "video": "M_DIHIGO_02",
+     "teams": [
+      [
+       107,
+       "HILLDALE CLUB"
+      ],
+      [
+       110,
+       "NW TRAVELERS"
+      ]
+     ],
+     "goals": [
+      [
+       "rbi",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737803,
+     "name": "Dihigo Against Satchel",
+     "description": "Two of the greatest, sixty feet apart.",
+     "video": "M_DIHIGO_03",
+     "teams": [
+      [
+       107,
+       "HILLDALE CLUB"
+      ],
+      [
+       108,
+       "KC MONARCHS"
+      ]
+     ],
+     "goals": [
+      [
+       "home_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737804,
+     "name": "Learning the Curve",
+     "description": "It gave him trouble at first, so he worked on it.",
+     "video": "M_DIHIGO_04",
+     "teams": [
+      [
+       107,
+       "HILLDALE CLUB"
+      ],
+      [
+       109,
+       "BHM BARNSTORMERS"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       2
+      ],
+      [
+       "rbi",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737805,
+     "name": "What an Arm",
+     "description": "His throws were compared with the best there ever were.",
+     "video": "M_DIHIGO_05",
+     "teams": [
+      [
+       107,
+       "HILLDALE CLUB"
+      ],
+      [
+       110,
+       "NW TRAVELERS"
+      ]
+     ],
+     "goals": [
+      [
+       "extra_base_hits",
+       2
+      ]
+     ]
+    },
+    {
+     "id": 737806,
+     "name": "Welcome to the Club",
+     "description": "Players from many countries found a place to play here.",
+     "video": "M_DIHIGO_06",
+     "teams": [
+      [
+       107,
+       "HILLDALE CLUB"
+      ],
+      [
+       106,
+       "KC ALL NATIONS"
+      ]
+     ],
+     "goals": [
+      [
+       "hits",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737807,
+     "name": "On the Mound",
+     "description": "The same man who hit cleanup could shut you down.",
+     "video": "",
+     "teams": [
+      [
+       107,
+       "HILLDALE CLUB"
+      ],
+      [
+       108,
+       "KC MONARCHS"
+      ]
+     ],
+     "goals": [
+      [
+       "innings",
+       1
+      ],
+      [
+       "no_runs",
+       1
+      ]
+     ]
+    },
+    {
+     "id": 737808,
+     "name": "Taught by the Best",
+     "description": "A great teacher helped to make a great player.",
+     "video": "",
+     "teams": [
+      [
+       107,
+       "HILLDALE CLUB"
+      ],
+      [
+       105,
+       "CHI AMERICAN GIANTS"
+      ]
+     ],
+     "goals": [
+      [
+       "rbi",
+       2
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}
