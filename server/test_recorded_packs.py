@@ -44,8 +44,17 @@ class RecordedPackTests(unittest.TestCase):
     def test_a_pack_stays_owned_without_its_cards(self):
         with patch.object(server, 'choice_card_catalogue', return_value={}):
             for pack in (*RATING, 519501, 519502, 519503, 519512):
-                with self.subTest(pack=pack), self.assertRaisesRegex(server.ShopRefusal, 'remains owned'):
+                with self.subTest(pack=pack), self.assertRaisesRegex(server.ShopRefusal,
+                                                                               'Cards page of the launcher.*stays yours'):
                     server.choice_pack_offer(server.choice_pack_products()[pack])
+
+    def test_a_pack_that_an_older_version_opened_keeps_its_cards(self):
+        shop = {'owned_packs': {'610001': 519501}, 'choice_drafts': {'610001': {
+            'rounds': [{'picks': 1, 'options': [990001, 990002]}], 'receipts': [], 'allow_live': True,
+            'open_reply': '<response><draft/></response>'}}}
+        self.assertEqual(server.shop_choice_open({'pack_shop': shop}, shop, {'item_id': '610001'}),
+                         '<response><draft/></response>')
+        self.assertEqual(shop['owned_packs'], {'610001': 519501})
 
     def test_a_smaller_import_offers_what_is_there(self):
         cards = self.options(519404)[1][:3]

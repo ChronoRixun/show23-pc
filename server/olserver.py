@@ -11504,7 +11504,9 @@ def choice_pack_options(pack):
     return {item_id for row in pack['rounds'] for item_id in row['options']}
 
 
-CHOICE_IMPORT_REQUIRED = 'No cards from this program pool are installed. Import the card catalogue and art to open it. This pack remains owned.'
+# The button's name in the launcher: the text tells the player where to import. Show 21 uses the same words.
+CHOICE_IMPORT_REQUIRED = ('Its cards are not installed yet. Close the game, then choose Download special cards '
+                          'on the Cards page of the launcher. This pack stays yours.')
 
 
 def reward_choice_description(pack):
@@ -11557,7 +11559,7 @@ def choice_pack_offer(pack):
     for row in source_rounds:
         options = [item for item in row['options'] if item in catalogue]
         if pack.get('recorded_rewind') and len(options) < row['picks']:
-            raise ShopRefusal('Install enough cards and art for the required picks. This pack remains owned.')
+            raise ShopRefusal(CHOICE_IMPORT_REQUIRED)
         if options:
             rounds.append({'picks': min(row['picks'], len(options)), 'options': options})
     if not rounds:
