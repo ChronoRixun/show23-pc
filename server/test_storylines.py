@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -12,9 +13,18 @@ class StorylinesTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
+        self.update, self.profile = Path(folder.name) / "update", Path(folder.name) / "default"
+        self.videos = self.update / "PS4" / "UI" / "MOVIES" / "STORYLINE"
+        self.videos.mkdir(parents=True)
+        content = olserver.storylines_content()
+        for name in {content["intro_video"], *(v["video"] for s in content["stories"] for v in [*s["episodes"], s["outro"]])}:
+            if name:
+                (self.videos / f"{name}.BIK").write_bytes(b"KB2j" + (12).to_bytes(4, "little") + b"x" * 12)
+        self.engine_note("back")
         for patcher in (patch.object(olserver, "STATE_FILE", str(Path(folder.name) / "state.json")),
                         patch.object(olserver, "all_cards", return_value=[]),
-                        patch.object(olserver, "story_videos_ready", return_value=True)):
+                        patch.object(olserver, "LAYOUT", olserver.LAYOUT._replace(
+                            update=str(self.update), work=str(self.profile / "server")))):
             patcher.start()
             self.addCleanup(patcher.stop)
         olserver.STORY_OPEN.set(False)
@@ -52,12 +62,56 @@ class StorylinesTest(unittest.TestCase):
         first = self.main().find("storyline/episode")
         self.assertEqual(" ".join((first.get("team_1_city"), first.get("team_1_name"))), self.story["episodes"][0]["teams"][0][1])
 
-    def test_without_the_update_there_is_one_honest_line(self):
-        with patch.object(olserver, "story_videos_ready", return_value=False):
-            reply, note, message = self.ask("storylines_main.view", storyline_group_id=10041)
+    def engine_note(self, text, *folder):
+        path = self.profile.joinpath(*(folder or ("engine", "user")), "storylines.txt")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="ascii")
+        return path
+
+    def closed(self):
+        reply, note, message = self.ask("storylines_main.view", storyline_group_id=10041)
         self.assertEqual(note, "refused")
-        self.assertIn("1.21 update", message)
         self.assertFalse(olserver.STORY_OPEN.get())
+        return message
+
+    def test_without_the_update_there_is_one_honest_line(self):
+        with patch.object(olserver, "LAYOUT", olserver.LAYOUT._replace(update=None)):
+            message = self.closed()
+        for words in ("optional 1.21 update", "Set up again"):
+            self.assertIn(words, message)
+
+    def test_an_update_added_later_keeps_the_progress(self):
+        self.video(1)
+        with patch.object(olserver, "LAYOUT", olserver.LAYOUT._replace(update=None)):
+            self.closed()
+        self.assertEqual(self.main().find("storyline").get("completed_episodes"), "1")
+
+    def test_a_mod_with_its_own_menus_closes_the_mode(self):
+        self.engine_note("wait")
+        self.assertIn("mod", self.closed())
+        newer = self.engine_note("back", "user")              # the manual commands use another folder
+        os.utime(newer, (4e9, 4e9))
+        self.main()
+        newer.unlink()
+        self.engine_note("wait").unlink()
+        self.assertIn("mod", self.closed())
+
+    def test_a_missing_or_cut_off_video_is_left_out_alone(self):
+        first, second = self.story["episodes"][0]["video"], self.story["episodes"][1]["video"]
+        (self.videos / f"{first}.BIK").unlink()
+        with (self.videos / f"{second}.BIK").open("ab") as file:
+            file.truncate(15)
+        self.assertEqual([self.video(n)[0].find("storyline/current_episode").get("current_episode_video") for n in (1, 2, 3)],
+                         ["", "", self.story["episodes"][2]["video"]])
+        recap = [row.get("episode_video") for row in self.video(1, kind=3)[0].findall("storyline/episode_list/episode")]
+        self.assertFalse({first, second} & set(recap))
+        self.assertEqual(self.main().find("storyline").get("completed_episodes"), "3")
+
+    def test_a_missing_outro_or_intro_never_leaves_an_empty_name(self):
+        (self.videos / f"{self.story['outro']['video']}.BIK").unlink()
+        (self.videos / "NLB_INTRO.BIK").unlink()
+        self.assertEqual(self.video(1, kind=2)[0].find("storyline").get("storyline_video"), self.story["episodes"][8]["video"])
+        self.assertEqual(self.main().get("intro_watched"), "true")
 
     def test_ids_are_unique(self):
         ids = [self.content["group_id"], self.content["intro_mission_id"]]

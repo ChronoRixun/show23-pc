@@ -6707,10 +6707,46 @@ def story_teams(episode):
     return fields
 
 
-def story_videos_ready():
-    """The disc only has working copies of the videos, with a time code in the picture; the engine reads the
-    finished ones from the player's 1.21 update."""
-    return bool(LAYOUT.update) and Path(LAYOUT.update, 'PS4', 'UI', 'MOVIES', 'STORYLINE', 'NLB_INTRO.BIK').is_file()
+def story_video(name):
+    """The name if the player's 1.21 update holds that video whole, else ''. The disc only has working copies, with a
+    time code in the picture; the engine reads the finished ones from the update. An episode without a video leads
+    back to its story at once. Bink 2 states the file's size at offset 4, so a cut-off copy shows."""
+    if not name or not LAYOUT.update:
+        return ''
+    path = Path(LAYOUT.update, 'PS4', 'UI', 'MOVIES', 'STORYLINE', name + '.BIK')
+    try:
+        with path.open('rb') as file:
+            head = file.read(8)
+        whole = head[:3] == b'KB2' and int.from_bytes(head[4:8], 'little') + 8 == path.stat().st_size
+    except OSError:
+        return ''
+    return name if whole else ''
+
+
+def story_videos(story):
+    """[(episode, its video or '')] and the outro's video. The outro has to play something: without its own, the
+    story's last one."""
+    episodes = [(episode, story_video(episode['video'])) for episode in story['episodes']]
+    outro = story_video(story['outro']['video'])
+    return episodes, outro or next((video for _, video in reversed(episodes) if video), '')
+
+
+def story_closed(content):
+    """Why the mode cannot open now, or None. Nothing is lost: what was watched stays in the save."""
+    if not all(story_videos(story)[1] for story in content['stories']):
+        return ("Storylines needs the game's optional 1.21 update. In the launcher, run Set up again and choose "
+                'your 1.21 update.')
+    # The engine writes "back" once its menu file leads back from a video; a mod's own menu file does not.
+    notes = []
+    for folder in (('engine', 'user'), ('user',)):
+        path = Path(LAYOUT.work).parent.joinpath(*folder, 'storylines.txt')
+        try:
+            notes.append((path.stat().st_mtime, path.read_text(encoding='ascii')))
+        except (OSError, ValueError):
+            continue
+    if not notes or max(notes)[1] != 'back':
+        return "Storylines cannot open while a mod replaces the game's menus. Turn that mod off and start again."
+    return None
 
 
 def story_card(parent, tag, uuid):
@@ -6733,8 +6769,9 @@ def story_textures():
 def storylines_main(content):
     state = load_state(migrate_team=False)
     response = ET.Element('response')
+    watched = story_progress(state)[0] or not story_video(content['intro_video'])
     root = mini_node(response, 'storylines', intro_mission_id=content['intro_mission_id'],
-                     intro_watched='true' if story_progress(state)[0] else 'false')
+                     intro_watched='true' if watched else 'false')
     story_card(root, 'captain_card', content['captain_card'])
     for story in content['stories']:
         done, outro = story_done(state, story)
@@ -6747,10 +6784,10 @@ def storylines_main(content):
                         outro_thumbnail=story_art('EPISODE', story, 'OUTRO'),
                         narrative_thumbnail=story_art('EPISODE', story, 'RECAP'))
         story_card(root, 'accolade_card', story['card'])      # the screen takes them by the story's place
-        for number, episode in enumerate(story['episodes'], 1):
+        for number, (episode, video) in enumerate(story_videos(story)[0], 1):
             mini_node(row, 'episode', id=episode['id'], episode_number=number, name=episode['name'],
                       description=episode['description'], image=story_art('EPISODE', story, number),
-                      video=episode['video'], **story_teams(episode))
+                      video=video, **story_teams(episode))
     return envelope(mini_xml(response)), 'storylines'
 
 
@@ -6771,21 +6808,21 @@ def storylines_video(content, query):
         state = load_state(migrate_team=False)
         if story_done(state, story)[0] == len(story['episodes']):
             story_save(state, story=story, outro=True)
-    row = mini_node(response, 'storyline', storyline_video=story['outro']['video'],
+    episodes, outro = story_videos(story)
+    row = mini_node(response, 'storyline', storyline_video=outro,
                     outro_mission_id=story['outro_mission_id'] if kind == STORY_VIDEO_OUTRO else 0)
     videos = ET.SubElement(row, 'episode_list')
-    for episode in story['episodes']:
-        if episode['video']:
-            mini_node(videos, 'episode', episode_video=episode['video'])
-    mini_node(videos, 'episode', episode_video=story['outro']['video'])        # the PS5's recap length includes it
+    # The PS5's recap length includes the outro.
+    for video in dict.fromkeys([video for _, video in episodes if video] + [outro]):
+        mini_node(videos, 'episode', episode_video=video)
     if kind == STORY_VIDEO_EPISODE:
         wanted = showdown_number(query.get('episode_id'))
         number = next((n for n, e in enumerate(story['episodes'], 1) if e['id'] == wanted), None)
         state = load_state(migrate_team=False)
         if number is None or number > story_done(state, story)[0] + 1:
             return envelope(status=1, message='Watch the episodes before this one first.'), 'refused'
-        episode = story['episodes'][number - 1]
-        mini_node(row, 'current_episode', episode_number=number, current_episode_video=episode['video'])
+        episode, video = episodes[number - 1]
+        mini_node(row, 'current_episode', episode_number=number, current_episode_video=video)
         story_save(state, story=story, episode=episode)
     return envelope(mini_xml(response)), 'storylines video'
 
@@ -6890,9 +6927,10 @@ def storylines_reply(name, params):
     if namespace == 'singles_mission':
         return storylines_missions(content, method, query)
     if name == 'storylines_main.view':
-        if not story_videos_ready():
-            return envelope(status=1, message="Storylines needs the game's 1.21 update. "
-                                              'Choose it in the launcher under Set up.'), 'refused'
+        closed = story_closed(content)
+        if closed:
+            STORY_OPEN.set(False)
+            return envelope(status=1, message=closed), 'refused'
         STORY_OPEN.set(True)
         # An open Moment must not answer this screen's requests.
         PROGRAM_MOMENT_CONTEXT.set(None)
