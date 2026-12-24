@@ -101,6 +101,23 @@ class PartialExchangeTests(unittest.TestCase):
         self.assertFalse(self.trade(_102=COUNT))
         self.assertEqual((self.spent(), self.packs(), self.open_page()), (1, [], RULE.points))
 
+    def test_the_last_card_may_be_worth_more_than_is_missing(self):
+        # For every exchange, every progress and every number of cards: only a trade that reaches the goal
+        # without one of its cards is refused.
+        for number, rule in server.EXCHANGE_RULES.items():
+            self.catalogue[:] = [dict(card(101, 99), rarity=rule.rarity)]
+            for progress in (*range(0, rule.target, rule.points), rule.target - 1):
+                for count in range(1, rule.target // rule.points + 3):
+                    with self.subTest(exchange=number, progress=progress, cards=count):
+                        state = {'profile': {'stubs': 0}, 'squad': {'lineup': []},
+                                 'exchanges': {'progress': {str(number): progress}}}
+                        total = progress + count * rule.points
+                        done = server.exchange_advance(state, number, {'item_ids': '101', 'item_qtys': str(count)})
+                        spare = total - rule.points >= rule.target
+                        self.assertEqual(done, total >= rule.target and not spare)
+                        self.assertEqual(state['exchanges'].get('spent_cards', {}),
+                                         {} if spare else {self.catalogue[0]['uuid']: count})
+
     def test_cards_the_player_does_not_have_change_nothing(self):
         before = self.path.read_bytes()
         self.catalogue[0]['quantity'] = 1
