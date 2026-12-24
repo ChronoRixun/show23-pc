@@ -37,10 +37,10 @@ class StorylinesTest(unittest.TestCase):
         rows = root.findall("storyline")
         self.assertEqual((len(rows), len(root.findall("storyline/episode"))), (8, 66))
         self.assertEqual(root.get("intro_watched"), "false")
+        self.assertIsNone(root.find("accolade_card"))         # nothing imported here
         for row in rows:
             self.assertEqual(int(row.get("total_episodes")), len(row.findall("episode")))
             self.assertEqual((row.get("completed_episodes"), row.get("outro_watched")), ("0", "false"))
-            self.assertIsNone(row.find("accolade_card"))      # nothing imported here
 
     def test_ids_are_unique(self):
         ids = [self.content["group_id"], self.content["intro_mission_id"]]
@@ -66,11 +66,17 @@ class StorylinesTest(unittest.TestCase):
         advance()
         self.assertEqual(self.main().find("storyline").get("outro_watched"), "true")
 
-    def test_intro_is_remembered(self):
+    def test_a_video_counts_when_it_opens(self):
+        # Leaving or skipping sends nothing, and an intro that does not count starts again at once.
         reply = self.ask("storylines_video.view", storyline_group_id=10041, video_type=0)[0]
         self.assertEqual(reply.find("storyline_group").get("intro_video"), "NLB_INTRO")
-        self.ask("mission.advance", mission_id=self.content["intro_mission_id"])
         self.assertEqual(self.main().get("intro_watched"), "true")
+        self.video(1, kind=2)                                 # the outro, but no episode yet
+        self.assertEqual(self.main().find("storyline").get("outro_watched"), "false")
+        for number in range(1, len(self.story["episodes"]) + 1):
+            self.video(number)
+        self.video(1, kind=2)
+        self.assertEqual(self.main().find("storyline").get("outro_watched"), "true")
 
     def test_other_missions_and_moments_are_left_alone(self):
         for name, query in (("mission.advance", {"mission_id": 5}), ("singles_mission.get_groups_list", {"raid_groups": 0}),

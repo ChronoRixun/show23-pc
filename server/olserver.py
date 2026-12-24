@@ -6727,11 +6727,11 @@ def storylines_main(content):
         row = mini_node(root, 'storyline', id=story['id'], name=story['name'], position=story['position'],
                         description=story['description'], background_texture=story_art('BACKGROUND', story),
                         storyline_image=story_art('STORYLINE', story), name_texture=story_art('TITLE', story),
-                        completed_episodes=done, total_episodes=len(story['episodes']),
+                        completed_episodes=done, total_episodes=len(story['episodes']),    # with the outro in, its tile stays locked
                         outro_watched='true' if outro else 'false', outro_title=story['outro']['name'],
                         outro_description=story['outro']['description'],
                         outro_thumbnail=story_art('EPISODE', story, 'OUTRO'))
-        story_card(row, 'accolade_card', story['card'])
+        story_card(root, 'accolade_card', story['card'])      # the screen takes them by the story's place
         for number, episode in enumerate(story['episodes'], 1):
             mini_node(row, 'episode', id=episode['id'], episode_number=number, name=episode['name'],
                       description=episode['description'], image=story_art('EPISODE', story, number),
@@ -6742,19 +6742,27 @@ def storylines_main(content):
 def storylines_video(content, query):
     kind = showdown_number(query.get('video_type'))
     response = ET.Element('response')
+    # Leaving or skipping a video sends nothing, and an intro that does not count starts again at once. So each
+    # video counts when it opens.
     if kind == 0:
+        story_save(load_state(migrate_team=False), intro=True)
         mini_node(response, 'storyline_group', intro_mission_id=content['intro_mission_id'],
                   intro_video=content['intro_video'])
         return envelope(mini_xml(response)), 'storylines video'
     story = next((s for s in content['stories'] if s['id'] == showdown_number(query.get('storyline_id'))), None)
     if story is None:
         return envelope(status=1, message='This story is not on the local server.'), 'refused'
+    if kind == STORY_VIDEO_OUTRO:
+        state = load_state(migrate_team=False)
+        if story_done(state, story)[0] == len(story['episodes']):
+            story_save(state, story=story, outro=True)
     row = mini_node(response, 'storyline', storyline_video=story['outro']['video'],
                     outro_mission_id=story['outro_mission_id'] if kind == STORY_VIDEO_OUTRO else 0)
     videos = ET.SubElement(row, 'episode_list')
     for episode in story['episodes']:
         if episode['video']:
             mini_node(videos, 'episode', episode_video=episode['video'])
+    mini_node(videos, 'episode', episode_video=story['outro']['video'])        # the PS5's recap length includes it
     if kind == STORY_VIDEO_EPISODE:
         wanted = showdown_number(query.get('episode_id'))
         number = next((n for n, e in enumerate(story['episodes'], 1) if e['id'] == wanted), None)
@@ -6763,7 +6771,6 @@ def storylines_video(content, query):
             return envelope(status=1, message='Watch the episodes before this one first.'), 'refused'
         episode = story['episodes'][number - 1]
         mini_node(row, 'current_episode', episode_number=number, current_episode_video=episode['video'])
-        # No later request says that the video ended, so opening it counts.
         story_save(state, story=story, episode=episode)
     return envelope(mini_xml(response)), 'storylines video'
 
