@@ -13,7 +13,8 @@ class StorylinesTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         for patcher in (patch.object(olserver, "STATE_FILE", str(Path(folder.name) / "state.json")),
-                        patch.object(olserver, "all_cards", return_value=[])):
+                        patch.object(olserver, "all_cards", return_value=[]),
+                        patch.object(olserver, "story_videos_ready", return_value=True)):
             patcher.start()
             self.addCleanup(patcher.stop)
         olserver.STORY_OPEN.set(False)
@@ -41,6 +42,22 @@ class StorylinesTest(unittest.TestCase):
         for row in rows:
             self.assertEqual(int(row.get("total_episodes")), len(row.findall("episode")))
             self.assertEqual((row.get("completed_episodes"), row.get("outro_watched")), ("0", "false"))
+
+    def test_teams_and_the_recap_picture(self):
+        for row in self.main().findall("storyline"):
+            self.assertRegex(row.get("narrative_thumbnail"), "^NGL_EPISODE_[A-Z_]+_RECAP$")
+            for episode in row.findall("episode"):
+                for field in ("team_1_city", "team_1_name", "team_2_city", "team_2_name"):
+                    self.assertTrue(episode.get(field), field)
+        first = self.main().find("storyline/episode")
+        self.assertEqual(" ".join((first.get("team_1_city"), first.get("team_1_name"))), self.story["episodes"][0]["teams"][0][1])
+
+    def test_without_the_update_there_is_one_honest_line(self):
+        with patch.object(olserver, "story_videos_ready", return_value=False):
+            reply, note, message = self.ask("storylines_main.view", storyline_group_id=10041)
+        self.assertEqual(note, "refused")
+        self.assertIn("1.21 update", message)
+        self.assertFalse(olserver.STORY_OPEN.get())
 
     def test_ids_are_unique(self):
         ids = [self.content["group_id"], self.content["intro_mission_id"]]

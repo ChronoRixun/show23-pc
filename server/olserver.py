@@ -6699,6 +6699,20 @@ def story_art(kind, story, number=None):
     return f'NGL_{kind}_{story["art"]}{suffix}'
 
 
+def story_teams(episode):
+    """The matchup line: 'KC MONARCHS' is the city KC and the name MONARCHS."""
+    fields = {}
+    for side, (_, club) in enumerate(episode['teams'], 1):
+        fields[f'team_{side}_city'], _, fields[f'team_{side}_name'] = club.partition(' ')
+    return fields
+
+
+def story_videos_ready():
+    """The disc only has working copies of the videos, with a time code in the picture; the engine reads the
+    finished ones from the player's 1.21 update."""
+    return bool(LAYOUT.update) and Path(LAYOUT.update, 'PS4', 'UI', 'MOVIES', 'STORYLINE', 'NLB_INTRO.BIK').is_file()
+
+
 def story_card(parent, tag, uuid):
     """The reward's real card. Left out while the special cards are not imported."""
     card = next((c for c in all_cards() if c['uuid'] == uuid), None)
@@ -6730,12 +6744,13 @@ def storylines_main(content):
                         completed_episodes=done, total_episodes=len(story['episodes']),    # with the outro in, its tile stays locked
                         outro_watched='true' if outro else 'false', outro_title=story['outro']['name'],
                         outro_description=story['outro']['description'],
-                        outro_thumbnail=story_art('EPISODE', story, 'OUTRO'))
+                        outro_thumbnail=story_art('EPISODE', story, 'OUTRO'),
+                        narrative_thumbnail=story_art('EPISODE', story, 'RECAP'))
         story_card(root, 'accolade_card', story['card'])      # the screen takes them by the story's place
         for number, episode in enumerate(story['episodes'], 1):
             mini_node(row, 'episode', id=episode['id'], episode_number=number, name=episode['name'],
                       description=episode['description'], image=story_art('EPISODE', story, number),
-                      video=episode['video'])
+                      video=episode['video'], **story_teams(episode))
     return envelope(mini_xml(response)), 'storylines'
 
 
@@ -6875,6 +6890,9 @@ def storylines_reply(name, params):
     if namespace == 'singles_mission':
         return storylines_missions(content, method, query)
     if name == 'storylines_main.view':
+        if not story_videos_ready():
+            return envelope(status=1, message="Storylines needs the game's 1.21 update. "
+                                              'Choose it in the launcher under Set up.'), 'refused'
         STORY_OPEN.set(True)
         # An open Moment must not answer this screen's requests.
         PROGRAM_MOMENT_CONTEXT.set(None)
