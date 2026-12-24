@@ -62,6 +62,56 @@ static void clear_manifest(void) {
     runtime_file_configure("game","user");
 }
 
+static void update_path(const char *json,const char *expected) {
+    char out[64]="";
+    const bool found=show23_update_path(json,strlen(json),out,sizeof(out));
+    assert(found==(expected!=NULL) && (!expected || !strcmp(out,expected)));
+}
+
+/* The finished Storylines videos of the player's update stand in for the disc's, and nothing else does. */
+static void storylines_videos(void) {
+    update_path("{\"base\":{\"path\":\"B\"},\"update\":{\"version\":\"1.21\",\"path\":\"D:\\\\My \\\"Games\\\"\\\\u\"}}","D:\\My \"Games\"\\u");
+    update_path("{ \"update\" : { \"executable\" : { \"path\" : \"no\" } , \"path\" : \"yes\" } }","yes");
+    update_path("{\"base\":{\"path\":\"B\"}}",NULL);
+    update_path("{\"note\":\"update\",\"x\":{\"path\":\"no\"}}",NULL);
+    update_path("{\"update\":null,\"base\":{\"path\":\"no\"}}",NULL);
+    update_path("{\"update\":{\"path\":\"\"}}",NULL);
+    update_path("{\"update\":{\"path\":\"\\u0041\"}}",NULL);
+    update_path("{\"update\":{\"path\":\"cut",NULL);
+    update_path("",NULL);
+
+    static const char *const folders[]={"game/PS4","game/PS4/UI","game/PS4/UI/MOVIES","game/PS4/UI/MOVIES/STORYLINE",
+        "update","update/PS4","update/PS4/UI","update/PS4/UI/MOVIES","update/PS4/UI/MOVIES/STORYLINE",
+        "install","install/data","install/data/games","install/data/games/CUSA35521","install/data/profiles",
+        "install/data/profiles/default"};
+    for (size_t i=0;i<sizeof(folders)/sizeof(*folders);++i) assert(!mkdir(folders[i],0755) || errno==EEXIST);
+    write_file("game/PS4/UI/MOVIES/STORYLINE/A.BIK","working copy");
+    write_file("game/PS4/UI/MOVIES/STORYLINE/B.BIK","only on the disc");
+    write_file("game/PS4/UI/MOVIES/X.BIK","other");
+    write_file("update/PS4/UI/MOVIES/STORYLINE/A.BIK","finished");
+    write_file("update/PS4/UI/MOVIES/X.BIK","other, 01.21");
+    write_file("install/data/games/CUSA35521/game.json","{\"base\":{\"path\":\"game\"},\"update\":{\"path\":\"update\"}}");
+    clear_manifest();
+    runtime_file_configure("game","install/data/profiles/default/user");
+    expect_file("/app0/PS4/UI/MOVIES/STORYLINE/A.BIK","working copy");
+    runtime_file_set_show23_update("CUSA35521","01.00");
+    expect_file("/app0/PS4/UI/MOVIES/STORYLINE/A.BIK","finished");
+    expect_file("ps4/ui/movies/storyline/a.bik","finished");
+    expect_file("/app0/PS4/UI/MOVIES/STORYLINE/B.BIK","only on the disc");
+    expect_file("/app0/PS4/UI/MOVIES/X.BIK","other");
+    GuestStat stat;
+    assert(!do_stat("/app0/PS4/UI/MOVIES/STORYLINE/A.BIK",&stat) && stat.size==8);
+    assert(do_open("/app0/PS4/UI/MOVIES/STORYLINE/A.BIK",2,0)==-EROFS);
+    manifest("BBMODS1\nF\tPS4/UI/MOVIES/STORYLINE/A.BIK\tPack/art\n");
+    expect_file("/app0/PS4/UI/MOVIES/STORYLINE/A.BIK","new");      /* a mod comes first */
+    expect_file("/app0/PS4/UI/MOVIES/X.BIK","other");
+    clear_manifest();
+    runtime_file_set_show23_update("CUSA43942","01.00");
+    expect_file("/app0/PS4/UI/MOVIES/STORYLINE/A.BIK","working copy");
+    runtime_file_set_show23_update("CUSA35521","01.21");
+    expect_file("/app0/PS4/UI/MOVIES/STORYLINE/A.BIK","working copy");
+}
+
 int main(int argc,char **argv) {
     assert(argc==2 && !chdir(argv[1]));
     assert(!mkdir("game",0755) && !mkdir("game/OLD",0755) && !mkdir("game/Cuba",0755));
@@ -153,5 +203,6 @@ int main(int argc,char **argv) {
     expect_file("old/home","translated");
     expect_directory("old",(const char *[]){"home"},(const unsigned char[]){8},1);
     assert(do_open("old/away",0,0)==-ENOENT);
+    storylines_videos();
     puts("Guest mod files: replacement, file and folder redirects, order, case, merged and virtual directories, read-only assets, writable saves, escape refusal PASS");
 }
