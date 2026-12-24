@@ -6586,6 +6586,309 @@ def program_moment_reply(name, params):
     return envelope(mini_xml(response)), 'moment content'
 
 
+# ---------------------------------------------------------------- Storylines, first step: browse and watch
+# Requests and fields: reports/online/dd-content/storylines-contract-23.md. The stories, with our own titles and
+# texts, are content/CUSA35521/storylines/storylines.json; videos and pictures are named, never shipped.
+STORY_GROUP = 10041           # The only group number the program knows (0xcdc6a7, 0xcdc9b2).
+STORY_SET_STATE = 2           # Open. The screen skips sets with state 0 and reads past an empty list (0xce0b0e).
+STORY_TEAM = 737990           # Only episode launches ask for this team.
+STORY_OPEN = ContextVar('storylines_open', default=False)
+STORY_VIDEO_EPISODE, STORY_VIDEO_OUTRO = 1, 2       # 0 is the intro, 3 plays every episode video in a row.
+# kind: (against you, mode, field, text before the number, after it, after a 1). Field names: 0xae0860.
+STORY_GOALS = {
+    'hits': (False, 'batting', 'H', 'Get ', ' hits', ' hit'),
+    'extra_base_hits': (False, 'batting', 'XBH', 'Get ', ' extra-base hits', ' extra-base hit'),
+    'home_runs': (False, 'batting', 'HR', 'Hit ', ' home runs', ' home run'),
+    'rbi': (False, 'batting', 'RBI', 'Drive in ', ' runs', ' run'),
+    'total_bases': (False, 'batting', 'TB', 'Collect ', ' total bases', ' total base'),
+    'on_base': (False, 'batting', 'OB', 'Reach base ', ' times', ' time'),
+    'steals': (False, 'batting', 'SB', 'Steal ', ' bases', ' base'),
+    'innings': (False, 'pitching', 'INNINGS', 'Pitch ', ' innings', ' inning'),
+    'strikeouts': (False, 'pitching', 'K', 'Strike out ', ' batters', ' batter'),
+    'no_strikeouts': (True, 'batting', 'K', 'Fails at ', ' strikeouts', ' strikeout'),
+    'no_caught': (True, 'batting', 'CS', 'Fails if caught stealing ', ' times', ' time'),
+    'no_runs': (True, 'pitching', 'RUNS', 'Fails at ', ' runs allowed', ' run allowed'),
+    'no_hits': (True, 'pitching', 'HITS', 'Fails at ', ' hits allowed', ' hit allowed'),
+    'no_walks': (True, 'pitching', 'WALK', 'Fails at ', ' walks', ' walk'),
+    'no_hit_batters': (True, 'pitching', 'HBP', 'Fails at ', ' hit batters', ' hit batter'),
+}
+
+
+@lru_cache(maxsize=1)
+def storylines_content():
+    path = MISSION_CONTENT_DIR.parent / 'storylines' / 'storylines.json'
+    if not path.is_file():
+        return None
+    content = json.loads(path.read_text(encoding='utf-8'))
+    for number, story in enumerate(content['stories'], 1):
+        story['outro_mission_id'] = content['intro_mission_id'] + number
+    return content
+
+
+def story_progress(state):
+    """What was watched: {'intro': bool, 'stories': {story id: {'episodes': [ids], 'outro': bool}}}."""
+    saved = state.get('storylines')
+    saved = saved if isinstance(saved, dict) else {}
+    stories = saved.get('stories')
+    return bool(saved.get('intro')), stories if isinstance(stories, dict) else {}
+
+
+def story_done(state, story):
+    """(episodes watched in a row from the first one, outro watched). The next episode is the open one."""
+    saved = story_progress(state)[1].get(str(story['id']))
+    saved = saved if isinstance(saved, dict) else {}
+    watched = saved.get('episodes')
+    watched = watched if isinstance(watched, list) else []
+    done = 0
+    for episode in story['episodes']:
+        if episode['id'] not in watched:
+            break
+        done += 1
+    return done, done == len(story['episodes']) and bool(saved.get('outro'))
+
+
+def story_save(state, *, intro=False, story=None, episode=None, outro=False):
+    if not isinstance(state.get('storylines'), dict):
+        state['storylines'] = {}
+    saved = state['storylines']
+    before = json.dumps(saved, sort_keys=True)
+    if intro:
+        saved['intro'] = True
+    if story is not None:
+        if not isinstance(saved.get('stories'), dict):
+            saved['stories'] = {}
+        row = saved['stories'].get(str(story['id']))
+        if not isinstance(row, dict) or not isinstance(row.get('episodes'), list):
+            row = saved['stories'][str(story['id'])] = {'episodes': [], 'outro': False}
+        if episode is not None and episode['id'] not in row['episodes']:
+            row['episodes'].append(episode['id'])
+        if outro:
+            row['outro'] = True
+    if json.dumps(saved, sort_keys=True) != before:
+        save_state(state)
+
+
+def story_criteria(goals, against):
+    rows = []
+    for index, (kind, value) in enumerate(goals, 1):
+        lost, mode, field, pre, post, single = STORY_GOALS[kind]
+        if lost == against:
+            rows.append(dict(mode=mode, field=field, condition='>=', value=value, id=index,
+                             pre=pre, post=post, post_singular=single))
+    return json.dumps(dict(stat_binder=0, stat_conditions=rows))
+
+
+def story_mission(parent, content, story, episode, order):
+    (user, user_name), (opponent, opponent_name) = episode['teams']
+    # The launch is refused, so today's clubs stand in for the old ones inside the options only.
+    options = singles_options(0, {'TeamType': 'custom_team', 'TeamId': STORY_TEAM}, content['group_id'], 3,
+                              SHOWDOWN_DIFFICULTIES[0])
+    mini_node(parent, 'SinglesMission', Id=episode['id'], GroupId=STORY_GROUP, SetsId=story['id'],
+              Name=episode['name'], Description=episode['description'],
+              Large_Texture=story_art('EPISODE', story, order + 1), Order=order, StartDate=0, EndDate=0,
+              Timed='false', TimeText='', Repeatable='true', NumGames=1, RewardsXp=0, RewardsStubs=0, RewardsItem=0,
+              UnlockCriteriaInitialState=2, UnlockCriteriaType=0, UnlockCriteriaDesc='', UnlockCriteriaDetail='{}',
+              WinningCriteriaType=0, WinningCriteriaDetail=story_criteria(episode['goals'], False),
+              LosingCriteriaType=0, LosingCriteriaDetail=story_criteria(episode['goals'], True),
+              PerGameOptions=options, UserJerseyTeamId=user, OppJerseyTeamId=opponent,
+              UserAbbreviation=user_name, OppAbbreviation=opponent_name)
+
+
+def story_art(kind, story, number=None):
+    suffix = '' if number is None else '_%02d' % number if isinstance(number, int) else '_' + number
+    return f'NGL_{kind}_{story["art"]}{suffix}'
+
+
+def story_card(parent, tag, uuid):
+    """The reward's real card. Left out while the special cards are not imported."""
+    card = next((c for c in all_cards() if c['uuid'] == uuid), None)
+    if card is not None:
+        parent.append(program_card_item(card, 1, tag=tag))
+
+
+def story_textures():
+    """Pictures only the update holds; the disc's own need no download."""
+    content = storylines_content()
+    names = []
+    for story in content['stories'] if content else ():
+        names += [story_art(kind, story) for kind in ('STORYLINE', 'BACKGROUND', 'TITLE', 'LOADING')]
+        names += [story_art('EPISODE', story, n) for n in [*range(1, len(story['episodes']) + 1), 'OUTRO', 'RECAP']]
+    return tuple(name for name in names if not Path(LAYOUT.base, 'CROSS', 'LIVE', name + '.WEBP').is_file())
+
+
+def storylines_main(content):
+    state = load_state(migrate_team=False)
+    response = ET.Element('response')
+    root = mini_node(response, 'storylines', intro_mission_id=content['intro_mission_id'],
+                     intro_watched='true' if story_progress(state)[0] else 'false')
+    story_card(root, 'captain_card', content['captain_card'])
+    for story in content['stories']:
+        done, outro = story_done(state, story)
+        row = mini_node(root, 'storyline', id=story['id'], name=story['name'], position=story['position'],
+                        description=story['description'], background_texture=story_art('BACKGROUND', story),
+                        storyline_image=story_art('STORYLINE', story), name_texture=story_art('TITLE', story),
+                        completed_episodes=done, total_episodes=len(story['episodes']),
+                        outro_watched='true' if outro else 'false', outro_title=story['outro']['name'],
+                        outro_description=story['outro']['description'],
+                        outro_thumbnail=story_art('EPISODE', story, 'OUTRO'))
+        story_card(row, 'accolade_card', story['card'])
+        for number, episode in enumerate(story['episodes'], 1):
+            mini_node(row, 'episode', id=episode['id'], episode_number=number, name=episode['name'],
+                      description=episode['description'], image=story_art('EPISODE', story, number),
+                      video=episode['video'])
+    return envelope(mini_xml(response)), 'storylines'
+
+
+def storylines_video(content, query):
+    kind = showdown_number(query.get('video_type'))
+    response = ET.Element('response')
+    if kind == 0:
+        mini_node(response, 'storyline_group', intro_mission_id=content['intro_mission_id'],
+                  intro_video=content['intro_video'])
+        return envelope(mini_xml(response)), 'storylines video'
+    story = next((s for s in content['stories'] if s['id'] == showdown_number(query.get('storyline_id'))), None)
+    if story is None:
+        return envelope(status=1, message='This story is not on the local server.'), 'refused'
+    row = mini_node(response, 'storyline', storyline_video=story['outro']['video'],
+                    outro_mission_id=story['outro_mission_id'] if kind == STORY_VIDEO_OUTRO else 0)
+    videos = ET.SubElement(row, 'episode_list')
+    for episode in story['episodes']:
+        if episode['video']:
+            mini_node(videos, 'episode', episode_video=episode['video'])
+    if kind == STORY_VIDEO_EPISODE:
+        wanted = showdown_number(query.get('episode_id'))
+        number = next((n for n, e in enumerate(story['episodes'], 1) if e['id'] == wanted), None)
+        state = load_state(migrate_team=False)
+        if number is None or number > story_done(state, story)[0] + 1:
+            return envelope(status=1, message='Watch the episodes before this one first.'), 'refused'
+        episode = story['episodes'][number - 1]
+        mini_node(row, 'current_episode', episode_number=number, current_episode_video=episode['video'])
+        # No later request says that the video ended, so opening it counts.
+        story_save(state, story=story, episode=episode)
+    return envelope(mini_xml(response)), 'storylines video'
+
+
+def storylines_advance(content, mission_id):
+    """The program's own signal after the intro and after an outro. None for other missions."""
+    story = next((s for s in content['stories'] if s['outro_mission_id'] == mission_id), None)
+    if mission_id != content['intro_mission_id'] and story is None:
+        return None
+    state = load_state(migrate_team=False)
+    if story is None:
+        story_save(state, intro=True)
+    elif story_done(state, story)[0] == len(story['episodes']):
+        story_save(state, story=story, outro=True)
+    return envelope('<response><advancement_results state_id="1"/></response>'), 'storylines watched'
+
+
+def storylines_missions(content, method, query):
+    """The Moments requests of the Storylines screen; None when they are not about Storylines."""
+    stories = {story['id']: story for story in content['stories']}
+    episodes = {e['id']: (s, e, n) for s in content['stories'] for n, e in enumerate(s['episodes'])}
+
+    def numbers(field):
+        return [showdown_number(part.strip()) for part in str(query.get(field, '')).split(',') if part.strip()]
+
+    response = ET.Element('response')
+    if method == 'get_groups_list':
+        if not STORY_OPEN.get():
+            return None
+        mini_node(response, 'SinglesMissionGroups', ids=STORY_GROUP)
+    elif method == 'view_groups':
+        if numbers('group_ids') != [STORY_GROUP]:
+            return None
+        mini_node(ET.SubElement(response, 'SinglesMissionGroups'), 'Group', id=STORY_GROUP, name='The Negro Leagues',
+                  Description='', textureLarge='', textureSmall='', unlockCriteriaInitialState=STORY_SET_STATE,
+                  unlockCriteriaType=0, unlockCriteriaDesc='', unlockCriteriaDetail='{}', TimeText='', EndDate=0)
+    elif method == 'view_sets':
+        if numbers('group_ids') != [STORY_GROUP]:
+            return None
+        parent = ET.SubElement(response, 'SinglesMissionGroup')
+        for story in content['stories']:
+            texture = story_art('STORYLINE', story)
+            mini_node(parent, 'Set', Id=story['id'], GroupId=STORY_GROUP, Name=story['name'],
+                      Description=story['description'], TextureLarge=texture, TextureSmall=texture,
+                      UnlockCriteriaInitialState=STORY_SET_STATE, UnlockCriteriaType=0,
+                      NumGames=len(story['episodes']), UnlockCriteriaDesc='', UnlockCriteriaDetail='{}',
+                      TimeText='', EndDate=0)
+    elif method == 'view_missions':
+        wanted = [stories[n] for n in dict.fromkeys(numbers('set_ids')) if n in stories]
+        if not wanted:
+            return None
+        for story in wanted:
+            parent = mini_node(response, 'SinglesMissionSet', set_id=story['id'])
+            for order, episode in enumerate(story['episodes']):
+                story_mission(parent, content, story, episode, order)
+    elif method == 'view_missions_by_ids':
+        wanted = [episodes[n] for n in dict.fromkeys(numbers('moment_ids')) if n in episodes]
+        if not wanted:
+            return None
+        parent = ET.SubElement(response, 'SinglesMissionSet')
+        for story, episode, order in wanted:
+            story_mission(parent, content, story, episode, order)
+    elif method == 'view_progress':
+        wanted = [n for n in numbers('mission_ids') if n in episodes]
+        if not wanted:
+            return None
+        state = load_state(migrate_team=False)
+        parent = ET.SubElement(response, 'SinglesMissionProgress')
+        for number in wanted:
+            story, _, order = episodes[number]
+            mini_node(parent, 'Mission', mission_id=number, games_completed=0, data=MOMENT_EMPTY_TOTALS,
+                      state=4 if order < story_done(state, story)[0] else 2)
+    elif method == 'view_situations':
+        wanted = numbers('situation_ids')
+        if wanted != [content['group_id']] and (wanted or not STORY_OPEN.get()):
+            return None
+        program_moment_situation(response, {'name': 'Storylines'}, dict(
+            id=content['group_id'], inning=1, cpu_runs=0, user_runs=0, balls=0, strikes=0, outs=0,
+            base_runners=(-1, -1, -1)))
+    elif method == 'view_teams':
+        if numbers('team_ids') != [STORY_TEAM]:
+            return None
+        return envelope(status=1, message='Episode watched, and the next one is open. '
+                                          'Playing the episodes is not possible yet.'), 'refused'
+    else:
+        return None
+    return envelope(mini_xml(response)), 'storylines missions'
+
+
+def storylines_reply(name, params):
+    content = storylines_content()
+    query = params_of(params)
+    if content is None or not isinstance(query, dict):
+        return None
+    namespace, _, method = name.rpartition('.')
+    if name == 'textures.screen':
+        if 'storyline' not in str(query.get('screen', '')).lower():
+            STORY_OPEN.set(False)
+        return None
+    if name == 'mission.advance':
+        return storylines_advance(content, showdown_number(query.get('mission_id')))
+    if namespace == 'singles_mission':
+        return storylines_missions(content, method, query)
+    if name == 'storylines_main.view':
+        STORY_OPEN.set(True)
+        # An open Moment must not answer this screen's requests.
+        PROGRAM_MOMENT_CONTEXT.set(None)
+        PROGRAM_MOMENT_LAUNCH.set(None)
+        PROGRAM_MOMENT_OPPONENT.set(None)
+        return storylines_main(content)
+    if name == 'storylines.view_progress':
+        return storylines_missions(content, 'view_progress', query)
+    if name == 'storylines_loading.view':
+        story = next((s for s in content['stories'] if s['id'] == showdown_number(query.get('storyline_id'))), None)
+        if story is None:
+            return None
+        response = ET.Element('response')
+        mini_node(response, 'storyline', loading_texture=story_art('LOADING', story),
+                  name_texture=story_art('TITLE', story))
+        return envelope(mini_xml(response)), 'storylines loading'
+    if name == 'storylines_video.view':
+        return storylines_video(content, query)
+    return None
+
+
 def showdown_start_node(state, run, query):
     index = showdown_number(query.get('node_index'))
     if not (showdown_ready(run) and showdown_terminal(run) is None
@@ -9314,13 +9617,14 @@ def card_art():
     events = event_banner_art(UPDATE_DIR)
     moments = authored_preview_art(UPDATE_DIR, moment_backgrounds(content, program_textures), 'moment', 521600,
                                    limit=MOMENT_BACKGROUND_LIMIT)
+    stories = authored_preview_art(UPDATE_DIR, story_textures(), 'storyline', 521800, limit=MOMENT_BACKGROUND_LIMIT)
     gear = equipment_faces()
     return {'entries': (players['entries'] + packs['entries'] + affinity['entries'] + conquest['entries']
                         + showdown['entries'] + gear['entries'] + program['entries'] + collections['entries']
-                        + events['entries'] + moments['entries']),
+                        + events['entries'] + moments['entries'] + stories['entries']),
             'files': ChainMap(players['files'], packs['files'], affinity['files'], conquest['files'],
                               showdown['files'], gear['files'], program['files'], collections['files'],
-                              events['files'], moments['files']),
+                              events['files'], moments['files'], stories['files']),
             'override': players['override']}
 
 
@@ -11301,10 +11605,9 @@ EMPTY_MARKET_REPLIES = {
 }
 DISABLED = (('marketplace.', 'The Community Market is not part of the local server.'),
             ('arena_tutorial.marketplace.', 'The Community Market is not part of the local server.'))
-# arena_matchups.list answered empty crashed run 93 (read at 0x18 after the reply). Storylines: on the empty
-# storylines_main.view reply the game asked the web for an empty address and crashed (read at 0x168, guest
-# offset 0xce0b0e); the mode's missions and videos are not on the local server.
-NOT_OFFERED = ('arena_matchups.', 'storylines_main.')
+# arena_matchups.list answered empty crashed run 93 (read at 0x18 after the reply). Storylines requests that
+# storylines_reply() leaves open are refused: an empty storylines_main.view reply crashed the game (0xce0b0e).
+NOT_OFFERED = ('arena_matchups.', 'storylines_main.', 'storylines_video.', 'storylines_postgame.')
 
 
 class PackDraw(NamedTuple):
@@ -13985,6 +14288,9 @@ def reply_body(name, mode, params='', game_data=None):
                 return envelope('<response/>'), 'DD PvP: pairing owns settlement'
         except (ValueError, struct.error):
             pass
+    storylines = storylines_reply(name, params)
+    if storylines is not None:
+        return storylines
     conquest = conquest_reply(name, params, game_data)
     if conquest is not None:
         return conquest
