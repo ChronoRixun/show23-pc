@@ -11446,14 +11446,10 @@ def pack_featured_cards(pack, imported):
     return None
 
 
-RANKED_CHOICE_POOLS = {
-    519401: ('Pennant Race', (60081, 60082, 60083)),
-    519402: ('Wild Card', (57877, 57865, 57864, 57872, 57868, 57870)),
-    519403: ('Championship Series', (58507, 58519, 58516, 58525)),
-    519404: ('World Series', (58537, 58538, 58539, 58540)),
-}
+RANKED_CHOICE_PACKS = {519401: 'Pennant Race', 519402: 'Wild Card', 519403: 'Championship Series', 519404: 'World Series'}
 
-# Ordered native edition IDs from the PS5 Forever pack previews.
+# Ordered native edition IDs from the PS5 pack previews. The rating rewards (choose 1) and the Forever program's
+# Reward Rewind packs (choose 2) show the same cards.
 RANKED_REWIND_POOLS = {
     519411: (56361, 56360, 57827, 57828, 57832, 57831, 58901, 58886, 59480,
              57615, 59477, 59501, 60059, 60217, 60567, 60443, 60749, 60746),
@@ -11471,14 +11467,13 @@ def ranked_choice_packs():
     products = {}
     textures = {519401: 'CPACK_RANKEDSEASONS_P', 519402: 'PACK_RANKEDSEASON_WC',
                 519403: 'CPACK_RANKED_CS', 519404: 'CPACK_RANKEDSEASONS_WS'}
-    for product, (division, options) in RANKED_CHOICE_POOLS.items():
+    for product, division in RANKED_CHOICE_PACKS.items():
+        pool = RANKED_REWIND_POOLS[product + 10]
         for offset, label, count in ((0, 'Reward', 1), (10, 'Reward Rewind', 2)):
             pid = product + offset
-            pool = RANKED_REWIND_POOLS.get(pid)
-            products[pid] = dict(id=pid, name=f'{division} {label}', source='base', cost=0,
-                                 texture=textures[product], description=f'Choose {count} Diamond player items.',
-                                 rounds=[{'picks': count, 'options': pool or options}],
-                                 recorded_rewind=pool is not None)
+            products[pid] = dict(id=pid, name=f'{division} {label}', source='base', cost=0, texture=textures[product],
+                                 description=f'Choose {count} Diamond player item{"s" * (count > 1)}.',
+                                 rounds=[{'picks': count, 'options': pool}], recorded_rewind=True)
     products[519415] = dict(id=519415, name='Division Series Reward Rewind', source='base', cost=0,
                             texture='CPACK_RANKED_DS', description='Choose 2 Diamond bat skins.',
                             rounds=[], ranked_bats=True)
@@ -14645,14 +14640,15 @@ class DDEvent(NamedTuple):
 
 
 # Product IDs 519501–505 are season rewind and 519511–515 are streak rewind.
-# For unread season badges the local rotation of packs is documented with Events.
+# The Events packs and all counts are from the PS5 track. The 12-win packs show no season there; except for the first
+# one, their season is a local rotation.
 EVENT_REWIND_PRODUCTS = (
     (519501, 3), (519502, 4), (519503, 2), (519504, 2), (519505, 2),
     (519512, 1), (519501, 3), (519513, 1), (519502, 4), (519514, 1),
     (519503, 2), (519515, 1), (519504, 4), (519511, 1), (519505, 2),
-    (519512, 1), (519502, 4), (519513, 1), (519501, 3), (519514, 1),
-    (519502, 4), (519515, 1), (519501, 3), (519512, 1), (519504, 4),
-    (519514, 2), (519501, 3), (519515, 1), (519502, 4), (519513, 1),
+    (519512, 1), (519502, 4), (519513, 1), (519503, 3), (519514, 1),
+    (519504, 4), (519515, 1), (519505, 3), (519512, 1), (519502, 4),
+    (519514, 2), (519503, 3), (519515, 1), (519504, 4), (519513, 1),
     (519505, 3), (519514, 2), (519504, 4), (519515, 1), (511103, 1),
     (519513, 1), (511104, 1), (519514, 3), (511105, 1), (519515, 1),
 )
@@ -15056,11 +15052,16 @@ def event_standings(data):
     return mini_xml(response)
 
 
-# Ordered native edition IDs for the five Moonshot packs with complete PS5 previews.
+# Ordered native edition IDs for the Moonshot packs with complete PS5 previews. Only 12 Wins Season 1 is missing.
 EVENT_REWIND_POOLS = {
+    519501: (56462, 56463, 56840, 56839, 57420, 57421),
+    519502: (57835, 57836, 57888, 57889, 57890, 57891, 57862, 58269,
+             58268, 58462, 58463, 58465, 58466, 58478, 58468, 58469),
+    519503: (58904, 58907, 59290, 59292, 59343, 59344, 59347, 59348, 59349, 59350),
     519504: (59483, 59864, 59895, 59897, 60009, 60011, 60074, 60075, 60188,
              60189, 60421, 60422, 60553, 60554, 60582, 60579, 60429, 60430),
     519505: (60433, 60434, 60766, 60761, 60436, 60469, 60445, 60471, 60475, 60440),
+    519512: (58464, 58467, 58470),
     519513: (59160, 59291, 59345, 59346, 59351),
     519514: (59865, 59898, 60013, 60076, 60190, 60420, 60555, 60589, 60431),
     519515: (60435, 60763, 60459, 60462, 60712),
@@ -15565,9 +15566,9 @@ def settle_ranked_program(state, ranked, receipt, view, finished):
         if awards:
             deltas = apply_parallel_awards(state, awards, DD_RANKED_SUBMODE, view['match_id'])
             units['pxp'] = units.get('pxp', 0) + sum(deltas.values())
-            for pack, (_, options) in RANKED_CHOICE_POOLS.items():
+            for pack in RANKED_CHOICE_PACKS:
                 key = f'pxp_{pack}'
-                pool = [card for item in options if (card := card_by_id(item)) is not None]
+                pool = [card for item in RANKED_REWIND_POOLS[pack + 10] if (card := card_by_id(item)) is not None]
                 units[key] = units.get(key, 0) + sum(deltas.get(card['uuid'], 0) for card in pool)
     total = sum((units.get(key, 0) // goal if repeatable else int(units.get(key, 0) >= goal)) * points
                 for _, missions, repeatable in RANKED_MISSIONS for key, _, goal, points in missions)
