@@ -210,7 +210,8 @@ int main(int argc, char **argv) {
     CHECK(!save_umount(&mounted.point) && !game_reads("SETT01") && save_file_told("/savedata9/SAVE_000.dat", SAVE_FILE_ASK) == 0);
 
     /* Fine at first, not read later: a loaded career stays open, settings and ballplayers close. */
-    const struct { const char *name; int open; } later[] = {{"CARR01", 1}, {"FRAN01", 1}, {"MTO01", 1}, {"SETT02", 0}, {"CBP01", 0}, {"AUDIO01", 0}};
+    const struct { const char *name; int open; } later[] = {{"CARR01", 1}, {"FRAN01", 1}, {"MTO01", 1}, {"SETT02", 0}, {"CBP01", 0}, {"AUDIO01", 0},
+                                                              {"CTEAM01", 0}, {"MYCARR1", 0}};
     for (size_t i = 0; i < sizeof(later) / sizeof(*later); ++i) {
         char inside[64], other[940];
         CHECK(mount_save(later[i].name, MODE_CREATE2, &mounted) == 0 && !save_umount(&mounted.point));
