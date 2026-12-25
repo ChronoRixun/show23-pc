@@ -118,6 +118,31 @@ static int valid_name(const char *name, size_t max) {
     for (size_t i=0;i<n;++i) if (name[i]=='/' || name[i]=='\\' || (name[i]=='.' && (i==0 || name[i-1]=='.'))) return 0;
     return 1;
 }
+/* The first time another program holds a file, the engine waits a second for it, and the picture can stand still
+ * for that long. If it was no use, it only looks twice from then on, until the file can be used again: a save that
+ * is locked for good must not stop the game over and over. */
+static uint64_t given_up[64];
+static pthread_mutex_t given_up_lock=PTHREAD_MUTEX_INITIALIZER;
+static uint64_t *given_up_slot(const char *path, uint64_t *key) {
+    *key=UINT64_C(14695981039346656037);
+    for (;*path;++path) *key=(*key^(unsigned char)*path)*UINT64_C(1099511628211);
+    *key|=1; /* 0 is a free place */
+    return &given_up[(*key>>32)%64];
+}
+static int patience(const char *path) {
+    uint64_t key; pthread_mutex_lock(&given_up_lock);
+    int tries=*given_up_slot(path,&key)==key ? 2 : HOST_TRIES;
+    pthread_mutex_unlock(&given_up_lock);
+    return tries;
+}
+/* Passes failed on. */
+static int remember(const char *path, int failed) {
+    uint64_t key; pthread_mutex_lock(&given_up_lock);
+    uint64_t *slot=given_up_slot(path,&key);
+    if (failed) *slot=key; else if (*slot==key) *slot=0;
+    pthread_mutex_unlock(&given_up_lock);
+    return failed;
+}
 /* Beside and renamed into place: a full disk or a power cut leaves the old title, not an empty one. */
 static void write_param(const char *meta, const Param *p) {
     char path[700], temp[720];
@@ -129,7 +154,7 @@ static void write_param(const char *meta, const Param *p) {
     if (f) {
         if (fwrite(&copy,sizeof(copy),1,f)!=1 || fflush(f) || fsync(fileno(f))) failed=1;
         if (fclose(f)) failed=1;
-        if (!failed && host_rename(temp,path)) failed=1;
+        if (!failed && remember(path,host_rename(temp,path,patience(path)))) failed=1;
         if (failed) remove(temp);
     }
     if (failed) printf("Runtime: the title of a save could NOT be written, the old one stays\n");
@@ -138,14 +163,14 @@ static void write_param(const char *meta, const Param *p) {
  * would be written over it is unknown. */
 static int param_unreadable(const char *meta, Param *p) {
     char path[700]; snprintf(path,sizeof(path),"%s/param.bin",meta);
-    for (int tries=1;;++tries) {
+    for (int tries=1,most=patience(path);;++tries) {
         memset(p,0,sizeof(*p));
         FILE *f=fopen(path,"rb");
         if (f) {
             size_t n=fread(p,sizeof(*p),1,f); int failed=n!=1 && ferror(f); fclose(f);
-            if (!failed) return 0;
+            if (!failed) return 0; /* not yet known whether it can be replaced: that remembers */
         } else if (!host_presence(path)) return 0;
-        if (tries>=HOST_TRIES) return 1;
+        if (tries>=most) return remember(path,1);
         host_pause();
     }
 }
@@ -192,10 +217,10 @@ static int content_entry(void *context, const char *name, unsigned char type) {
     return failed ? EIO : 0;
 }
 static int content_unreadable(char *host) {
-    for (int tries=1;;++tries) {
+    for (int tries=1,most=patience(host);;++tries) {
         int error=dir_list(host,content_entry,host);
-        if (!error || error==ENOENT) return 0;
-        if (tries>=HOST_TRIES) return error;
+        if (!error || error==ENOENT) return remember(host,0);
+        if (tries>=most) return remember(host,error);
         host_pause();
     }
 }
@@ -331,7 +356,7 @@ static ABI int32_t save_delete(const Delete *d) {
         remove_tree(gone);
         if (!host_presence(gone)) break;
     }
-    int failed=host_rename(host,gone)!=0;
+    int failed=host_rename(host,gone,HOST_TRIES)!=0;
     if (!failed) { remove_tree(gone); remove_tree(meta); }
     if (!failed) printf("Runtime: save data '%s' deleted%s\n",d->dir->data,
                         host_presence(gone) ? "; some of its files are in use and go later" : "");

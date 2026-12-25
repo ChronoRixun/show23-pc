@@ -110,6 +110,7 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     /* A virus scanner or a cloud folder holds the title for a moment only: it is written all the same. */
     at(path, sizeof(path), "SETT01.sce_sys/param.bin");
+    CHECK(save_set_param(&mounted.point, 1, "Good", 5) == 0 && title_is("SETT01", "Good"));
     const DWORD shares[] = {FILE_SHARE_READ | FILE_SHARE_WRITE, 0};
     for (int i = 0; i < 2; ++i) {
         pthread_t releaser = 0;
@@ -140,7 +141,14 @@ int main(int argc, char **argv) {
         held = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
         CHECK(held != INVALID_HANDLE_VALUE);
         CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == ERR_INTERNAL);
-        CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == ERR_INTERNAL);
+        /* It was no use to wait: the game isn't held up again. */
+        const ULONGLONG began = GetTickCount64();
+        for (int j = 0; j < 3; ++j) CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == ERR_INTERNAL);
+        CHECK(GetTickCount64() - began < 700);
+        CloseHandle(held);
+        CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !save_umount(&mounted.point));
+        held = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        CHECK(held != INVALID_HANDLE_VALUE);
         pthread_t releaser = 0;
         CHECK(!pthread_create(&releaser, NULL, release_soon, held));
         CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == 0 && mounted.status == 0 && !save_umount(&mounted.point));

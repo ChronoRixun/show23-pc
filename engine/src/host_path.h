@@ -28,18 +28,19 @@ static inline void host_pause(void) {
 #endif
 }
 /* Renames a file over another one, or a folder to a free name. 0, or -1 with everything left as it was. */
-static inline int host_rename(const char *from, const char *to) {
+static inline int host_rename(const char *from, const char *to, int most) {
 #ifdef _WIN32
     DWORD attributes = GetFileAttributesA(from), flags = MOVEFILE_WRITE_THROUGH;
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) flags |= MOVEFILE_REPLACE_EXISTING;
     for (int tries = 1; !MoveFileExA(from, to, flags); ++tries) {
         DWORD error = GetLastError();
-        if (tries >= HOST_TRIES || (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION))
+        if (tries >= most || (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION))
             return -1;
         host_pause();
     }
     return 0;
 #else
+    (void)most;
     return rename(from, to);
 #endif
 }
