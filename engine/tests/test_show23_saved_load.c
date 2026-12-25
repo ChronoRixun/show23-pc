@@ -61,6 +61,7 @@ void show23_local_login_seen(void) { abort(); }
 long compat_utc_offset(time_t t) { (void)t; abort(); }
 void compat_sleep_ns(uint64_t ns) { (void)ns; abort(); }
 int compat_remove_tree(const char *path) { (void)path; abort(); }
+int compat_errno_from_win32(unsigned long error) { (void)error; abort(); }
 _Thread_local int runtime_ndgi_open;
 int32_t *runtime_errno(void) { abort(); }
 int runtime_file_mount(const char *guest, const char *host) { (void)guest; (void)host; abort(); }
