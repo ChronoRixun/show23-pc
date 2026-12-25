@@ -41,6 +41,16 @@ static int count(const char *guest, int *folders) {
     return files_found;
 }
 
+#ifdef _WIN32
+/* Windows itself refuses to list the folder; its files can still be opened by name. */
+static int deny(const char *root, const char *folder, int on) {
+    char name[1000], command[1200];
+    snprintf(name, sizeof(name), "%s/app0/%s", root, folder);
+    for (char *p = name; *p; ++p) if (*p == '/') *p = 92; /* a backslash */
+    snprintf(command, sizeof(command), "icacls \"%s\" %s >nul", name, on ? "/deny *S-1-1-0:(RD)" : "/remove:d *S-1-1-0");
+    return system(command);
+}
+#endif
 int main(int argc, char **argv) {
     CHECK(argc == 2);
     char app0[900], user[900], path[1000];
@@ -73,6 +83,30 @@ int main(int argc, char **argv) {
 #endif
     fault_after = 0;
     CHECK(count("/data/list", &folders) == 37 && folders == 3);
+#ifdef _WIN32
+    /* A mod puts the folder "mod" in place of "sounds". Unreadable, it must not hide the game's own files; the game's
+     * own folder is an error, and one that only the mod has is not. */
+    const char *names[] = {"app0/sounds", "app0/mod", "app0/only"};
+    for (int i = 0; i < 3; ++i) { snprintf(path, sizeof(path), "%s/%s", argv[1], names[i]); CHECK(!mkdir(path, 0755)); }
+    const char *files_there[] = {"app0/sounds/a", "app0/sounds/b", "app0/mod/b", "app0/mod/c", "app0/only/d"};
+    for (int i = 0; i < 5; ++i) { snprintf(path, sizeof(path), "%s/%s", argv[1], files_there[i]); FILE *f = fopen(path, "wb"); CHECK(f && !fclose(f)); }
+    snprintf(path, sizeof(path), "%s/.manifest", argv[1]);
+    FILE *manifest = fopen(path, "wb");
+    CHECK(manifest && fputs("BBMODS1\nR\tsounds\tmod\nR\tnew\tonly\n", manifest) >= 0 && !fclose(manifest));
+    char setting[1100];
+    snprintf(setting, sizeof(setting), "BB_MODS_MANIFEST=%s", path);
+    CHECK(!_putenv(setting));
+    runtime_file_configure(app0, user);
+    CHECK(count("/app0/sounds", &folders) == 3 && count("/app0/new", &folders) == 1);
+    CHECK(!deny(argv[1], "mod", 1));
+    const int found = count("/app0/sounds", &folders);
+    const int64_t both = (deny(argv[1], "sounds", 1), open_folder("/app0/sounds"));
+    CHECK(!deny(argv[1], "mod", 0));
+    const int64_t own = open_folder("/app0/sounds");
+    CHECK(!deny(argv[1], "sounds", 0));
+    CHECK(found == 2 && both == -EACCES && own == -EACCES);
+    CHECK(count("/app0/sounds", &folders) == 3);
+#endif
     fprintf(stderr, "folder listing: all checks passed\n");
     return 0;
 }

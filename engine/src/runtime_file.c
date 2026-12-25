@@ -671,11 +671,30 @@ static size_t listing_find(const Listing *listing,const char *name,size_t length
     return i;
 }
 
-static void merge_stock_listing(Listing *listing,const char *guest,const ModView *view) {
+static void unlisted(const char *guest,const char *result) {
+    static atomic_uint lines;
+    if (atomic_fetch_add(&lines,1)<100) printf("Runtime: the folder %s could NOT be listed (%s)%s\n",guest,strerror(errno),result);
+}
+/* A folder a mod puts in place of the game's: if it can't be read, the game's own files are still listed. */
+static Listing *list_view(const char *guest,const char *path,const ModView *view) {
+    Listing *l=list_directory(path,view->redirected);
+    if (l) return l;
+    int error=errno;
+    unlisted(guest,view->redirected ? ": the mod's files are missing in it" : "");
+    if (view->redirected && (l=calloc(1,sizeof(*l)))) { listing_add(l,".",1,4); listing_add(l,"..",2,4); }
+    errno=error;
+    return l;
+}
+/* An error if the game's own folder is there and can't be read. */
+static int merge_stock_listing(Listing *listing,const char *guest,const ModView *view) {
     char host[1024];
-    if (translate(guest,host,sizeof(host))) return;
+    if (translate(guest,host,sizeof(host))) return 0;
     Listing *stock=list_directory(host,0);
-    if (!stock) return;
+    if (!stock) {
+        if (errno==ENOENT || errno==ENOTDIR) return 0; /* the mod adds this folder */
+        unlisted(guest,"");
+        return EACCES;
+    }
     for (size_t i=0;i<stock->count;++i) {
         const char *name=stock->names+stock->offsets[i];
         const size_t length=strlen(name);
@@ -688,11 +707,13 @@ static void merge_stock_listing(Listing *listing,const char *guest,const ModView
         if (!read_path(child,host,sizeof(host),&next)) listing_add(listing,name,length,stock->types[i]);
     }
     free_listing(stock);
+    return 0;
 }
 
-static void merge_mod_listing(Listing *listing,const char *guest,const ModView *view) {
-    if (!view->active) return;
-    if (view->redirected) merge_stock_listing(listing,guest,view);
+static int merge_mod_listing(Listing *listing,const char *guest,const ModView *view) {
+    if (!view->active) return 0;
+    int error=view->redirected ? merge_stock_listing(listing,guest,view) : 0;
+    if (error) return error;
     size_t n=strlen(view->relative);
     for (size_t i=view->first;i<mod_count;++i) {
         const ModRule *rule=&mod_rules[i];
@@ -709,6 +730,7 @@ static void merge_mod_listing(Listing *listing,const char *guest,const ModView *
         if (j==listing->count) listing_add(listing,child,length,type);
         else listing->types[j]=type;
     }
+    return 0;
 }
 
 /* Verify the actual descriptor selected by mount translation, then serve that
@@ -798,11 +820,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     (void)mode;
     if (!host_stat(path,&s) && S_ISDIR(s.st_mode)) {
         if (flags&3) return -EISDIR;
-        if (!(dir=list_directory(path,view.redirected))) {
-            static atomic_uint lines;
-            if (atomic_fetch_add(&lines,1)<100) printf("Runtime: the folder %s could NOT be listed (%s)\n",guest,strerror(errno));
-            return -EACCES;
-        }
+        if (!(dir=list_view(guest,path,&view))) return -EACCES;
     } else if (flags&0x20000) {
         e=errno==ENOENT ? host_presence(path)<0 ? EACCES : ENOENT : ENOTDIR;
         if (e==ENOENT) { ++missing; printf("Runtime: open(%s) -> not found\n",guest); }
@@ -823,10 +841,10 @@ static int64_t do_open(const char *guest,int flags,int mode) {
         if (e==ENOENT) { ++missing; printf("Runtime: open(%s) -> not found\n",guest); }
         return -e;
     }
-    if (!fstat(host,&s) && S_ISDIR(s.st_mode)) dir=list_directory(path,view.redirected);
+    if (!fstat(host,&s) && S_ISDIR(s.st_mode)) dir=list_view(guest,path,&view);
 #endif
     }
-    if (dir) merge_mod_listing(dir,guest,&view);
+    if (dir && merge_mod_listing(dir,guest,&view)) { free_listing(dir); if (host>=0) close(host); return -EACCES; }
     unsigned char *frontend = load_show23_frontend(guest, host, &s);
     pthread_mutex_lock(&lock);
     int fd=-1;
