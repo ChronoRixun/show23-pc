@@ -25,5 +25,7 @@ enum class MetaState { Usable, Other, Damaged };
 MetaState LoadShaderMeta(std::vector<u8>&& blob, u64 perm_hash, Shader::Info& info,
                          std::optional<Shader::Gcn::FetchShaderData>& fetch_shader_data,
                          Shader::StageSpecialization& spec, size_t& perm_idx, CacheCheck::Sum& binary);
+/// The same for a stored pipeline key; name is its file's, without the extension.
+MetaState CheckPipelineKey(std::vector<u8> data, const std::string& name);
 
 } // namespace Vulkan

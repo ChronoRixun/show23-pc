@@ -362,7 +362,41 @@ struct StoredPipeline {
     std::unique_ptr<ComputePipeline> cpipeline;
 };
 
+/// One stored pipeline key. version stays 0 for a file of a newer engine.
+MetaState ReadKey(std::vector<u8> data, const std::string& name, StoredPipeline& entry, u32& version) {
+    CacheCheck::Seal seal{};
+    const auto found = CacheCheck::TakeSeal(data, seal);
+    if (found == CacheCheck::Found::Damaged) {
+        return MetaState::Damaged;
+    }
+    if (found == CacheCheck::Found::Newer) {
+        return MetaState::Other;
+    }
+    Serialization::Archive ar{std::move(data)};
+    Serialization::Reader pldata{ar};
+    pldata.Read(version);
+    if (version != Serialization::PipelineKeyVersion) {
+        // Zeros from the start are no version at all.
+        return version ? MetaState::Other : MetaState::Damaged;
+    }
+    u32 is_compute{};
+    pldata.Read(is_compute);
+    entry.compute = is_compute != 0;
+    const bool whole = entry.compute ? entry.ckey.Deserialize(ar) && entry.csdata.Deserialize(ar)
+                                     : entry.gkey.Deserialize(ar) && entry.gsdata.Deserialize(ar);
+    // A key ends exactly with its last value; bytes behind it are a seal that was lost. Its file is named after it.
+    const auto expected_name = entry.compute
+                                   ? fmt::format("c_{:#018x}", entry.ckey.value)
+                                   : fmt::format("g_{:#018x}", std::hash<GraphicsPipelineKey>{}(entry.gkey));
+    return whole && is_compute <= 1 && ar.IsEoS() && name == expected_name ? MetaState::Usable : MetaState::Damaged;
+}
 } // namespace
+
+MetaState CheckPipelineKey(std::vector<u8> data, const std::string& name) {
+    StoredPipeline entry;
+    u32 version{};
+    return ReadKey(std::move(data), name, entry, version);
+}
 
 void PipelineCache::StartWarmUp() {
     if (!EmulatorSettings.IsPipelineCacheEnabled()) {
@@ -482,40 +516,16 @@ void PipelineCache::WarmUpThread() {
         if (data.empty()) {
             return;
         }
-        CacheCheck::Seal seal{};
-        const auto found = CacheCheck::TakeSeal(data, seal);
-        if (found == CacheCheck::Found::Damaged) {
-            drop(Storage::BlobType::PipelineKey, names[i], ".key");
-            return;
-        }
-        if (found == CacheCheck::Found::Newer) {
-            return;
-        }
-        Serialization::Archive ar{std::move(data)};
-        Serialization::Reader pldata{ar};
         u32 version{};
-        pldata.Read(version);
-        if (version != Serialization::PipelineKeyVersion) {
+        const auto state = ReadKey(std::move(data), names[i], stored[i], version);
+        if (state == MetaState::Damaged) {
+            drop(Storage::BlobType::PipelineKey, names[i], ".key");
+        } else if (state == MetaState::Other && version && version != Serialization::PipelineKeyVersion) {
             // A key of an older cache layout can never load again: drop it.
             std::error_code ec;
             std::filesystem::remove(db.Directory() / (names[i] + ".key"), ec);
-            return;
         }
-        u32 is_compute{};
-        pldata.Read(is_compute);
-        auto& entry = stored[i];
-        entry.compute = is_compute != 0;
-        const bool whole = entry.compute ? entry.ckey.Deserialize(ar) && entry.csdata.Deserialize(ar)
-                                         : entry.gkey.Deserialize(ar) && entry.gsdata.Deserialize(ar);
-        // A key ends exactly with its last value; bytes behind it are a seal that was lost. Its file is named after it.
-        const auto expected_name = entry.compute
-                                       ? fmt::format("c_{:#018x}", entry.ckey.value)
-                                       : fmt::format("g_{:#018x}", std::hash<GraphicsPipelineKey>{}(entry.gkey));
-        if (!whole || is_compute > 1 || !ar.IsEoS() || names[i] != expected_name) {
-            drop(Storage::BlobType::PipelineKey, names[i], ".key");
-            return;
-        }
-        entry.parsed = true;
+        stored[i].parsed = state == MetaState::Usable;
     });
     const double t_keys = elapsed_ms();
 

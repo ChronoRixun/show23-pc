@@ -422,9 +422,8 @@ bool DataBase::CannotRead(BlobType type, const std::string& name) const {
     if (error) {
         return true;
     }
-    char first{};
-    std::ifstream file{path, std::ios::binary};
-    return size != 0 && !file.read(&first, 1);
+    // Asked after nothing could be loaded: whoever held it may have let go since.
+    return size != 0;
 }
 
 void DataBase::FinishPreload() {
