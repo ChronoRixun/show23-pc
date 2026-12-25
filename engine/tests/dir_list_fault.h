@@ -9,14 +9,14 @@ static int fault_seen;
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-static HANDLE fault_first(const char *pattern, WIN32_FIND_DATAA *entry) {
+static HANDLE fault_first(const WCHAR *pattern, WIN32_FIND_DATAW *entry) {
     fault_seen = 1;
     if (fault_after == 1) { SetLastError(ERROR_ACCESS_DENIED); return INVALID_HANDLE_VALUE; }
-    return FindFirstFileA(pattern, entry);
+    return FindFirstFileW(pattern, entry);
 }
-static BOOL fault_next(HANDLE find, WIN32_FIND_DATAA *entry) {
+static BOOL fault_next(HANDLE find, WIN32_FIND_DATAW *entry) {
     if (fault_after > 1 && ++fault_seen >= fault_after) { SetLastError(ERROR_CRC); return FALSE; }
-    return FindNextFileA(find, entry);
+    return FindNextFileW(find, entry);
 }
 #define DIR_LIST_FIRST(pattern, entry) fault_first(pattern, entry)
 #define DIR_LIST_NEXT(find, entry) fault_next(find, entry)

@@ -14,8 +14,8 @@
 int compat_errno_from_win32(unsigned long error);
 /* Replaced by tests/test_save_listing.c: a listing that breaks off cannot be made on a healthy drive. */
 #ifndef DIR_LIST_FIRST
-#define DIR_LIST_FIRST(pattern, entry) FindFirstFileA(pattern, entry)
-#define DIR_LIST_NEXT(find, entry) FindNextFileA(find, entry)
+#define DIR_LIST_FIRST(pattern, entry) FindFirstFileW(pattern, entry)
+#define DIR_LIST_NEXT(find, entry) FindNextFileW(find, entry)
 #endif
 #else
 #include <dirent.h>
@@ -34,11 +34,15 @@ typedef int (*DirListEntry)(void *context, const char *name, unsigned char type)
  * folder is there but could not be read, or not to its end. */
 static inline int dir_list(const char *path, DirListEntry entry, void *context) {
 #ifdef _WIN32
+    /* The wide functions: the others end the listing with an error at a name that needs more than 259 bytes in
+     * UTF-8, 87 Korean or Japanese characters. One such name must not hide everything else. */
     char pattern[1400];
     int length = snprintf(pattern, sizeof(pattern), "%s/*", path);
     if (length < 0 || (size_t)length >= sizeof(pattern)) return ENAMETOOLONG;
-    WIN32_FIND_DATAA found;
-    HANDLE find = DIR_LIST_FIRST(pattern, &found);
+    WCHAR wide[1400];
+    if (!MultiByteToWideChar(CP_UTF8, 0, pattern, -1, wide, 1400)) return EIO;
+    WIN32_FIND_DATAW found;
+    HANDLE find = DIR_LIST_FIRST(wide, &found);
     if (find == INVALID_HANDLE_VALUE) {
         DWORD error = GetLastError();
         if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return ENOENT;
@@ -48,9 +52,11 @@ static inline int dir_list(const char *path, DirListEntry entry, void *context) 
     }
     int result = 0;
     do {
-        result = entry(context, found.cFileName, 0);
+        char name[MAX_PATH * 3 + 1];
+        if (!WideCharToMultiByte(CP_UTF8, 0, found.cFileName, -1, name, sizeof(name), NULL, NULL)) { result = EIO; break; }
+        result = entry(context, name, 0);
     } while (!result && DIR_LIST_NEXT(find, &found));
-    if (!result) {
+    if (!result) { /* DIR_LIST_NEXT said no */
         DWORD error = GetLastError();
         if (error != ERROR_NO_MORE_FILES) {
             result = compat_errno_from_win32(error);

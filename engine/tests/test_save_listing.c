@@ -123,9 +123,37 @@ int main(int argc, char **argv) {
     capture();
     snprintf(gone.data, sizeof(gone.data), "CAREER3");
     CHECK(save_delete(&request) == 0);
-    CHECK(captured("'CAREER3' could NOT be deleted completely") && !captured("'CAREER3' deleted"));
+    CHECK(captured("'CAREER3' could NOT be deleted") && !captured("'CAREER3' deleted"));
     CloseHandle(held);
+    CHECK(GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES); /* whole, not half */
     CHECK(search("CAREER3") == 0 && result.hits == 1 && !strcmp(params[0].title, "Third")); /* still named */
+
+    /* A name of 100 Korean characters, 300 bytes: passed over, and it hides nothing. */
+    WCHAR wide[1200], at_end[] = L"/";
+    char base[900]; path_of(base, sizeof(base), "");
+    CHECK(MultiByteToWideChar(CP_UTF8, 0, base, -1, wide, 900));
+    wcscat(wide, at_end);
+    size_t n = wcslen(wide);
+    for (int i = 0; i < 100; ++i) wide[n + i] = 0xAC00;
+    wide[n + 100] = 0;
+    CHECK(CreateDirectoryW(wide, NULL));
+    CHECK(search("%") == 0 && result.hits == 3);
+    CHECK(RemoveDirectoryW(wide));
+
+    /* The player moved the saves behind a junction, and what it points to is gone: no new player. */
+    char command[2400], title[900], elsewhere[900];
+    path_of(title, sizeof(title), "");
+    snprintf(elsewhere, sizeof(elsewhere), "%s/elsewhere", user_dir);
+    CHECK(MoveFileA(title, elsewhere));
+    for (char *p = title; *p; ++p) if (*p == '/') *p = '\\';
+    for (char *p = elsewhere; *p; ++p) if (*p == '/') *p = '\\';
+    snprintf(command, sizeof(command), "mklink /J \"%s\" \"%s\" >nul", title, elsewhere);
+    CHECK(!system(command) && search("%") == 0 && result.hits == 3);
+    char away[940]; snprintf(away, sizeof(away), "%s-away", elsewhere);
+    CHECK(MoveFileA(elsewhere, away));
+    capture();
+    CHECK(search("%") == ERR_INTERNAL && captured("could NOT be read"));
+    CHECK(MoveFileA(away, elsewhere) && search("%") == 0 && result.hits == 3);
 #endif
     fprintf(stderr, "save listing: all checks passed\n");
     return 0;
