@@ -441,6 +441,11 @@ target_include_directories(present-mode-test PRIVATE shim)
 target_compile_options(present-mode-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 add_test(NAME test_present_mode COMMAND present-mode-test "${CMAKE_CURRENT_BINARY_DIR}/present-mode.ini")
 
+add_executable(copy-bounds-test EXCLUDE_FROM_ALL ../tests/test_copy_bounds.cpp)
+target_include_directories(copy-bounds-test PRIVATE shadps4 ../third_party/Vulkan-Headers/include)
+target_compile_options(copy-bounds-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME test_copy_bounds COMMAND copy-bounds-test)
+
 add_executable(fsr4-guard-test EXCLUDE_FROM_ALL ../tests/test_fsr4_guard.cpp
     shim/bbport_settings.cpp)
 target_include_directories(fsr4-guard-test PRIVATE shim)
