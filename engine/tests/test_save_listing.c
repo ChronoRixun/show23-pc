@@ -138,7 +138,7 @@ int main(int argc, char **argv) {
     path_of(old, sizeof(old), ".deleted0-CAREER3/SAVE_000.dat");
     HANDLE leftover = CreateFileA(old, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
     CHECK(leftover != INVALID_HANDLE_VALUE);
-    pthread_t releaser;
+    pthread_t releaser = 0;
     held = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
     CHECK(held != INVALID_HANDLE_VALUE && !pthread_create(&releaser, NULL, release_soon, held));
     capture();
