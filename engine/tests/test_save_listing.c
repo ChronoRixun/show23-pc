@@ -60,6 +60,9 @@ static int32_t search(const char *pattern) {
     return save_search(&cond, &result);
 }
 
+#ifdef _WIN32
+static void *release_soon(void *held) { Sleep(300); CloseHandle(held); return NULL; }
+#endif
 int main(int argc, char **argv) {
     CHECK(argc == 2);
     user_dir = argv[1];
@@ -128,6 +131,22 @@ int main(int argc, char **argv) {
     CHECK(GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES); /* whole, not half */
     CHECK(search("CAREER3") == 0 && result.hits == 1 && !strcmp(params[0].title, "Third")); /* still named */
 
+    /* Held for a moment only, and something of an earlier deletion is still in use: deleted all the same. */
+    char old[940];
+    path_of(old, sizeof(old), ".deleted0-CAREER3");
+    CHECK(!mkdir(old, 0755));
+    path_of(old, sizeof(old), ".deleted0-CAREER3/SAVE_000.dat");
+    HANDLE leftover = CreateFileA(old, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
+    CHECK(leftover != INVALID_HANDLE_VALUE);
+    pthread_t releaser;
+    held = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(held != INVALID_HANDLE_VALUE && !pthread_create(&releaser, NULL, release_soon, held));
+    capture();
+    CHECK(save_delete(&request) == 0 && !pthread_join(releaser, NULL));
+    CHECK(captured("'CAREER3' deleted") && !captured("could NOT"));
+    CHECK(search("CAREER3") == 0 && result.hits == 0);
+    CloseHandle(leftover);
+
     /* A name of 100 Korean characters, 300 bytes: passed over, and it hides nothing. */
     WCHAR wide[1200], at_end[] = L"/";
     char base[900]; path_of(base, sizeof(base), "");
@@ -137,7 +156,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 100; ++i) wide[n + i] = 0xAC00;
     wide[n + 100] = 0;
     CHECK(CreateDirectoryW(wide, NULL));
-    CHECK(search("%") == 0 && result.hits == 3);
+    CHECK(search("%") == 0 && result.hits == 2);
     CHECK(RemoveDirectoryW(wide));
 
     /* The player moved the saves behind a junction, and what it points to is gone: no new player. */
@@ -148,12 +167,12 @@ int main(int argc, char **argv) {
     for (char *p = title; *p; ++p) if (*p == '/') *p = '\\';
     for (char *p = elsewhere; *p; ++p) if (*p == '/') *p = '\\';
     snprintf(command, sizeof(command), "mklink /J \"%s\" \"%s\" >nul", title, elsewhere);
-    CHECK(!system(command) && search("%") == 0 && result.hits == 3);
+    CHECK(!system(command) && search("%") == 0 && result.hits == 2);
     char away[940]; snprintf(away, sizeof(away), "%s-away", elsewhere);
     CHECK(MoveFileA(elsewhere, away));
     capture();
     CHECK(search("%") == ERR_INTERNAL && captured("could NOT be read"));
-    CHECK(MoveFileA(away, elsewhere) && search("%") == 0 && result.hits == 3);
+    CHECK(MoveFileA(away, elsewhere) && search("%") == 0 && result.hits == 2);
 #endif
     fprintf(stderr, "save listing: all checks passed\n");
     return 0;

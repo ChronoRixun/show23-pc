@@ -119,13 +119,6 @@ static int valid_name(const char *name, size_t max) {
     return 1;
 }
 /* Beside and renamed into place: a full disk or a power cut leaves the old title, not an empty one. */
-static int replace_file(const char *from, const char *to) {
-#ifdef _WIN32
-    return MoveFileExA(from,to,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH) ? 0 : -1;
-#else
-    return rename(from,to);
-#endif
-}
 static void write_param(const char *meta, const Param *p) {
     char path[700], temp[720];
     snprintf(path,sizeof(path),"%s/param.bin",meta);
@@ -136,17 +129,25 @@ static void write_param(const char *meta, const Param *p) {
     if (f) {
         if (fwrite(&copy,sizeof(copy),1,f)!=1 || fflush(f) || fsync(fileno(f))) failed=1;
         if (fclose(f)) failed=1;
-        if (!failed && replace_file(temp,path)) failed=1;
+        if (!failed && host_rename(temp,path)) failed=1;
         if (failed) remove(temp);
     }
     if (failed) printf("Runtime: the title of a save could NOT be written, the old one stays\n");
 }
-/* The title file is there but can't be opened: what would be written over it is unknown. */
-static int param_unreadable(const char *meta) {
+/* Fills p for a change of one field. 1: the title file is there but can't be read, not even after a moment; what
+ * would be written over it is unknown. */
+static int param_unreadable(const char *meta, Param *p) {
     char path[700]; snprintf(path,sizeof(path),"%s/param.bin",meta);
-    FILE *f=fopen(path,"rb");
-    if (f) { fclose(f); return 0; }
-    return host_presence(path)!=0;
+    for (int tries=1;;++tries) {
+        memset(p,0,sizeof(*p));
+        FILE *f=fopen(path,"rb");
+        if (f) {
+            size_t n=fread(p,sizeof(*p),1,f); int failed=n!=1 && ferror(f); fclose(f);
+            if (!failed) return 0;
+        } else if (!host_presence(path)) return 0;
+        if (tries>=HOST_TRIES) return 1;
+        host_pause();
+    }
 }
 static int read_param(const char *meta, Param *p) {
     char path[700]; snprintf(path,sizeof(path),"%s/param.bin",meta);
@@ -247,13 +248,13 @@ static ABI int32_t save_set_param(const MountPoint *point, uint32_t type, const 
     pthread_mutex_lock(&lock);
     int slot=slot_of(point);
     if (slot<0) { pthread_mutex_unlock(&lock); return ERR_NOT_MOUNTED; }
-    if (type && param_unreadable(slots[slot].meta)) {
+    Param p={0};
+    if (type && param_unreadable(slots[slot].meta,&p)) {
         /* One new field on top of zeros would cost the save its title. The save itself is not affected. */
         printf("Runtime: the title of a save can NOT be read and is left as it is\n");
         pthread_mutex_unlock(&lock);
         return 0;
     }
-    Param p; read_param(slots[slot].meta,&p);
     switch (type) {
     case 0: if (size<sizeof(Param)) goto bad; memcpy(&p,buffer,sizeof(p)); break;     /* ALL */
     case 1: snprintf(p.title,sizeof(p.title),"%.*s",(int)size,(const char *)buffer); break;
@@ -295,13 +296,17 @@ static ABI int32_t save_delete(const Delete *d) {
     if (stat(host,&st)) return ERR_NOT_FOUND;
     printf("Runtime: the game deletes save data '%s'\n",d->dir->data);
     /* Renamed first: that fails as a whole if a file in it is in use, instead of leaving half a save. The search
-     * passes over names with a dot at the front; what could not be removed goes with the next deletion. */
-    char gone[680];
-    snprintf(gone,sizeof(gone),"%s/.deleted-%s",base,d->dir->data);
-    remove_tree(gone);
-    int failed=rename(host,gone)!=0;
+     * passes over names with a dot at the front; what could not be removed goes with a later deletion. */
+    char gone[700];
+    for (int n=0;n<100;++n) {
+        snprintf(gone,sizeof(gone),"%s/.deleted%d-%s",base,n,d->dir->data);
+        remove_tree(gone);
+        if (!host_presence(gone)) break;
+    }
+    int failed=host_rename(host,gone)!=0;
     if (!failed) { remove_tree(gone); remove_tree(meta); }
-    if (!failed) printf("Runtime: save data '%s' deleted\n",d->dir->data);
+    if (!failed) printf("Runtime: save data '%s' deleted%s\n",d->dir->data,
+                        host_presence(gone) ? "; some of its files are in use and go later" : "");
     /* The game is still told that it worked, as before: how it takes a failure here has not been tried. */
     else printf("Runtime: save data '%s' could NOT be deleted, a file is in use or protected: it is left as it was\n",
                 d->dir->data);

@@ -804,7 +804,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
             return -EACCES;
         }
     } else if (flags&0x20000) {
-        e=errno==ENOENT ? ENOENT : ENOTDIR;
+        e=errno==ENOENT ? host_presence(path)<0 ? EACCES : ENOENT : ENOTDIR;
         if (e==ENOENT) { ++missing; printf("Runtime: open(%s) -> not found\n",guest); }
         return -e;
     } else {
