@@ -227,6 +227,31 @@ static int content_unreadable(char *host) {
         if (error==EIO || host_give_up(began,tries,most)) return remember(host,error);
     }
 }
+/* What the game knows of each save since it was started. One it could not read when it asked for it, it replaces with
+ * its own default values and writes those a little later. By then the other program may have let go of the file, and
+ * the good save would be written over after all. So it stays closed for writing until the game has read it. */
+enum { SAVE_UNKNOWN, SAVE_KNOWN, SAVE_MISSED };
+static struct { uint64_t key; int state; } known_saves[512];
+static size_t known_count;
+static int known_failed_search; /* the game was told that the folder can't be read: it knows none of the saves in it */
+static int save_state(const char *host, int set) {
+    uint64_t key=UINT64_C(14695981039346656037);
+    for (const char *p=host;*p;++p) key=(key^(unsigned char)*p)*UINT64_C(1099511628211);
+    pthread_mutex_lock(&given_up_lock);
+    size_t i=0;
+    while (i<known_count && known_saves[i].key!=key) ++i;
+    int state=i<known_count ? known_saves[i].state : known_failed_search ? SAVE_MISSED : SAVE_UNKNOWN;
+    if (set>=0) {
+        if (i==known_count && known_count<sizeof(known_saves)/sizeof(*known_saves)) known_saves[known_count++].key=key;
+        if (i<known_count) known_saves[i].state=set;
+    }
+    pthread_mutex_unlock(&given_up_lock);
+    return state;
+}
+static int32_t save_missed(const char *host) {
+    if (save_state(host,-1)!=SAVE_KNOWN) save_state(host,SAVE_MISSED); /* one it has read before it may save later */
+    return ERR_INTERNAL;
+}
 static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32_t mode, MountResult *result) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (user<0) return ERR_INVALID_USER;
@@ -240,13 +265,17 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
     int presence=host_presence(host);
     if (presence<0 || (presence && (stat(host,&st) || !S_ISDIR(st.st_mode)))) {
         printf("Runtime: save data '%s' is there but can NOT be read: the game gets an error, nothing is written\n",dir->data);
-        return ERR_INTERNAL;
+        return save_missed(host);
     }
     int exists=presence;
     if ((mode & MODE_CREATE) && exists) return ERR_EXISTS;
     if (!(mode & (MODE_CREATE|MODE_CREATE2)) && !exists) return ERR_NOT_FOUND;
     if (exists && content_unreadable(host)) {
         printf("Runtime: the content of save data '%s' can NOT be read: the game gets an error, nothing is written\n",dir->data);
+        return save_missed(host);
+    }
+    if (exists && !(mode & MODE_RDONLY) && save_state(host,-1)==SAVE_MISSED) {
+        printf("Runtime: save data '%s' can be read again, but the game has not read it: it may not write over it until it has, or until the next start\n",dir->data);
         return ERR_INTERNAL;
     }
     pthread_mutex_lock(&lock);
@@ -273,6 +302,7 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
     result->status=exists ? 0 : 1; /* CREATED */
     ++mounts_done;
     pthread_mutex_unlock(&lock);
+    save_state(host,SAVE_KNOWN);
     printf("Runtime: save data '%s' mounted at %s (%s%s)\n",dir->data,result->point.data,
            exists ? "existing" : "created",(mode & MODE_RDONLY) ? ", read-only" : "");
     return 0;
@@ -360,7 +390,7 @@ static ABI int32_t save_delete(const Delete *d) {
         if (!host_presence(gone)) break;
     }
     int failed=host_rename(host,gone,HOST_TRIES)!=0;
-    if (!failed) { remove_tree(gone); remove_tree(meta); }
+    if (!failed) { remove_tree(gone); remove_tree(meta); save_state(host,SAVE_UNKNOWN); } /* deleted on purpose: the name is free */
     if (!failed) printf("Runtime: save data '%s' deleted%s\n",d->dir->data,
                         host_presence(gone) ? "; some of its files are in use and go later" : "");
     /* The game is still told that it worked, as before: how it takes a failure here has not been tried. */
@@ -529,6 +559,9 @@ static ABI int32_t save_search(const SearchCond *cond, SearchResult *result) {
     if (error) {
         free(found.entries);
         result->hits=result->set_count=0;
+        pthread_mutex_lock(&given_up_lock);
+        known_failed_search=1;
+        pthread_mutex_unlock(&given_up_lock);
         return ERR_INTERNAL;
     }
     Entry *entries=found.entries; size_t count=found.count;

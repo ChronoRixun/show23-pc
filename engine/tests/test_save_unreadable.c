@@ -163,6 +163,57 @@ int main(int argc, char **argv) {
     }
 #endif
 
+#ifdef _WIN32
+    /* The usual case: held while the game starts, free again when the game writes its default values. The game never
+     * saw the content, so it may not write over it, until it has read it. */
+    at(path, sizeof(path), "SETT01/SAVE_000.dat");
+    for (int round = 0; round < 2; ++round) {
+        known_count = 0; /* the game is started again */
+        known_failed_search = 0;
+        if (!round) {
+            held = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+            CHECK(held != INVALID_HANDLE_VALUE);
+            CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == ERR_INTERNAL);
+            CloseHandle(held);
+        } else known_failed_search = 1; /* the whole folder could not be listed */
+        CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == ERR_INTERNAL);
+        CHECK(mount_save("SETT01", 2, &mounted) == ERR_INTERNAL);
+        CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !save_umount(&mounted.point));
+        CHECK(mount_save("SETT01", 2, &mounted) == 0 && !save_umount(&mounted.point));
+        /* A new save is the game's own from the start. */
+        char fresh[16];
+        snprintf(fresh, sizeof(fresh), "FRESH%d", round);
+        CHECK(mount_save(fresh, MODE_CREATE2, &mounted) == 0 && mounted.status == 1 && !save_umount(&mounted.point));
+        CHECK(mount_save(fresh, 2, &mounted) == 0 && !save_umount(&mounted.point));
+    }
+    /* Two saves with similar names don't close each other, and the player can delete a closed one and use its name. */
+    known_count = 0;
+    known_failed_search = 0;
+    char other[940];
+    CHECK(mount_save("SETT012", MODE_CREATE2, &mounted) == 0 && !save_umount(&mounted.point));
+    at(other, sizeof(other), "SETT012/SAVE_000.dat");
+    FILE *more = fopen(other, "wb");
+    CHECK(more && fputs("another save", more) >= 0 && !fclose(more));
+    known_count = 0;
+    held = CreateFileA(other, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(held != INVALID_HANDLE_VALUE && mount_save("SETT012", MODE_RDONLY, &mounted) == ERR_INTERNAL);
+    CloseHandle(held);
+    CHECK(mount_save("SETT012", 2, &mounted) == ERR_INTERNAL);
+    CHECK(mount_save("SETT01", 2, &mounted) == 0 && !save_umount(&mounted.point));
+    DirName closed = {"SETT012"};
+    CHECK(save_delete(&(Delete){.user = 1, .title = &(TitleId){.data = "CUSA35521", .pad = {0}}, .dir = &closed}) == 0);
+    CHECK(mount_save("SETT012", MODE_CREATE2, &mounted) == 0 && mounted.status == 1 && !save_umount(&mounted.point));
+    CHECK(mount_save("SETT012", 2, &mounted) == 0 && !save_umount(&mounted.point));
+    /* Held later on, after the game has read it: it may save again as soon as the file is free. */
+    known_count = 0;
+    known_failed_search = 0;
+    CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !save_umount(&mounted.point));
+    held = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(held != INVALID_HANDLE_VALUE && mount_save("SETT01", 2, &mounted) == ERR_INTERNAL);
+    CloseHandle(held);
+    CHECK(mount_save("SETT01", 2, &mounted) == 0 && !save_umount(&mounted.point));
+#endif
+
     /* Save memory that can't be opened keeps its content. */
     CHECK(!memory_setup(1, 4096, NULL) && !memory_set(1, "abcd", 4, 0));
 #ifdef _WIN32
