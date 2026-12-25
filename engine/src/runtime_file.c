@@ -5,6 +5,7 @@
  * Paths containing ".." components are rejected rather than normalized. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "dir_list.h"
 #include "show23_preview.h"
 #include <stdatomic.h>
 #include <stdint.h>
@@ -235,38 +236,35 @@ static void listing_add(Listing *l,const char *name,size_t length,unsigned char 
     l->bytes=needed;
 }
 static int mod_path_info(const char *path,int *directory);
-static Listing *list_directory(const char *path,int redirected) {
-    DIR *d=opendir(path);
-    if (!d) return NULL;
-    Listing *l=calloc(1,sizeof(*l));
-    struct dirent *e;
-    while (l && (e=readdir(d))) {
-        if (redirected) {
-            char child[1300]; int directory;
-            snprintf(child,sizeof(child),"%s/%s",path,e->d_name);
-            if (!strcmp(e->d_name,".") || !strcmp(e->d_name,"..")) directory=1;
-            else if (mod_path_info(child,&directory)) continue;
-            listing_add(l,e->d_name,strlen(e->d_name),directory ? 4 : 8);
-            continue;
-        }
-#ifdef _WIN32
-        /* MinGW's dirent has no d_type. */
-        char child[1100]; HostStat entry;
-        snprintf(child,sizeof(child),"%s/%s",path,e->d_name);
-        unsigned char type=host_stat(child,&entry) ? 0 : S_ISDIR(entry.st_mode) ? 4 : S_ISREG(entry.st_mode) ? 8 : 0;
-#else
-        unsigned char type=e->d_type;
-        if (type==DT_LNK || type==DT_UNKNOWN) {
-            struct stat entry;
-            if (!fstatat(dirfd(d),e->d_name,&entry,0))
-                type=S_ISDIR(entry.st_mode) ? DT_DIR : S_ISREG(entry.st_mode) ? DT_REG : type;
-        }
-        type=type==DT_DIR ? 4 : type==DT_REG ? 8 : type==DT_LNK ? 10 : 0;
-#endif
-        listing_add(l,e->d_name,strlen(e->d_name),type);
+typedef struct { Listing *listing; const char *path; int redirected; } ListContext;
+static int list_entry(void *context,const char *name,unsigned char type) {
+    const ListContext *c=context;
+    if (c->redirected) {
+        char child[1300]; int directory;
+        snprintf(child,sizeof(child),"%s/%s",c->path,name);
+        if (!strcmp(name,".") || !strcmp(name,"..")) directory=1;
+        else if (mod_path_info(child,&directory)) return 0;
+        listing_add(c->listing,name,strlen(name),directory ? 4 : 8);
+        return 0;
     }
-    closedir(d);
-    return l;
+#ifdef _WIN32
+    char child[1300]; HostStat entry;
+    snprintf(child,sizeof(child),"%s/%s",c->path,name);
+    type=host_stat(child,&entry) ? 0 : S_ISDIR(entry.st_mode) ? 4 : S_ISREG(entry.st_mode) ? 8 : 0;
+#endif
+    listing_add(c->listing,name,strlen(name),type);
+    return 0;
+}
+/* NULL if the folder can't be read to its end: a shortened list would look complete to the game. */
+static Listing *list_directory(const char *path,int redirected) {
+    Listing *l=calloc(1,sizeof(*l));
+    if (!l) return NULL;
+    ListContext context={l,path,redirected};
+    int error=dir_list(path,list_entry,&context);
+    if (!error) return l;
+    free_listing(l);
+    errno=error;
+    return NULL;
 }
 static void convert_stat(const HostStat *s,GuestStat *g) {
     memset(g,0,sizeof(*g));
@@ -799,7 +797,10 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     (void)mode;
     if (!host_stat(path,&s) && S_ISDIR(s.st_mode)) {
         if (flags&3) return -EISDIR;
-        if (!(dir=list_directory(path,view.redirected))) return -EACCES;
+        if (!(dir=list_directory(path,view.redirected))) {
+            printf("Runtime: the folder %s could NOT be listed (%s)\n",guest,strerror(errno));
+            return -EACCES;
+        }
     } else if (flags&0x20000) {
         e=errno==ENOENT ? ENOENT : ENOTDIR;
         if (e==ENOENT) { ++missing; printf("Runtime: open(%s) -> not found\n",guest); }
@@ -1098,7 +1099,13 @@ static int64_t path_op(const char *guest,int op,int mode) {
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
     int r= op==0 ? mkdir(path,mode ? mode : 0755) : op==1 ? rmdir(path) : unlink(path);
-    return r ? -errno : 0;
+    int error=r ? errno : 0;
+    if (op && !strncmp(guest,"/savedata",9)) {
+        static atomic_uint lines;
+        if (atomic_fetch_add(&lines,1)<100)
+            printf("Runtime: the game deletes %s in a save: %s\n",guest,error ? strerror(error) : "done");
+    }
+    return -error;
 }
 static int64_t do_rename(const char *from,const char *to) {
     if (game_path(from) || game_path(to)) return -EROFS;
