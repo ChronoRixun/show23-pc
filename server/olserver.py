@@ -5608,12 +5608,24 @@ def showdown_catalogue(run=None, diagnostic=None, *, authored=None):
     return mini_xml(response)
 
 
+UNTITLED_SHOWDOWN_COVERS = {'PRO_FINEST'}       # a pattern without a title, also in the 1.21 update
+
+
+def showdown_page_text(definition):
+    """(cover, description). The game shows a Showdown's name only as part of its cover picture. Most covers came
+    with the 1.21 update; without them the same stand-in is on every tile, so the text starts with the name."""
+    cover, description = authored_texture(definition['cover']), definition['description']
+    if not cover or cover in UNTITLED_SHOWDOWN_COVERS:
+        description = f"{definition['name'].removesuffix(' Showdown')}: {description}"
+    return cover or 'BKG_SHOWDOWN_BOSS', description
+
+
 def showdown_catalogue_authored(available, in_progress, run, definition):
     resumable = showdown_ready(run)
     moments = tuple(ShowdownMoment(**node) for node in definition['moments'])
-    cover = authored_texture(definition['cover']) or 'BKG_SHOWDOWN_BOSS'
+    cover, description = showdown_page_text(definition)
     showdown_catalogue_raid(in_progress if resumable else available, run, definition['id'],
-                           definition['name'], definition['description'], moments,
+                           definition['name'], description, moments,
                            include_progress=resumable, cover=cover, definition=definition)
 
 
