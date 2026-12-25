@@ -112,7 +112,7 @@ int main(int argc, char **argv) {
     at(path, sizeof(path), "SETT01.sce_sys/param.bin");
     const DWORD shares[] = {FILE_SHARE_READ | FILE_SHARE_WRITE, 0};
     for (int i = 0; i < 2; ++i) {
-        pthread_t releaser;
+        pthread_t releaser = 0;
         held = CreateFileA(path, GENERIC_READ, shares[i], NULL, OPEN_EXISTING, 0, NULL);
         CHECK(held != INVALID_HANDLE_VALUE && !pthread_create(&releaser, NULL, release_soon, held));
         save_set_param(&mounted.point, 1, i ? "Second" : "First", 7);
