@@ -5,6 +5,7 @@
  * Paths containing ".." components are rejected rather than normalized. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "host_path.h"
 #include "show23_preview.h"
 #include <stdatomic.h>
 #include <stdint.h>
@@ -1060,7 +1061,11 @@ static int64_t do_stat(const char *guest,GuestStat *out) {
     if (e) return -e;
     if (!out) return -EFAULT;
     if (view.synthetic) { synthetic_stat(out); return 0; }
-    if (host_stat(path,&s)) return -errno;
+    if (host_stat(path,&s)) {
+        /* Windows calls a file without access "not found"; the game would take it for a new one. */
+        e=errno;
+        return e==ENOENT && host_presence(path)<0 ? -EACCES : -e;
+    }
     convert_stat(&s,out); return 0;
 }
 static int64_t do_getdents(int fd,char *buffer,uint64_t size,int64_t *basep) {

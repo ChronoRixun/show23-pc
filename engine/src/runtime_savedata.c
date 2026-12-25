@@ -6,6 +6,7 @@
  * Metadata lives beside the directory so the guest's own files are untouched. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "host_path.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -116,10 +117,35 @@ static int valid_name(const char *name, size_t max) {
     for (size_t i=0;i<n;++i) if (name[i]=='/' || name[i]=='\\' || (name[i]=='.' && (i==0 || name[i-1]=='.'))) return 0;
     return 1;
 }
+/* Beside and renamed into place: a full disk or a power cut leaves the old title, not an empty one. */
+static int replace_file(const char *from, const char *to) {
+#ifdef _WIN32
+    return MoveFileExA(from,to,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH) ? 0 : -1;
+#else
+    return rename(from,to);
+#endif
+}
 static void write_param(const char *meta, const Param *p) {
+    char path[700], temp[720];
+    snprintf(path,sizeof(path),"%s/param.bin",meta);
+    snprintf(temp,sizeof(temp),"%s.tmp",path);
+    Param copy=*p; copy.mtime=time(NULL);
+    FILE *f=fopen(temp,"wb");
+    int failed=!f;
+    if (f) {
+        if (fwrite(&copy,sizeof(copy),1,f)!=1 || fflush(f) || fsync(fileno(f))) failed=1;
+        if (fclose(f)) failed=1;
+        if (!failed && replace_file(temp,path)) failed=1;
+        if (failed) remove(temp);
+    }
+    if (failed) printf("Runtime: the title of a save could NOT be written, the old one stays\n");
+}
+/* The title file is there but can't be opened: what would be written over it is unknown. */
+static int param_unreadable(const char *meta) {
     char path[700]; snprintf(path,sizeof(path),"%s/param.bin",meta);
-    FILE *f=fopen(path,"wb");
-    if (f) { Param copy=*p; copy.mtime=time(NULL); fwrite(&copy,sizeof(copy),1,f); fclose(f); }
+    FILE *f=fopen(path,"rb");
+    if (f) { fclose(f); return 0; }
+    return host_presence(path)!=0;
 }
 static int read_param(const char *meta, Param *p) {
     char path[700]; snprintf(path,sizeof(path),"%s/param.bin",meta);
@@ -154,7 +180,13 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
     snprintf(host,sizeof(host),"%s/%s",base,dir->data);
     snprintf(meta,sizeof(meta),"%s/%s.sce_sys",base,dir->data);
     struct stat st;
-    int exists=!stat(host,&st) && S_ISDIR(st.st_mode);
+    /* A save that can't be looked at is not a new one: nothing is created or written over it. */
+    int presence=host_presence(host);
+    if (presence<0 || (presence && (stat(host,&st) || !S_ISDIR(st.st_mode)))) {
+        printf("Runtime: save data '%s' is there but can NOT be read: the game gets an error, nothing is written\n",dir->data);
+        return ERR_INTERNAL;
+    }
+    int exists=presence;
     if ((mode & MODE_CREATE) && exists) return ERR_EXISTS;
     if (!(mode & (MODE_CREATE|MODE_CREATE2)) && !exists) return ERR_NOT_FOUND;
     pthread_mutex_lock(&lock);
@@ -212,6 +244,12 @@ static ABI int32_t save_set_param(const MountPoint *point, uint32_t type, const 
     pthread_mutex_lock(&lock);
     int slot=slot_of(point);
     if (slot<0) { pthread_mutex_unlock(&lock); return ERR_NOT_MOUNTED; }
+    if (type && param_unreadable(slots[slot].meta)) {
+        /* One new field on top of zeros would cost the save its title. The save itself is not affected. */
+        printf("Runtime: the title of a save can NOT be read and is left as it is\n");
+        pthread_mutex_unlock(&lock);
+        return 0;
+    }
     Param p; read_param(slots[slot].meta,&p);
     switch (type) {
     case 0: if (size<sizeof(Param)) goto bad; memcpy(&p,buffer,sizeof(p)); break;     /* ALL */
@@ -271,7 +309,8 @@ RuntimeSaveDataEntry *runtime_savedata_list(int32_t user, const char *title, con
         char host[640], meta[680];
         snprintf(host,sizeof(host),"%s/%s",base,name);
         struct stat st;
-        if (stat(host,&st) || !S_ISDIR(st.st_mode)) continue;
+        int presence=host_presence(host); /* one that can't be read stays in the list */
+        if (!presence || (presence>0 && !stat(host,&st) && !S_ISDIR(st.st_mode))) continue;
         snprintf(meta,sizeof(meta),"%s/%s.sce_sys",base,name);
         RuntimeSaveDataEntry *entry=&entries[(*found)++];
         memcpy(entry->dir,name,sizeof(entry->dir));
@@ -404,7 +443,8 @@ static ABI int32_t memory_setup(int32_t user, uint64_t size, const Param *param)
     pthread_mutex_lock(&lock);
     snprintf(memory_path,sizeof(memory_path),"%s/memory.dat",dir);
     FILE *f=fopen(memory_path,"r+b");
-    if (!f) f=fopen(memory_path,"w+b");
+    if (!f && host_presence(memory_path)) printf("Runtime: save data memory is there but can NOT be opened, it is left as it is\n");
+    else if (!f) f=fopen(memory_path,"w+b"); /* empties the file: only for a new one */
     int32_t r=ERR_INTERNAL;
     if (f) {
         fseek(f,0,SEEK_END);
