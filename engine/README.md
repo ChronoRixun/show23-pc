@@ -56,6 +56,10 @@ All changes are for MLB The Show 23 and are off for other games unless stated.
   game reserves (`emit_spirv_atomic.cpp`, `vk_rasterizer.cpp`, `show23_gfx.h`).
 - **Buffered log output.** Runtime logs redirected to a file are buffered, so logging costs the
   game far less time (`src/probe.c`).
+- **Save requests at the start.** The game can free a save data request while it still uses it, if
+  its file worker is faster than the thread that asked; it then hangs at the loading picture. The
+  engine counts the caller before the worker starts (`src/runtime_save_requests.c`, version 1.00
+  only, in memory, off with `BB_SAVE_REQUESTS=0`; test `tests/test_save_requests.c`).
 - **Program pack previews.** For game version 1.00 the engine corrects one data query in a
   private, in-memory copy of the game's front-end file after checking its size and SHA-256, so the
   choice previews of program reward packs show the right items. The file on disk is not changed

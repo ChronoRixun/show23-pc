@@ -10,6 +10,7 @@
 #include <cpuid.h>
 #include "runtime.h"
 #include "gpu/bbgpu.h"
+#include "save_requests.h"
 #ifdef _WIN32
 #include "red_zone.h"
 #endif
@@ -39,6 +40,7 @@ static char (*names)[128];
 static uint64_t import_count;
 static unsigned char *image;
 static uint64_t guest_image_size;
+static char title_serial[16], title_version[16];   /* from param.sfo */
 static size_t page_size;
 typedef struct { uint64_t base, size, init, tls_address, tls_memsz, tls_filesz, tls_module; } LinkedModule;
 static LinkedModule modules[16];
@@ -469,8 +471,11 @@ static LONG CALLBACK vectored_fault(EXCEPTION_POINTERS *info) {
         }
     }
     if (code==EXCEPTION_ACCESS_VIOLATION && record->NumberParameters>=2) {
-        /* GPU page tracking (write-protected guest pages) is resolved first. */
-        if (gpu_enabled && bbgpu_handle_fault(info,(void *)record->ExceptionInformation[1])) {
+        /* GPU page tracking (write-protected guest pages) is resolved first. Not for a jump out of
+         * the program into data: the tracker may call that handled, and it would fault forever. */
+        const int jump_into_data=record->ExceptionInformation[0]==8 &&
+            (!image || (uintptr_t)info->ContextRecord->Rip-(uintptr_t)image>=(guest_image_size ? guest_image_size : 0x20000000));
+        if (gpu_enabled && !jump_into_data && bbgpu_handle_fault(info,(void *)record->ExceptionInformation[1])) {
             red_zone_fault_handled(info->ContextRecord->Rip);
             return EXCEPTION_CONTINUE_EXECUTION;
         }
@@ -531,8 +536,12 @@ static void fault(int sig, siginfo_t *info, void *context) {
         uint64_t to = (uint64_t)*rip;
         if (sig == SIGTRAP ? cpu_patch_breakpoint(&to, to - 1) : cpu_patch_illegal(&to)) { *rip = (greg_t)to; return; }
     }
-    /* GPU page tracking (write-protected guest pages) is resolved first. */
-    if (gpu_enabled && sig == SIGSEGV && bbgpu_handle_fault(context, info->si_addr)) return;
+    /* GPU page tracking (write-protected guest pages) is resolved first. Not for a jump out of the
+     * program into data (the page fault's instruction bit), as on Windows. */
+    const greg_t *registers = ((ucontext_t *)context)->uc_mcontext.gregs;
+    const int jump_into_data = sig == SIGSEGV && (registers[REG_ERR] & 0x10) &&
+        (!image || (uintptr_t)registers[REG_RIP] - (uintptr_t)image >= (guest_image_size ? guest_image_size : 0x20000000));
+    if (gpu_enabled && sig == SIGSEGV && !jump_into_data && bbgpu_handle_fault(context, info->si_addr)) return;
     /* A speculative guest memory read (runtime_memory.c) failed: resume its recovery point. */
     if ((sig == SIGSEGV || sig == SIGBUS) && runtime_fault_recover) {
         sigjmp_buf *recover = runtime_fault_recover;
@@ -1582,6 +1591,8 @@ int main(int argc, char **argv) {
         sfo_value(sfo,"TITLE_ID",serial,sizeof(serial),NULL);
         sfo_value(sfo,"TITLE",title,sizeof(title),NULL);
         sfo_value(sfo,"APP_VER",version,sizeof(version),NULL);
+        memcpy(title_serial,serial,sizeof(title_serial));
+        memcpy(title_version,version,sizeof(title_version));
         runtime_file_set_show23_preview(serial,version);
         runtime_file_set_show23_update(serial,version);
         bbnet_configure(app0,serial,title,version);
@@ -1792,6 +1803,7 @@ int main(int argc, char **argv) {
         patch_u1_sticky(image_end);
         runtime_display_patch(image, image_end);
         patch_u2_convoy_sink(image_end);
+        save_requests_patch(image, image_end, title_serial, title_version);
     }
 #ifdef _WIN32
     printf("Guest TCB loads redirected to the TEB TLS slot: %" PRIu64 "\n", patch_tcb_loads(segments, ns));
