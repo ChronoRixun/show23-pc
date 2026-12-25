@@ -153,6 +153,13 @@ int main(int argc, char **argv) {
         CHECK(!pthread_create(&releaser, NULL, release_soon, held));
         CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == 0 && mounted.status == 0 && !save_umount(&mounted.point));
         CHECK(!pthread_join(releaser, NULL));
+        /* The file opens, but its bytes are locked. */
+        OVERLAPPED all = {0};
+        held = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        CHECK(held != INVALID_HANDLE_VALUE && LockFileEx(held, LOCKFILE_EXCLUSIVE_LOCK, 0, 100, 0, &all));
+        CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == ERR_INTERNAL);
+        CloseHandle(held);
+        CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !save_umount(&mounted.point));
     }
 #endif
 
@@ -179,6 +186,9 @@ int main(int argc, char **argv) {
 #endif
     snprintf(path, sizeof(path), "%s/really/not/there", user_dir);
     CHECK(host_presence(path) == 0 && host_presence(user_dir) == 1);
+    /* Slow tries end the waiting by time, not by number. */
+    CHECK(host_give_up(host_clock_ms() - 1100, 1, HOST_TRIES) == 1);
+    CHECK(host_give_up(host_clock_ms(), 1, HOST_TRIES) == 0 && host_give_up(host_clock_ms(), HOST_TRIES, HOST_TRIES) == 1);
     fprintf(stderr, bad ? "%d checks failed\n" : "unreadable saves: all checks passed\n", bad);
     return bad != 0;
 }

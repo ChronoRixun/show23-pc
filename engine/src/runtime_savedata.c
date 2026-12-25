@@ -163,6 +163,7 @@ static void write_param(const char *meta, const Param *p) {
  * would be written over it is unknown. */
 static int param_unreadable(const char *meta, Param *p) {
     char path[700]; snprintf(path,sizeof(path),"%s/param.bin",meta);
+    const long long began=host_clock_ms();
     for (int tries=1,most=patience(path);;++tries) {
         memset(p,0,sizeof(*p));
         FILE *f=fopen(path,"rb");
@@ -170,8 +171,7 @@ static int param_unreadable(const char *meta, Param *p) {
             size_t n=fread(p,sizeof(*p),1,f); int failed=n!=1 && ferror(f); fclose(f);
             if (!failed) return 0; /* not yet known whether it can be replaced: that remembers */
         } else if (!host_presence(path)) return 0;
-        if (tries>=most) return remember(path,1);
-        host_pause();
+        if (host_give_up(began,tries,most)) return remember(path,1);
     }
 }
 static int read_param(const char *meta, Param *p) {
@@ -211,17 +211,20 @@ static int content_entry(void *context, const char *name, unsigned char type) {
     if (!stat(path,&st) && S_ISDIR(st.st_mode)) return dir_list(path,content_entry,path);
     FILE *f=fopen(path,"rb");
     if (!f) return host_presence(path) ? EACCES : 0;
+    errno=0;
     int failed=fgetc(f)==EOF && ferror(f);
     if (!failed && !fseek(f,-1,SEEK_END)) failed=fgetc(f)==EOF && ferror(f);
+    failed=!failed ? 0 : errno==EACCES ? EACCES : EIO; /* EACCES: another program has locked this part */
     fclose(f);
-    return failed ? EIO : 0;
+    return failed;
 }
 static int content_unreadable(char *host) {
+    const long long began=host_clock_ms();
     for (int tries=1,most=patience(host);;++tries) {
         int error=dir_list(host,content_entry,host);
         if (!error || error==ENOENT) return remember(host,0);
-        if (tries>=most) return remember(host,error);
-        host_pause();
+        /* A read error does not pass by waiting. */
+        if (error==EIO || host_give_up(began,tries,most)) return remember(host,error);
     }
 }
 static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32_t mode, MountResult *result) {
