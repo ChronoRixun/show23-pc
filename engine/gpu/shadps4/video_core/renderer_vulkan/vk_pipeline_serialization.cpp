@@ -238,6 +238,11 @@ MetaState LoadShaderMeta(std::vector<u8>&& blob, u64 perm_hash, Shader::Info& in
             return MetaState::Damaged;
         }
     }
+    // RefreshFlatBuf makes the buffer this large and copies up to 16 user data registers into it, unchecked.
+    const size_t flat_size = info.srt_info.flattened_bufsize_dw;
+    if (flat_size < 16 || flat_size > 65536 || info.flattened_ud_buf.size() > flat_size) {
+        return MetaState::Damaged;
+    }
     if (binary_version != Serialization::BinaryVersionFor(info)) {
         return MetaState::Other;
     }

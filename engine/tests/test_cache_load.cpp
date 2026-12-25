@@ -54,7 +54,8 @@ int main(int argc, char** argv) {
                 if (zeros) {
                     bad.resize(blob.size());
                 }
-                if (bad == blob) {
+                // The last value is followed by four bytes of padding in files without native code.
+                if (bad == blob || (zeros && at + 4 >= blob.size() && blob.back() != 0xC3)) {
                     continue;
                 }
                 ++tried;
