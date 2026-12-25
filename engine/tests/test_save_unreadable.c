@@ -51,6 +51,9 @@ static int32_t mount_save(const char *name, uint32_t mode, MountResult *result) 
     return save_mount2(&request, result);
 }
 
+#ifdef _WIN32
+static void *release_soon(void *held) { Sleep(300); CloseHandle(held); return NULL; }
+#endif
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
     user_dir = argv[1];
@@ -103,6 +106,19 @@ int main(int argc, char **argv) {
     CHECK(title_is("SETT01", "Good"));
     at(path, sizeof(path), "SETT01.sce_sys/param.bin.tmp");
     CHECK(GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES);
+#endif
+#ifdef _WIN32
+    /* A virus scanner or a cloud folder holds the title for a moment only: it is written all the same. */
+    at(path, sizeof(path), "SETT01.sce_sys/param.bin");
+    const DWORD shares[] = {FILE_SHARE_READ | FILE_SHARE_WRITE, 0};
+    for (int i = 0; i < 2; ++i) {
+        pthread_t releaser;
+        held = CreateFileA(path, GENERIC_READ, shares[i], NULL, OPEN_EXISTING, 0, NULL);
+        CHECK(held != INVALID_HANDLE_VALUE && !pthread_create(&releaser, NULL, release_soon, held));
+        save_set_param(&mounted.point, 1, i ? "Second" : "First", 7);
+        CHECK(!pthread_join(releaser, NULL) && title_is("SETT01", i ? "Second" : "First"));
+    }
+    CHECK(host_presence("C:/what?/name") == 0);
 #endif
     CHECK(save_set_param(&mounted.point, 1, "Other", 6) == 0 && title_is("SETT01", "Other"));
     CHECK(!save_umount(&mounted.point));
