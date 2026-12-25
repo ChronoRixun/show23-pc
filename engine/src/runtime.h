@@ -60,8 +60,9 @@ void runtime_file_set_show23_preview(const char *serial, const char *version);
 void runtime_file_set_show23_update(const char *serial, const char *version);
 int runtime_file_mount(const char *guest, const char *host);
 void runtime_file_unmount(const char *guest);
-/* The save data library hears what becomes of the files in a mounted save, and may refuse to have one written. */
-enum { SAVE_FILE_READ, SAVE_FILE_NOT_READ, SAVE_FILE_WRITE };
+/* The save data library is asked before a file in a mounted save is opened, written or deleted (1 refuses), and hears
+ * when one could not be read. */
+enum { SAVE_FILE_ASK, SAVE_FILE_NOT_READ };
 typedef int (*RuntimeSaveWatch)(const char *guest, int what); /* 0: go on */
 void runtime_file_watch_saves(RuntimeSaveWatch watch);
 int runtime_file_translate(const char *guest, char *out, size_t size);
