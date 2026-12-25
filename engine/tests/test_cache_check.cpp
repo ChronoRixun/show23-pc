@@ -53,15 +53,15 @@ int main() {
         assert(TakeSeal(blob, seal) != Found::Sealed || !changed);
     }
 
-    // SPIR-V: header, then instructions of 2, 1 and 4 words.
-    const std::vector<u32> spirv{0x07230203, 0x10600, 0, 9, 0, (2u << 16) | 17, 1, 1u << 16, (4u << 16) | 71, 3, 4, 5};
+    // SPIR-V: header, then instructions of 2, 4 and 5 words, and the end of the function.
+    const std::vector<u32> spirv{0x07230203, 0x10600, 0, 9, 0, (2u << 16) | 17, 1, (4u << 16) | 71, 3, 4, 5,
+                                 (5u << 16) | 54, 6, 7, 0, 8, (1u << 16) | 56};
     assert(SpirvComplete(spirv));
     for (size_t length = 0; length < spirv.size(); ++length) {
-        const bool at_boundary = length == 7 || length == 8; // a cut between two instructions needs the sum
-        assert(SpirvComplete({spirv.data(), length}) == at_boundary);
+        assert(!SpirvComplete({spirv.data(), length})); // also between two instructions
         auto zeroed = spirv;
         std::fill(zeroed.begin() + length, zeroed.end(), 0);
-        assert(!SpirvComplete(zeroed) || length > 8);
+        assert(!SpirvComplete(zeroed));
     }
 
     // The driver's cache: at every point of a save the pair on the drive matches.

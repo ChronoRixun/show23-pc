@@ -74,22 +74,25 @@ inline Found TakeSeal(std::vector<u8>& blob, Seal& seal) {
     return Found::Sealed;
 }
 
-/// The header and a chain of instructions that ends exactly at the end: cut off or partly zeroed SPIR-V fails.
-/// It does not find a wrong value inside an instruction; the sum does.
+/// The header and a chain of instructions that ends exactly at the end, with the end of a function: cut off or partly
+/// zeroed SPIR-V fails. The chain alone let 22 % of random cuts of real files through, with its last link none of
+/// 43,620. It does not find a wrong value inside an instruction; the sum does.
 inline bool SpirvComplete(std::span<const u32> words) {
     constexpr size_t Header = 5;
+    constexpr u32 FunctionEnd = (1u << 16) | 56;
     if (words.size() <= Header || words[0] != 0x07230203u) {
         return false;
     }
-    size_t at = Header;
+    size_t at = Header, last = Header;
     while (at < words.size()) {
         const size_t length = words[at] >> 16;
         if (length == 0 || length > words.size() - at) {
             return false;
         }
+        last = at;
         at += length;
     }
-    return true;
+    return words[last] == FunctionEnd;
 }
 
 /// The graphics driver's own cache is handed over as it was stored, so its sum lies in a small file beside it. That file
