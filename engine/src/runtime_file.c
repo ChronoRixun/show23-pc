@@ -67,8 +67,7 @@ typedef struct {
     _Atomic(unsigned char *) frontend;
     char *uniform_path;
     atomic_int uniform_written;
-    atomic_int in_save; /* decided when it is opened. 1: a file of a save, 2: all of its content has arrived, 0: any other file */
-    int64_t save_got; /* how far a file of a save has been read, from its start on without a gap */
+    int in_save; /* a file of a save: decided once, when it is opened */
 } File;
 typedef struct { char guest[64]; char host[512]; } Mount;
 static File files[MAX_FILES];
@@ -876,8 +875,7 @@ static int64_t open_file(const char *guest,int flags,int mode) {
     f->uniform_path = host >= 0 && (flags & 3) && runtime_show23_is_uniform_cache(guest)
         ? strdup(path) : NULL;
     atomic_store(&f->uniform_written, 0);
-    atomic_store(&f->in_save, !strncmp(guest,"/savedata",9));
-    f->save_got = 0;
+    f->in_save = !strncmp(guest,"/savedata",9);
     ++opens;
     pthread_mutex_unlock(&lock);
     if (audio_trace() && strstr(guest,"sound")) printf("Audio trace: open(%s) -> fd %d, %lld bytes\n",guest,fd,(long long)s.st_size);
@@ -899,13 +897,6 @@ static int64_t do_close(int fd) {
     pthread_mutex_lock(&lock);
     File *f=get(fd);
     if (!f) { pthread_mutex_unlock(&lock); return -EBADF; }
-    if (atomic_load(&f->in_save) && f->save_got>0 && f->host>=0) { /* the line above it names the save */
-        static unsigned lines;
-        HostStat s;
-        if (lines++<100 && !host_fstat(f->host,&s))
-            printf("Runtime: the game has read %s of %s: %lld of %lld bytes\n",atomic_load(&f->in_save)==2 ? "all" : "ONLY A PART",
-                   f->path,(long long)f->save_got,(long long)s.st_size);
-    }
     if (f->host>=0 && !close(f->host) && f->uniform_path && atomic_load(&f->uniform_written))
         runtime_show23_stamp_uniform_cache(f->uniform_path);
     free(f->uniform_path);
@@ -987,22 +978,16 @@ static ssize_t read_full(int h,void *buffer,uint64_t size,int64_t offset) {
 #endif
 /* Only the patched asset takes the file table lock. It serializes sequential
  * reads with seeks and keeps the snapshot alive while copying into guest memory. */
-/* A part of a save is not the save: only when all of a file has arrived, without a gap, does the game know it. */
-static void save_read(File *f, int h, ssize_t n, int64_t offset) {
+/* A read that fails, or that breaks off although the file goes on, leaves the game without the content. */
+static void save_check(const File *f, int h, ssize_t n, uint64_t size, int64_t offset) {
     const int error = errno;
-    if (n < 0) {
-        f->save_got = 0;
-        atomic_store(&f->in_save, 1);
-        save_event(f->path, SAVE_FILE_NOT_READ);
-    } else {
+    int failed = n < 0;
+    if (!failed && (uint64_t)n < size) {
         HostStat s;
-        const int64_t start = offset >= 0 ? offset : host_lseek(h, 0, SEEK_CUR) - n;
-        if (start >= 0 && start <= f->save_got && start + n > f->save_got) f->save_got = start + n;
-        if (!host_fstat(h, &s) && f->save_got >= s.st_size) {
-            atomic_store(&f->in_save, 2);
-            save_event(f->path, SAVE_FILE_READ);
-        }
+        const int64_t end = offset >= 0 ? offset + n : host_lseek(h, 0, SEEK_CUR);
+        failed = end >= 0 && !host_fstat(h, &s) && end < s.st_size;
     }
+    if (failed) save_event(f->path, SAVE_FILE_NOT_READ);
     errno = error;
 }
 static ssize_t read_file(int fd, void *buffer, uint64_t size, int64_t offset) {
@@ -1032,28 +1017,19 @@ static ssize_t read_file(int fd, void *buffer, uint64_t size, int64_t offset) {
     int h = host_fd(fd);
     if (h < 0) { errno = EBADF; return -1; }
     const ssize_t n = read_full(h, buffer, size, offset);
-    /* 0 bytes, the end of a file or an empty one, say nothing about whether it can be read. */
-    if (n && fd >= 3 && fd < MAX_FILES) {
-        const int in_save = atomic_load_explicit(&files[fd].in_save, memory_order_relaxed);
-        if (in_save && (n < 0 || in_save == 1)) save_read(&files[fd], h, n, offset);
-    }
+    if (fd >= 3 && fd < MAX_FILES && files[fd].in_save) save_check(&files[fd], h, n, size, offset);
     return n;
 }
 
 static int64_t do_open(const char *guest,int flags,int mode) {
-    const int writes_it=flags & (3|0x200|0x400);
-    if (writes_it && save_event(guest,SAVE_FILE_WRITE)) return -EACCES;
+    if (strncmp(guest,"/savedata",9)) return open_file(guest,flags,mode);
+    if (save_event(guest,SAVE_FILE_ASK)) return -EACCES;
     int64_t fd=open_file(guest,flags,mode);
-    if (strncmp(guest,"/savedata",9)) return fd;
-    if ((flags&3)==2) {
-        static atomic_uint lines;
-        if (atomic_fetch_add(&lines,1)<20) printf("Runtime: the game opens %s for reading and writing in one\n",guest);
-    }
     /* Not there is an answer, too. Anything else means that the game does not get to see the content, unless it only
      * wants to write. Another program often holds a file for a moment only. */
     const long long began=host_clock_ms();
     for (int tries=1;fd<0 && fd!=-ENOENT && (flags&3)!=1;++tries) {
-        int64_t readable=writes_it ? open_file(guest,0,0) : fd;
+        int64_t readable=flags&(3|0x200|0x400) ? open_file(guest,0,0) : fd;
         if (readable>=0) { do_close((int)readable); break; } /* it can be read, only not written */
         if (host_give_up(began,tries,HOST_TRIES)) { save_event(guest,SAVE_FILE_NOT_READ); break; }
         fd=open_file(guest,flags,mode);
@@ -1062,8 +1038,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
 }
 /* A file that was open for writing before a read of its save failed. */
 static int save_closed(int fd) {
-    return fd>=3 && fd<MAX_FILES && atomic_load_explicit(&files[fd].in_save,memory_order_relaxed) && files[fd].used &&
-           save_event(files[fd].path,SAVE_FILE_WRITE);
+    return fd>=3 && fd<MAX_FILES && files[fd].in_save && files[fd].used && save_event(files[fd].path,SAVE_FILE_ASK);
 }
 static int64_t do_read(int fd,void *buffer,uint64_t size) {
     ssize_t n=read_file(fd,buffer,size,-1);
@@ -1192,7 +1167,7 @@ static int64_t path_op(const char *guest,int op,int mode) {
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
-    if (op && save_event(guest,SAVE_FILE_WRITE)) return -EACCES;
+    if (op && save_event(guest,SAVE_FILE_ASK)) return -EACCES;
     int r= op==0 ? mkdir(path,mode ? mode : 0755) : op==1 ? rmdir(path) : unlink(path);
     int error=r ? errno : 0;
     if (op && !strncmp(guest,"/savedata",9)) {
@@ -1204,7 +1179,7 @@ static int64_t path_op(const char *guest,int op,int mode) {
 }
 static int64_t do_rename(const char *from,const char *to) {
     if (game_path(from) || game_path(to)) return -EROFS;
-    if (save_event(from,SAVE_FILE_WRITE) || save_event(to,SAVE_FILE_WRITE)) return -EACCES;
+    if (save_event(from,SAVE_FILE_ASK) || save_event(to,SAVE_FILE_ASK)) return -EACCES;
     char a[1024],b[1024];
     int e=translate(from,a,sizeof(a));
     if (!e) e=translate(to,b,sizeof(b));
@@ -1228,7 +1203,7 @@ static int64_t do_ftruncate(int fd,int64_t length) {
 }
 static int64_t do_truncate(const char *guest,int64_t length) {
     if (game_path(guest)) return -EROFS;
-    if (save_event(guest,SAVE_FILE_WRITE)) return -EACCES;
+    if (save_event(guest,SAVE_FILE_ASK)) return -EACCES;
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
