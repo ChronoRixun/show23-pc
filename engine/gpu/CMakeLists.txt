@@ -446,6 +446,17 @@ target_include_directories(present-mode-test PRIVATE shim)
 target_compile_options(present-mode-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 add_test(NAME test_present_mode COMMAND present-mode-test "${CMAKE_CURRENT_BINARY_DIR}/present-mode.ini")
 
+# tests/fake: an assertion ends the test with a message instead of pulling in the engine's log.
+add_executable(serdes-test EXCLUDE_FROM_ALL ../tests/test_serdes.cpp)
+target_include_directories(serdes-test BEFORE PRIVATE ../tests/fake shadps4)
+target_compile_options(serdes-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME test_serdes COMMAND serdes-test)
+add_executable(cache-check-test EXCLUDE_FROM_ALL ../tests/test_cache_check.cpp)
+target_include_directories(cache-check-test BEFORE PRIVATE ../tests/fake shadps4)
+target_compile_options(cache-check-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(cache-check-test PRIVATE PkgConfig::XXHASH)
+add_test(NAME test_cache_check COMMAND cache-check-test)
+
 add_executable(copy-bounds-test EXCLUDE_FROM_ALL ../tests/test_copy_bounds.cpp)
 target_include_directories(copy-bounds-test PRIVATE shadps4 ../third_party/Vulkan-Headers/include)
 target_compile_options(copy-bounds-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)

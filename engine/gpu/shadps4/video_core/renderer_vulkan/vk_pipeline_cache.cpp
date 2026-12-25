@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <condition_variable>
 #include <cstring>
@@ -431,6 +432,18 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
                              "Driver pipeline cache is from another GPU or driver version: not used");
                     initial_data.clear();
                 }
+                if (!initial_data.empty()) {
+                    driver_cache_sum = CacheCheck::SumOf(initial_data.data(), initial_data.size());
+                    CacheCheck::DriverSums sums{.magic = 0};
+                    std::ifstream sum_file{DriverSumPath(), std::ios::binary};
+                    if (sum_file.read(reinterpret_cast<char*>(&sums), sizeof(sums)) && sums.Known() &&
+                        !sums.Matches(driver_cache_sum)) {
+                        std::printf("Pipeline cache: the graphics driver's part is damaged and left out: it is "
+                                    "built again\n");
+                        initial_data.clear();
+                        driver_cache_sum = {};
+                    }
+                }
             }
         }
     }
@@ -502,8 +515,33 @@ void PipelineCache::SaveDriverCache() {
             return;
         }
     }
+    // The sums first, with the ones of the file that is still in place: see CacheCheck::DriverSums.
+    const CacheCheck::DriverSums sums{.current = CacheCheck::SumOf(data.data(), data.size()),
+                                      .previous = driver_cache_sum};
     std::error_code ec;
+    const auto sum_path = DriverSumPath();
+    auto sum_temp = sum_path;
+    sum_temp += ".tmp";
+    bool stored = false;
+    {
+        std::ofstream file{sum_temp, std::ios::binary | std::ios::trunc};
+        stored = bool(file.write(reinterpret_cast<const char*>(&sums), sizeof(sums)));
+    }
+    if (stored) {
+        std::filesystem::rename(sum_temp, sum_path, ec);
+    }
+    if (!stored || ec) {
+        std::filesystem::remove(sum_path, ec); // no sum is better than a wrong one
+    }
     std::filesystem::rename(temp, driver_cache_path, ec);
+    if (!ec) {
+        driver_cache_sum = sums.current;
+    }
+}
+
+std::filesystem::path PipelineCache::DriverSumPath() const {
+    auto path = driver_cache_path;
+    return path.replace_extension(".sum");
 }
 
 void PipelineCache::DriverCacheSaver(std::stop_token stop) {
