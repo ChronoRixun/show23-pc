@@ -111,6 +111,8 @@ uintptr_t runtime_trophy_resolve(const char *name);
 void runtime_savedata_report(void);
 /* Waits up to timeout_ms for a save in progress: 0 none, 1 it finished, -1 timed out. */
 int runtime_savedata_wait_idle(unsigned timeout_ms);
+int runtime_finish_writing(unsigned timeout_ms,void (*meanwhile)(void));
+int runtime_file_plain_writing(void); /* runtime_file.c */
 typedef struct {
     char title[128], subtitle[128], detail[1024];
     uint32_t user_param;

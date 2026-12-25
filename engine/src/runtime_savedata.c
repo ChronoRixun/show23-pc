@@ -684,5 +684,16 @@ int runtime_savedata_wait_idle(unsigned timeout_ms) {
         usleep(20000);
     }
 }
+/* Before the process ends, however it was asked to: waits for a save or a plain file of the game that is being written.
+ * The result is that of runtime_savedata_wait_idle; meanwhile() keeps the window answering. */
+int runtime_finish_writing(unsigned timeout_ms,void (*meanwhile)(void)) {
+    const long long began=host_clock_ms();
+    for (int waited=0;;waited=1) {
+        if (!runtime_savedata_wait_idle(0) && !runtime_file_plain_writing()) return waited;
+        if (host_clock_ms()-began>=timeout_ms) return -1;
+        if (meanwhile) meanwhile();
+        usleep(10000);
+    }
+}
 void runtime_savedata_report(void) { printf("Runtime: save data mounts=%zu, memory writes=%zu\n",mounts_done,memory_writes); }
 

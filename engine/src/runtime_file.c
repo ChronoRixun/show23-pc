@@ -68,6 +68,7 @@ typedef struct {
     char *uniform_path;
     atomic_int uniform_written;
     int in_save; /* a file of a save, or a guarded plain file: decided once, when it is opened */
+    long long changed; /* a plain file open for writing: when it was opened or last written, host_clock_ms */
 } File;
 typedef struct { char guest[64]; char host[512]; } Mount;
 static File files[MAX_FILES];
@@ -937,6 +938,7 @@ static int64_t open_file(const char *guest,int flags,int mode) {
         ? strdup(path) : NULL;
     atomic_store(&f->uniform_written, 0);
     f->in_save = !strncmp(guest,"/savedata",9) || plain_file(guest);
+    __atomic_store_n(&f->changed,(flags&3) && plain_file(guest) ? host_clock_ms()+1 : 0,__ATOMIC_RELAXED);
     ++opens;
     pthread_mutex_unlock(&lock);
     if (audio_trace() && strstr(guest,"sound")) printf("Audio trace: open(%s) -> fd %d, %lld bytes\n",guest,fd,(long long)s.st_size);
@@ -1103,6 +1105,21 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     }
     return fd;
 }
+static void plain_changed(int fd) {
+    if (__atomic_load_n(&files[fd].changed,__ATOMIC_RELAXED)) __atomic_store_n(&files[fd].changed,host_clock_ms()+1,__ATOMIC_RELAXED);
+}
+/* 1 while the game is writing a plain file. One that it keeps open without writing for a second does not count: it would
+ * hold up every closing of the window. */
+int runtime_file_plain_writing(void) {
+    int writing=0;
+    pthread_mutex_lock(&lock);
+    for (int i=3;i<MAX_FILES;++i) {
+        const long long changed=files[i].used ? __atomic_load_n(&files[i].changed,__ATOMIC_RELAXED) : 0;
+        if (changed && host_clock_ms()-changed<1000) { writing=1; break; }
+    }
+    pthread_mutex_unlock(&lock);
+    return writing;
+}
 /* A file that was open for writing before a read of its save failed. */
 static int save_closed(int fd) {
     return fd>=3 && fd<MAX_FILES && files[fd].in_save && files[fd].used && save_event(files[fd].path,SAVE_FILE_ASK);
@@ -1127,6 +1144,7 @@ static int64_t do_write(int fd,const void *buffer,uint64_t size) {
     if (save_closed(fd)) return -EACCES;
     ssize_t n=host_write(h,buffer,size);
     if (n<0) return -errno;
+    plain_changed(fd);
     File *f=get(fd);
     if (n>0 && f && f->uniform_path) atomic_store(&f->uniform_written, 1);
     __atomic_add_fetch(&writes,1,__ATOMIC_RELAXED);
@@ -1139,6 +1157,7 @@ static int64_t do_pwrite(int fd,const void *buffer,uint64_t size,int64_t offset)
     ssize_t n=pwrite(h,buffer,size,offset);
     File *f=get(fd);
     if (n>0 && f && f->uniform_path) atomic_store(&f->uniform_written, 1);
+    if (n>=0) plain_changed(fd);
     return n<0 ? -errno : n;
 }
 static int64_t do_lseek(int fd,int64_t offset,int whence) {

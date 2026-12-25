@@ -50,7 +50,6 @@ extern "C" const unsigned char bb_font_ttf[];
 extern "C" const unsigned char bb_font_ttf_end[];
 
 extern "C" void runtime_restart(void); // bb-probe (probe.c)
-extern "C" int runtime_savedata_wait_idle(unsigned timeout_ms); // bb-probe (runtime_savedata.c)
 
 namespace BbOverlay {
 
@@ -226,23 +225,17 @@ std::atomic<bool> quitting{false};
 // cancels it, the present thread draws it; guarded by imgui_mutex like the rest of ImGui's state.
 std::atomic<bool> quit_prompt{false};
 
-// The same exit as closing the window (SDL_EVENT_QUIT ends the window thread's loop), once a save
-// in progress has finished (at most 5 seconds).
+// The same exit as closing the window (SDL_EVENT_QUIT ends the window thread's loop), which lets
+// a save in progress finish first (bbgpu.cpp).
 void Quit() {
     if (quitting.exchange(true)) {
         return;
     }
-    std::thread([] {
-        const int waited = runtime_savedata_wait_idle(5000);
-        std::printf("Quit: from the settings menu, %s\n",
-                    waited == 0 ? "no save in progress"
-                    : waited > 0 ? "after waiting for the save in progress to finish"
-                                 : "a save still in progress after 5 s (quitting anyway)");
-        std::fflush(stdout);
-        SDL_Event event{};
-        event.type = SDL_EVENT_QUIT;
-        SDL_PushEvent(&event);
-    }).detach();
+    std::printf("Quit: from the settings menu\n");
+    std::fflush(stdout);
+    SDL_Event event{};
+    event.type = SDL_EVENT_QUIT;
+    SDL_PushEvent(&event);
 }
 
 void Hint(const char* text) {
