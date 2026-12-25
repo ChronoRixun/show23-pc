@@ -6,7 +6,7 @@
 #include <string.h>
 
 typedef struct { uint32_t offset; uint8_t size, before[7], after[7]; } Place;
-typedef struct { const char *serial, *version; Place places[8]; } Game;
+typedef struct { const char *serial, *version; Place places[16]; } Game;
 
 /* The constructor's `mov dword [reg+8],1`, and `lock inc dword [rax+8]` right after a caller has
  * stored its new request: the count becomes 2, the late one a nop. Every caller must be listed. A
