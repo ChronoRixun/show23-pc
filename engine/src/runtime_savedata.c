@@ -175,6 +175,30 @@ static ABI int32_t save_terminate(void) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     initialized=0; return 0;
 }
+/* Can the files of a save be read? If not, the game takes it for a broken one and writes a new one over it, under
+ * the same name (Show 23's settings, tried 2026-12-25). The first and the last byte: a cloud folder or a bad drive
+ * lets a file be opened and fails later. */
+static int content_entry(void *context, const char *name, unsigned char type) {
+    (void)type;
+    if (!strcmp(name,".") || !strcmp(name,"..")) return 0;
+    char path[1400]; struct stat st;
+    if ((size_t)snprintf(path,sizeof(path),"%s/%s",(const char *)context,name)>=sizeof(path)) return 0;
+    if (!stat(path,&st) && S_ISDIR(st.st_mode)) return dir_list(path,content_entry,path);
+    FILE *f=fopen(path,"rb");
+    if (!f) return host_presence(path) ? EACCES : 0;
+    int failed=fgetc(f)==EOF && ferror(f);
+    if (!failed && !fseek(f,-1,SEEK_END)) failed=fgetc(f)==EOF && ferror(f);
+    fclose(f);
+    return failed ? EIO : 0;
+}
+static int content_unreadable(char *host) {
+    for (int tries=1;;++tries) {
+        int error=dir_list(host,content_entry,host);
+        if (!error || error==ENOENT) return 0;
+        if (tries>=HOST_TRIES) return error;
+        host_pause();
+    }
+}
 static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32_t mode, MountResult *result) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (user<0) return ERR_INVALID_USER;
@@ -193,6 +217,10 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
     int exists=presence;
     if ((mode & MODE_CREATE) && exists) return ERR_EXISTS;
     if (!(mode & (MODE_CREATE|MODE_CREATE2)) && !exists) return ERR_NOT_FOUND;
+    if (exists && content_unreadable(host)) {
+        printf("Runtime: the content of save data '%s' can NOT be read: the game gets an error, nothing is written\n",dir->data);
+        return ERR_INTERNAL;
+    }
     pthread_mutex_lock(&lock);
     int slot=-1;
     for (int i=0;i<SLOTS;++i) {

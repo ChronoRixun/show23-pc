@@ -123,6 +123,31 @@ int main(int argc, char **argv) {
     CHECK(save_set_param(&mounted.point, 1, "Other", 6) == 0 && title_is("SETT01", "Other"));
     CHECK(!save_umount(&mounted.point));
 
+#ifdef _WIN32
+    /* The save is there, but another program holds its content: for a moment only, or for longer. */
+    CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == 0 && !save_umount(&mounted.point));
+    at(path, sizeof(path), "SETT01/sub");
+    CHECK(!mkdir(path, 0755));
+    const char *contents[] = {"SETT01/SAVE_000.dat", "SETT01/sub/more.dat", "SETT01/empty.dat"};
+    for (int i = 0; i < 3; ++i) {
+        at(path, sizeof(path), contents[i]);
+        FILE *f = fopen(path, "wb");
+        CHECK(f && (i == 2 || fputs("good content", f) >= 0) && !fclose(f));
+    }
+    CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !save_umount(&mounted.point));
+    for (int i = 0; i < 2; ++i) {
+        at(path, sizeof(path), contents[i]);
+        held = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        CHECK(held != INVALID_HANDLE_VALUE);
+        CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == ERR_INTERNAL);
+        CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == ERR_INTERNAL);
+        pthread_t releaser = 0;
+        CHECK(!pthread_create(&releaser, NULL, release_soon, held));
+        CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == 0 && mounted.status == 0 && !save_umount(&mounted.point));
+        CHECK(!pthread_join(releaser, NULL));
+    }
+#endif
+
     /* Save memory that can't be opened keeps its content. */
     CHECK(!memory_setup(1, 4096, NULL) && !memory_set(1, "abcd", 4, 0));
 #ifdef _WIN32
