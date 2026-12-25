@@ -285,6 +285,9 @@ int main(int argc, char **argv) {
     int open_saves = 0;
     for (int i = 0; i < SLOTS; ++i) open_saves += slots[i].used && slots[i].writable;
     CHECK(changes == open_saves);
+    /* The game shuts its save library down with a save still open: that must not hold up closing for ever. */
+    CHECK(!save_initialize(NULL) && !mount_save("LEFTOPEN", MODE_CREATE2, &mounted) && changes == open_saves + 1);
+    CHECK(!save_terminate() && changes == 0);
     fprintf(stderr, bad ? "%d checks failed\n" : "unreadable saves: all checks passed\n", bad);
     return bad != 0;
 }

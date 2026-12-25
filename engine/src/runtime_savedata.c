@@ -203,6 +203,9 @@ static ABI int32_t save_initialize(const void *param) {
 }
 static ABI int32_t save_terminate(void) {
     if (!initialized) return ERR_NOT_INITIALIZED;
+    pthread_mutex_lock(&lock);
+    for (int i=0;i<SLOTS;++i) if (slots[i].used && slots[i].writable) { slots[i].writable=0; runtime_change_end(); }
+    pthread_mutex_unlock(&lock);
     initialized=0; return 0;
 }
 /* Can the files of a save be read? If not, the game takes it for a broken one and writes a new one over it, under

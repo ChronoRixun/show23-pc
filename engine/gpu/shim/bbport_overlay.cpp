@@ -520,10 +520,15 @@ void Menu() {
         ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
                            "Changes apply after restarting the game");
         if (const char* command = std::getenv("BB_RESTART_COMMAND"); command && *command) {
-            if (ImGui::Button("Apply and restart the game")) {
+            static std::atomic<bool> restarting{false};
+            ImGui::BeginDisabled(restarting);
+            if (ImGui::Button("Apply and restart the game") && !restarting.exchange(true)) {
                 BbSettings::Save();
-                runtime_restart();
+                // Not on this thread, which draws the picture: a save in progress may need new
+                // frames to finish, and the restart waits for it.
+                std::thread(runtime_restart).detach();
             }
+            ImGui::EndDisabled();
         } else {
             ImGui::TextWrapped("Close this menu to save, then close the game and reopen it from the launcher.");
         }

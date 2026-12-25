@@ -918,8 +918,10 @@ int runtime_finish_writing(unsigned timeout_ms,void (*meanwhile)(void)) {
     const long long began=host_clock_ms();
     for (int waited=0;;waited=1) {
         atomic_store(&changes_held,1);
+        /* In this order: a change notes its time before it stops counting. */
+        const int running=atomic_load(&changes_running);
         const long long last=atomic_load(&changes_last);
-        if (!atomic_load(&changes_running) && (!last || host_clock_ms()-last>=500)) return waited;
+        if (!running && (!last || host_clock_ms()-last>=500)) return waited;
         atomic_store(&changes_held,0);
         if (host_clock_ms()-began>=timeout_ms) return -1;
         if (meanwhile) meanwhile();
