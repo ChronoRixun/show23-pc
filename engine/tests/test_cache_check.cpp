@@ -68,7 +68,7 @@ int main() {
     const Sum before = SumOf("old", 3), after = SumOf("newer", 5);
     const DriverSums sums{.current = after, .previous = before};
     assert(sums.Known() && sums.Matches(before) && sums.Matches(after) && !sums.Matches(SumOf("broken", 6)));
-    const DriverSums first{.current = after};
+    const DriverSums first{.current = after, .previous = {}};
     assert(first.Matches(after) && !first.Matches(Sum{}));
     std::puts("cache check: all checks passed");
     return 0;
