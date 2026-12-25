@@ -67,6 +67,7 @@ typedef struct {
     _Atomic(unsigned char *) frontend;
     char *uniform_path;
     atomic_int uniform_written;
+    atomic_int in_save; /* decided when it is opened. 1: a file of a save, 2: its content has arrived, 0: any other file */
 } File;
 typedef struct { char guest[64]; char host[512]; } Mount;
 static File files[MAX_FILES];
@@ -791,8 +792,16 @@ static unsigned char *load_show23_frontend(const char *guest, int host, const Ho
     return NULL;
 }
 
+static _Atomic(RuntimeSaveWatch) save_watch;
+void runtime_file_watch_saves(RuntimeSaveWatch watch) { atomic_store(&save_watch,watch); }
+static int save_event(const char *guest,int what) {
+    if (strncmp(guest,"/savedata",9)) return 0;
+    RuntimeSaveWatch watch=atomic_load(&save_watch);
+    return watch ? watch(guest,what) : 0;
+}
+
 /* All operations return >=0 or -(host errno); wrappers adapt the convention. */
-static int64_t do_open(const char *guest,int flags,int mode) {
+static int64_t open_file(const char *guest,int flags,int mode) {
     if (game_path(guest) && (flags & (3|0x8|0x400|0x800))) return -EROFS;
     char path[1024];
     ModView view;
@@ -866,6 +875,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     f->uniform_path = host >= 0 && (flags & 3) && runtime_show23_is_uniform_cache(guest)
         ? strdup(path) : NULL;
     atomic_store(&f->uniform_written, 0);
+    atomic_store(&f->in_save, !strncmp(guest,"/savedata",9));
     ++opens;
     pthread_mutex_unlock(&lock);
     if (audio_trace() && strstr(guest,"sound")) printf("Audio trace: open(%s) -> fd %d, %lld bytes\n",guest,fd,(long long)s.st_size);
@@ -994,9 +1004,28 @@ static ssize_t read_file(int fd, void *buffer, uint64_t size, int64_t offset) {
     }
     int h = host_fd(fd);
     if (h < 0) { errno = EBADF; return -1; }
-    return read_full(h, buffer, size, offset);
+    const ssize_t n = read_full(h, buffer, size, offset);
+    /* 0 bytes, the end of a file or an empty one, say nothing about whether it can be read. */
+    if (n && fd >= 3 && fd < MAX_FILES) {
+        const int in_save = atomic_load_explicit(&files[fd].in_save, memory_order_relaxed);
+        if (in_save && (n < 0 || in_save == 1)) {
+            const int error = errno;
+            save_event(files[fd].path, n > 0 ? SAVE_FILE_READ : SAVE_FILE_NOT_READ);
+            atomic_store(&files[fd].in_save, n > 0 ? 2 : 1);
+            errno = error;
+        }
+    }
+    return n;
 }
 
+static int64_t do_open(const char *guest,int flags,int mode) {
+    const int writes_it=flags & (3|0x200|0x400);
+    if (writes_it && save_event(guest,SAVE_FILE_WRITE)) return -EACCES;
+    const int64_t fd=open_file(guest,flags,mode);
+    /* Not there is an answer, too; anything else means that the game does not get to see the content. */
+    if (fd<0 && fd!=-ENOENT && !writes_it) save_event(guest,SAVE_FILE_NOT_READ);
+    return fd;
+}
 static int64_t do_read(int fd,void *buffer,uint64_t size) {
     ssize_t n=read_file(fd,buffer,size,-1);
     if (n<0) { if (audio_trace()) printf("Audio trace: read(fd %d, %llu) failed, errno %d\n",fd,(unsigned long long)size,errno); return -errno; }
@@ -1122,6 +1151,7 @@ static int64_t path_op(const char *guest,int op,int mode) {
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
+    if (op && save_event(guest,SAVE_FILE_WRITE)) return -EACCES;
     int r= op==0 ? mkdir(path,mode ? mode : 0755) : op==1 ? rmdir(path) : unlink(path);
     int error=r ? errno : 0;
     if (op && !strncmp(guest,"/savedata",9)) {
@@ -1133,6 +1163,7 @@ static int64_t path_op(const char *guest,int op,int mode) {
 }
 static int64_t do_rename(const char *from,const char *to) {
     if (game_path(from) || game_path(to)) return -EROFS;
+    if (save_event(from,SAVE_FILE_WRITE) || save_event(to,SAVE_FILE_WRITE)) return -EACCES;
     char a[1024],b[1024];
     int e=translate(from,a,sizeof(a));
     if (!e) e=translate(to,b,sizeof(b));
@@ -1155,6 +1186,7 @@ static int64_t do_ftruncate(int fd,int64_t length) {
 }
 static int64_t do_truncate(const char *guest,int64_t length) {
     if (game_path(guest)) return -EROFS;
+    if (save_event(guest,SAVE_FILE_WRITE)) return -EACCES;
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;

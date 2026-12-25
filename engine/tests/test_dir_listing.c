@@ -16,6 +16,12 @@ uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *n
     return 0;
 }
 
+static int heard[3], refuse;
+static int watch(const char *guest, int what) {
+    CHECK(!strncmp(guest, "/savedata0/", 11));
+    ++heard[what];
+    return what == SAVE_FILE_WRITE && refuse;
+}
 static int64_t open_folder(const char *guest) { return do_open(guest, 0x20000, 0); }
 /* Entries of a folder, without "." and ".."; folders and files counted apart. */
 static int count(const char *guest, int *folders) {
@@ -83,6 +89,53 @@ int main(int argc, char **argv) {
 #endif
     fault_after = 0;
     CHECK(count("/data/list", &folders) == 37 && folders == 3);
+    /* What the save library hears of the files in an open save, and what it may refuse. */
+    char save_folder[1000], bytes[8];
+    snprintf(save_folder, sizeof(save_folder), "%s/save", argv[1]);
+    CHECK(!mkdir(save_folder, 0755) && !runtime_file_mount("/savedata0", save_folder));
+    snprintf(path, sizeof(path), "%s/SAVE_000.dat", save_folder);
+    FILE *content = fopen(path, "wb");
+    CHECK(content && fputs("good", content) >= 0 && !fclose(content));
+    runtime_file_watch_saves(watch);
+    int64_t file = do_open("/savedata0/SAVE_000.dat", 0, 0);
+    CHECK(file >= 0 && !heard[0] && !heard[1] && !heard[2]);
+    CHECK(do_read((int)file, bytes, 8) == 4 && heard[SAVE_FILE_READ] == 1);
+    CHECK(do_read((int)file, bytes, 8) == 0 && heard[SAVE_FILE_READ] == 1); /* the end is no content */
+    CHECK(do_lseek((int)file, 0, 0) == 0 && do_read((int)file, bytes, 8) == 4 && heard[SAVE_FILE_READ] == 1); /* said once */
+    runtime_file_close((int)file);
+    snprintf(path, sizeof(path), "%s/EMPTY", save_folder);
+    CHECK((content = fopen(path, "wb")) && !fclose(content) && (file = do_open("/savedata0/EMPTY", 0, 0)) >= 0);
+    CHECK(do_read((int)file, bytes, 8) == 0 && do_pread((int)file, bytes, 8, 0) == 0);
+    CHECK(heard[SAVE_FILE_READ] == 1 && !heard[SAVE_FILE_NOT_READ]); /* empty on purpose: neither read nor failed */
+    runtime_file_close((int)file);
+    snprintf(path, sizeof(path), "%s/SAVE_000.dat", save_folder);
+    CHECK((file = do_open("/data/list/file05", 0, 0)) >= 0 && !atomic_load(&files[file].in_save));
+    runtime_file_close((int)file);
+    CHECK(do_open("/savedata0/MISSING", 0, 0) == -ENOENT && !heard[SAVE_FILE_NOT_READ]);
+    CHECK((file = do_open("/data/list/file05", 1, 0)) >= 0 && !heard[SAVE_FILE_WRITE]); /* not in a save */
+    runtime_file_close((int)file);
+    refuse = 1;
+    CHECK(do_open("/savedata0/SAVE_000.dat", 1 | 0x400, 0) == -EACCES && do_open("/savedata0/NEW", 1 | 0x200, 0644) == -EACCES);
+    CHECK(path_op("/savedata0/SAVE_000.dat", 2, 0) == -EACCES && do_truncate("/savedata0/SAVE_000.dat", 0) == -EACCES);
+    CHECK(do_rename("/savedata0/SAVE_000.dat", "/savedata0/B") == -EACCES && do_rename("/data/list/file05", "/savedata0/SAVE_000.dat") == -EACCES);
+    CHECK(heard[SAVE_FILE_WRITE] == 6 && (content = fopen(path, "rb")) && fread(bytes, 1, 8, content) == 4 && !fclose(content));
+    refuse = 0;
+    CHECK((file = do_open("/savedata0/SAVE_000.dat", 1, 0)) >= 0);
+    runtime_file_close((int)file);
+#ifdef _WIN32
+    HANDLE held = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(held != INVALID_HANDLE_VALUE && do_open("/savedata0/SAVE_000.dat", 0, 0) < 0 && heard[SAVE_FILE_NOT_READ] == 1);
+    CloseHandle(held);
+    CHECK((file = do_open("/savedata0/SAVE_000.dat", 0, 0)) >= 0);
+    OVERLAPPED all = {0};
+    held = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(held != INVALID_HANDLE_VALUE && LockFileEx(held, LOCKFILE_EXCLUSIVE_LOCK, 0, 100, 0, &all));
+    CHECK(do_read((int)file, bytes, 8) < 0 && heard[SAVE_FILE_NOT_READ] == 2);
+    CloseHandle(held);
+    CHECK(do_read((int)file, bytes, 8) == 4 && heard[SAVE_FILE_READ] == 2);
+    runtime_file_close((int)file);
+#endif
+    runtime_file_watch_saves(NULL);
 #ifdef _WIN32
     /* A mod puts the folder "mod" in place of "sounds". Unreadable, it must not hide the game's own files; the game's
      * own folder is an error, and one that only the mod has is not. */
