@@ -796,10 +796,10 @@ static _Atomic(RuntimeSaveWatch) save_watch;
 void runtime_file_watch_saves(RuntimeSaveWatch watch) { atomic_store(&save_watch,watch); }
 /* The game's own files outside its saves: created ballplayers, settings, lists of what the player has seen. The game
  * reads most of them once, takes default values if that fails, and writes them again later, over the good ones. So the
- * rule of the saves counts here, too: what could not be read stays closed until the next start. Generated uniforms are
- * left out: the game can always make them again. */
+ * rule of the saves counts here, too: what could not be read stays closed until the next start. The uniforms are left
+ * out: the game makes them again for every game. */
 static int plain_file(const char *guest) {
-    return guest && !strncmp(guest,"/download0/",11) && !runtime_show23_is_uniform_cache(guest);
+    return guest && !strncmp(guest,"/download0/",11) && strncasecmp(guest+11,"ARENAUNIFORMS/",14);
 }
 typedef struct PlainClosed { struct PlainClosed *next; char path[]; } PlainClosed;
 static _Atomic(PlainClosed *) plain_closed;

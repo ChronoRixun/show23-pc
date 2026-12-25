@@ -127,7 +127,12 @@ int main(int argc, char **argv) {
     CHECK(game_writes(player, "later") < 0 && !atomic_load(&plain_closed));
     CloseHandle(held);
     CHECK(game_writes(player, "mine") == 4);
-    /* Other folders are as they were. */
+    /* Uniforms the game makes again, and other folders, are as they were. */
+    CHECK(!path_op("/download0/ARENAUNIFORMS", 0, 0755) && game_writes("/download0/ARENAUNIFORMS/JERSEY.TX4", "old") == 3);
+    held = hold("/download0/ARENAUNIFORMS/JERSEY.TX4", 0);
+    CHECK(game_reads("/download0/ARENAUNIFORMS/JERSEY.TX4", bytes) < 0);
+    CloseHandle(held);
+    CHECK(game_writes("/download0/ARENAUNIFORMS/JERSEY.TX4", "new") == 3 && !atomic_load(&plain_closed));
     CHECK(game_writes("/data/LIST", "list") == 4);
     held = hold("/data/LIST", 0);
     CHECK(game_reads("/data/LIST", bytes) < 0);
