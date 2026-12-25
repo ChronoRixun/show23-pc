@@ -396,14 +396,35 @@ void DataBase::Clear() {
     LOG_WARNING(Render, "Pipeline cache cleared ({} files): it is rebuilt for this build", removed);
 }
 
-void DataBase::Remove(BlobType type, const std::string& name) {
+bool DataBase::Remove(BlobType type, const std::string& name) {
     if (!opened || EmulatorSettings.IsPipelineCacheArchived()) {
-        return;
+        return false;
     }
     auto path = cache_path / name;
     path.replace_extension(GetBlobFileExtension(type));
     std::error_code error;
     std::filesystem::remove(path, error);
+    return !error;
+}
+
+bool DataBase::CannotRead(BlobType type, const std::string& name) const {
+    if (!opened || EmulatorSettings.IsPipelineCacheArchived()) {
+        return false;
+    }
+    auto path = cache_path / name;
+    path.replace_extension(GetBlobFileExtension(type));
+    std::error_code error;
+    const auto status = std::filesystem::status(path, error);
+    if (status.type() == std::filesystem::file_type::not_found) {
+        return false;
+    }
+    const auto size = std::filesystem::file_size(path, error);
+    if (error) {
+        return true;
+    }
+    char first{};
+    std::ifstream file{path, std::ios::binary};
+    return size != 0 && !file.read(&first, 1);
 }
 
 void DataBase::FinishPreload() {

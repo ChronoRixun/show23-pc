@@ -373,6 +373,11 @@ if (WIN32)
         ../tests/test_show23_player_name.cpp bbnet/show23_player_name.cpp)
     target_compile_options(show23-player-name-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
     target_include_directories(show23-player-name-test PRIVATE bbnet)
+    # By hand, with a real cache: see the source.
+    add_executable(cache-load-test EXCLUDE_FROM_ALL ../tests/test_cache_load.cpp ../tests/test_gpu_runtime_stubs.cpp)
+    target_compile_options(cache-load-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+    target_include_directories(cache-load-test PRIVATE shim shadps4)
+    target_link_libraries(cache-load-test PRIVATE bbgpu onecore)
     add_executable(show23-shadnet-test EXCLUDE_FROM_ALL
         ../tests/test_show23_shadnet.cpp ../tests/test_gpu_runtime_stubs.cpp)
     target_compile_options(show23-shadnet-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)

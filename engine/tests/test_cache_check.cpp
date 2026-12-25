@@ -38,7 +38,7 @@ int main() {
         blob = sealed;
         blob[i] ^= 0x10;
         const auto found = TakeSeal(blob, seal);
-        assert(found != Found::Sealed);
+        assert(found != Found::Sealed && (found != Found::Newer || i / sizeof(u32) == (sealed.size() - 44) / sizeof(u32)));
         if (found == Found::Unsealed) {
             assert(blob.size() > content.size());
         }
@@ -52,6 +52,11 @@ int main() {
         const bool changed = blob != sealed;
         assert(TakeSeal(blob, seal) != Found::Sealed || !changed);
     }
+
+    // A later engine's seal: neither used nor removed.
+    blob = sealed;
+    blob[blob.size() - sizeof(Seal) + offsetof(Seal, version)] = 2;
+    assert(TakeSeal(blob, seal) == Found::Newer && blob.size() == sealed.size());
 
     // SPIR-V: header, then instructions of 2, 4 and 5 words, and the end of the function.
     const std::vector<u32> spirv{0x07230203, 0x10600, 0, 9, 0, (2u << 16) | 17, 1, (4u << 16) | 71, 3, 4, 5,

@@ -52,7 +52,8 @@ inline void AddSeal(std::vector<u8>& blob, const Sum& binary = {}) {
     blob.insert(blob.end(), bytes, bytes + sizeof(seal));
 }
 
-enum class Found { Sealed, Unsealed, Damaged };
+/// Newer: sealed by a later engine in a way this one does not know. Not used, and not removed.
+enum class Found { Sealed, Unsealed, Damaged, Newer };
 
 /// Checks the seal and takes it off. Unsealed leaves the blob as it is.
 inline Found TakeSeal(std::vector<u8>& blob, Seal& seal) {
@@ -64,6 +65,10 @@ inline Found TakeSeal(std::vector<u8>& blob, Seal& seal) {
     if (seal.magic != Seal::Magic) {
         seal = {};
         return Found::Unsealed;
+    }
+    if (seal.version > Seal::Version && seal.version < 1000) {
+        seal = {};
+        return Found::Newer;
     }
     if (seal.version != Seal::Version || seal.self != seal.SelfHash() ||
         seal.content != SumOf(blob.data(), content)) {
@@ -97,7 +102,8 @@ inline bool SpirvComplete(std::span<const u32> words) {
 
 /// The graphics driver's own cache is handed over as it was stored, so its sum lies in a small file beside it. That file
 /// names the stored content and the one before it: it is renamed into place first, and a power cut between the two
-/// renames leaves a pair that still matches. Without the file (an older engine wrote the cache) nothing is known.
+/// renames leaves a pair that still matches. Nothing is known without that file, or if the cache is the newer of the two:
+/// an engine without the check wrote it since (the player went back a version and forward again).
 struct DriverSums {
     static constexpr u32 Magic = 0x44534242; // "BBSD"
     u32 magic{Magic};

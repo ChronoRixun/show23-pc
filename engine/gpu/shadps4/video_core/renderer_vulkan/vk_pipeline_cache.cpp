@@ -436,7 +436,12 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
                     driver_cache_sum = CacheCheck::SumOf(initial_data.data(), initial_data.size());
                     CacheCheck::DriverSums sums{.magic = 0};
                     std::ifstream sum_file{DriverSumPath(), std::ios::binary};
-                    if (sum_file.read(reinterpret_cast<char*>(&sums), sizeof(sums)) && sums.Known() &&
+                    std::error_code sum_error, cache_error;
+                    const auto sum_time = std::filesystem::last_write_time(DriverSumPath(), sum_error);
+                    const auto cache_time = std::filesystem::last_write_time(driver_cache_path, cache_error);
+                    // This engine writes the cache first. A cache newer than its sums is an older engine's.
+                    const bool belongs = !sum_error && !cache_error && cache_time <= sum_time;
+                    if (sum_file.read(reinterpret_cast<char*>(&sums), sizeof(sums)) && sums.Known() && belongs &&
                         !sums.Matches(driver_cache_sum)) {
                         std::printf("Pipeline cache: the graphics driver's part is damaged and left out: it is "
                                     "built again\n");
@@ -511,7 +516,9 @@ void PipelineCache::SaveDriverCache() {
     temp += ".tmp";
     {
         std::ofstream file{temp, std::ios::binary | std::ios::trunc};
-        if (!file.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()))) {
+        file.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        file.close(); // a full disk may only show here
+        if (!file) {
             return;
         }
     }
@@ -525,7 +532,9 @@ void PipelineCache::SaveDriverCache() {
     bool stored = false;
     {
         std::ofstream file{sum_temp, std::ios::binary | std::ios::trunc};
-        stored = bool(file.write(reinterpret_cast<const char*>(&sums), sizeof(sums)));
+        file.write(reinterpret_cast<const char*>(&sums), sizeof(sums));
+        file.close();
+        stored = bool(file);
     }
     if (stored) {
         std::filesystem::rename(sum_temp, sum_path, ec);

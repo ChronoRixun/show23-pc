@@ -14,6 +14,7 @@
 #include <unordered_set>
 #include <vector>
 #include "bbport_threads.h"
+#include "common/hash.h"
 #include "common/serdes.h"
 #include "common/thread.h"
 #include "core/emulator_settings.h"
@@ -25,6 +26,7 @@
 #include "video_core/cache_storage.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
+#include "video_core/renderer_vulkan/vk_pipeline_serialization.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
 #include "bbport_focus_fix.h"
 
@@ -176,9 +178,6 @@ void RegisterShaderBinary(std::vector<u32>&& spv, u64 pgm_hash, size_t perm_idx)
     Storage::DataBase::Instance().Save(Storage::BlobType::ShaderBinary, name, std::move(spv));
 }
 
-/// Usable, of another cache version (left alone, as ever), or damaged (to be removed).
-enum class MetaState { Usable, Other, Damaged };
-
 MetaState LoadShaderMeta(std::vector<u8>&& blob, u64 perm_hash, Shader::Info& info,
                          std::optional<Shader::Gcn::FetchShaderData>& fetch_shader_data,
                          Shader::StageSpecialization& spec, size_t& perm_idx, CacheCheck::Sum& binary) {
@@ -188,7 +187,11 @@ MetaState LoadShaderMeta(std::vector<u8>&& blob, u64 perm_hash, Shader::Info& in
     if (found == CacheCheck::Found::Damaged) {
         return MetaState::Damaged;
     }
+    if (found == CacheCheck::Found::Newer) {
+        return MetaState::Other;
+    }
     binary = seal.binary;
+    const size_t stored_size = blob.size();
     Serialization::Archive ar{std::move(blob)};
     Serialization::Reader meta{ar};
 
@@ -216,8 +219,24 @@ MetaState LoadShaderMeta(std::vector<u8>&& blob, u64 perm_hash, Shader::Info& in
         return MetaState::Damaged;
     }
 
-    if (!spec.Deserialize(ar) || !info.Deserialize(ar) || !ar.RestIsZero()) {
+    if (!spec.Deserialize(ar) || !info.Deserialize(ar) || !ar.RestIsZero() ||
+        HashCombine(info.pgm_hash, u64(perm_idx)) != perm_hash) {
         return MetaState::Damaged;
+    }
+    if (found == CacheCheck::Found::Unsealed) {
+        // A file of the right size with zeros at its end is what a power cut leaves. Counts read as 0 then, and the
+        // rest looks like padding; written again, such values give a shorter file.
+        Serialization::Archive again;
+        Serialization::Writer front{again};
+        front.Write(meta_version);
+        front.Write(binary_version);
+        front.Write(perm_hash_ar);
+        front.Write(perm_idx);
+        spec.Serialize(again);
+        info.Serialize(again);
+        if (again.SizeBytes() != stored_size) {
+            return MetaState::Damaged;
+        }
     }
     if (binary_version != Serialization::BinaryVersionFor(info)) {
         return MetaState::Other;
@@ -384,7 +403,14 @@ void PipelineCache::WarmUpThread() {
                 std::vector<u8>(device_tag.begin(), device_tag.end()));
     };
     bool compatible = true;
-    if (profile_data.empty()) {
+    if ((profile_data.empty() && db.CannotRead(Storage::BlobType::ShaderProfile, "profile")) ||
+        (device_data.empty() && db.CannotRead(Storage::BlobType::ShaderProfile, "device"))) {
+        // Another program holds the file: that says nothing about the cache. It used to be emptied here.
+        std::printf("Pipeline cache: it cannot be read right now and is left alone; shaders are compiled as the game "
+                    "needs them\n");
+        db.FinishPreload();
+        compatible = false;
+    } else if (profile_data.empty()) {
         db.FinishPreload();
         write_profile();
         compatible = false;
@@ -434,9 +460,11 @@ void PipelineCache::WarmUpThread() {
     // what they held when it needs it. They used to end the game, at every start.
     std::mutex damaged_mutex;
     std::vector<std::string> damaged_files;
+    u32 not_removed = 0;
     const auto drop = [&](Storage::BlobType type, const std::string& name, const char* extension) {
-        db.Remove(type, name);
+        const bool removed = db.Remove(type, name);
         std::scoped_lock lock{damaged_mutex};
+        not_removed += !removed;
         damaged_files.push_back(name + extension);
     };
 
@@ -455,6 +483,9 @@ void PipelineCache::WarmUpThread() {
             drop(Storage::BlobType::PipelineKey, names[i], ".key");
             return;
         }
+        if (found == CacheCheck::Found::Newer) {
+            return;
+        }
         Serialization::Archive ar{std::move(data)};
         Serialization::Reader pldata{ar};
         u32 version{};
@@ -471,8 +502,11 @@ void PipelineCache::WarmUpThread() {
         entry.compute = is_compute != 0;
         const bool whole = entry.compute ? entry.ckey.Deserialize(ar) && entry.csdata.Deserialize(ar)
                                          : entry.gkey.Deserialize(ar) && entry.gsdata.Deserialize(ar);
-        // A key ends exactly with its last value; bytes behind it are a seal that was lost.
-        if (!whole || is_compute > 1 || !ar.IsEoS()) {
+        // A key ends exactly with its last value; bytes behind it are a seal that was lost. Its file is named after it.
+        const auto expected_name = entry.compute
+                                       ? fmt::format("c_{:#018x}", entry.ckey.value)
+                                       : fmt::format("g_{:#018x}", std::hash<GraphicsPipelineKey>{}(entry.gkey));
+        if (!whole || is_compute > 1 || !ar.IsEoS() || names[i] != expected_name) {
             drop(Storage::BlobType::PipelineKey, names[i], ".key");
             return;
         }
@@ -568,9 +602,10 @@ void PipelineCache::WarmUpThread() {
                 db.Remove(Storage::BlobType::PipelineKey, names[i]);
             }
         }
-        std::printf("Pipeline cache: %zu damaged files left out and removed (%s%s): they are built again when "
-                    "the game needs them\n",
-                    damaged_files.size(), damaged_files.front().c_str(), damaged_files.size() > 1 ? ", ..." : "");
+        std::printf("Pipeline cache: %zu damaged files left out (%s%s), %u could not be removed: they are built "
+                    "again when the game needs them\n",
+                    damaged_files.size(), damaged_files.front().c_str(), damaged_files.size() > 1 ? ", ..." : "",
+                    not_removed);
     }
     const double t_shaders = elapsed_ms();
     // Everything is read: an archived cache turns writable now (the game saves what it compiles).
@@ -782,6 +817,14 @@ bool PersistentSrtInfo::Deserialize(Serialization::Archive& ar) {
         ar.Fail();
         return false;
     }
+    if (walker_func_size && ar.CurrPtr()[walker_func_size - 1] != 0xC3) {
+        // GenerateSrtProgram ends every function with a return. Half a function would be run as it is.
+        walker_func = nullptr;
+        walker_func_size = 0;
+        ar.Fail();
+        return false;
+    }
+    walker_func = nullptr; // the stored value is an address of the session that wrote the file
     if (walker_func_size) {
         walker_func = RegisterWalkerCode(ar.CurrPtr(), walker_func_size);
         ar.Advance(walker_func_size);
