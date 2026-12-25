@@ -37,6 +37,16 @@ static void *game(void *unused) {
     }
     char part[PART];
     memset(part, 'x', sizeof(part));
+    if (!strcmp(kind, "pair")) { /* a copy, a pause as between two saves, then the other */
+        for (int copy = 0; copy < 2; ++copy) {
+            int64_t one = open_file(copy ? "/download0/UP_1" : "/download0/UP_0", 1 | 0x200 | 0x400, 0644);
+            CHECK(one >= 0 && write_file((int)one, part, PART) == PART);
+            close_file((int)one);
+            atomic_store(&writing, 3);
+            usleep(200000);
+        }
+        return NULL;
+    }
     int64_t fd = open_file(plain ? "/download0/CBP13_0.DAT" : "/savedata0/SAVE_000.dat", 1 | 0x200 | 0x400, 0644);
     CHECK(fd >= 0);
     for (int i = 0; i < PARTS; ++i) {
@@ -58,17 +68,24 @@ static int closed(const char *folder, const char *what, int hard) {
     kind = what;
     runtime_file_configure(app0, user);
     runtime_savedata_configure("CUSA35521");
-    CHECK(!save_initialize(NULL) && !runtime_finish_writing(5000, meanwhile) && !pumped);
+    CHECK(!save_initialize(NULL));
+    if (!strcmp(what, "idle")) { CHECK(!runtime_finish_writing(5000, meanwhile) && !pumped); _Exit(0); }
     pthread_t thread;
     CHECK(!pthread_create(&thread, NULL, game, NULL));
-    while (atomic_load(&writing) < 3) usleep(1000);
+    for (int i = 0; atomic_load(&writing) < 3; ++i) { CHECK(i < 10000); usleep(1000); }
     const long long began = host_clock_ms();
     const int waited = hard ? 0 : runtime_finish_writing(2500, meanwhile);
     const long long took = host_clock_ms() - began;
     if (hard) _Exit(0);
     if (!strcmp(what, "stuck")) CHECK(waited == -1 && took >= 2400 && took < 4000 && pumped);
-    else if (!strcmp(what, "kept")) CHECK(waited == 1 && took >= 700 && took < 2000); /* kept open, but nothing is written */
+    else if (!strcmp(what, "kept")) CHECK(waited == 1 && took >= 400 && took < 2000); /* kept open, but nothing is written */
     else CHECK(waited == 1 && took < 2400 && pumped);
+    /* From here to the end of the process no change begins any more: a file is not even emptied. */
+    if (!strcmp(what, "plain")) {
+        pthread_t late;
+        CHECK(!pthread_create(&late, NULL, game, NULL));
+        usleep(300000);
+    }
     _Exit(0);
 }
 static long long size_of(const char *folder, const char *name) {
@@ -88,12 +105,13 @@ int main(int argc, char **argv) {
     CHECK(!mkdir(argv[1], 0755) || errno == EEXIST);
     snprintf(path, sizeof(path), "%s/app0", argv[1]);
     CHECK(!mkdir(path, 0755));
-    const char *kinds[] = {"save", "plain", "kept", "stuck"};
-    const char *names[] = {"savedata/1/CUSA35521/MTO01/SAVE_000.dat", "download0/CBP13_0.DAT", "download0/CBP13_0.DAT", NULL};
+    const char *kinds[] = {"save", "plain", "pair", "kept", "stuck", "idle"};
+    const char *names[] = {"savedata/1/CUSA35521/MTO01/SAVE_000.dat", "download0/CBP13_0.DAT", "download0/UP_1", "download0/CBP13_0.DAT", NULL, NULL};
     /* The test itself is only worth something if a hard end really cuts the file off. */
     for (int hard = 1; hard >= 0; --hard)
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 6; ++i) {
             if (hard && i > 1) continue;
+            const long long whole = i == 2 ? PART : PARTS * PART;
 #ifdef _WIN32
             snprintf(command, sizeof(command), "\"\"%s\" \"%s\" %s %s\"", argv[0], argv[1], kinds[i], hard ? "hard" : "wait");
 #else
@@ -102,7 +120,7 @@ int main(int argc, char **argv) {
             CHECK(!system(command));
             const long long size = names[i] ? size_of(argv[1], names[i]) : 0;
             fprintf(stderr, "%s, %s: %lld bytes\n", kinds[i], hard ? "ended hard" : "closed", size);
-            if (names[i]) CHECK(hard ? size >= 0 && size < PARTS * PART : size == PARTS * PART);
+            if (names[i]) CHECK(hard ? size >= 0 && size < whole : size == whole);
         }
     fprintf(stderr, "closing: all checks passed\n");
     return 0;

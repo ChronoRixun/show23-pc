@@ -17,7 +17,7 @@ uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *n
 
 enum { READ = 0, WRITE = 1 | 0x200 | 0x400 }; /* fopen "rb" and "wb" */
 static char user[900];
-static void restart(void) { atomic_store(&plain_closed, NULL); }
+static void restart(void) { atomic_store(&plain_files, NULL); atomic_store(&plain_closed, 0); }
 static void host(char *out, size_t size, const char *guest) { snprintf(out, size, "%s%s", user, guest); }
 /* What the game does with its ballplayer: one read; one write after emptying the file. */
 static int64_t game_reads(const char *guest, char *out) {
@@ -100,6 +100,7 @@ int main(int argc, char **argv) {
     CHECK(!pthread_create(&releaser, NULL, release_soon, held) && game_writes(player, "mine") == 4 && !pthread_join(releaser, NULL));
     CHECK(!atomic_load(&plain_closed) && holds(player, "mine"));
     /* The game never tried to read it: writing alone would have emptied it. */
+    restart();
     deny(player, "RD");
     CHECK(game_writes(player, "default") == -EACCES && do_truncate(player, 0) == -EACCES && path_op(player, 2, 0) == -EACCES);
     deny(player, NULL);
@@ -127,6 +128,36 @@ int main(int argc, char **argv) {
     CHECK(game_writes(player, "later") < 0 && !atomic_load(&plain_closed));
     CloseHandle(held);
     CHECK(game_writes(player, "mine") == 4);
+    /* Read well before, and held by a backup while the game writes: only that change is refused, and it does not wait a
+     * second for every one. What the game writes later is the player's own progress and has to be saved. */
+    restart();
+    CHECK(game_reads(player, bytes) == 4);
+    held = hold(player, 0);
+    CHECK(game_writes(player, "first") == -EACCES);
+    const long long second = host_clock_ms();
+    CHECK(game_writes(player, "second") == -EACCES && host_clock_ms() - second < 500 && !atomic_load(&plain_closed));
+    CloseHandle(held);
+    CHECK(holds(player, "mine") && game_writes(player, "later") == 5 && holds(player, "later") && game_writes(player, "mine") == 4);
+    /* The same for a file the game made itself; but a read that fails still closes a good one. */
+    CHECK(game_writes("/download0/MADE", "made") == 4);
+    held = hold("/download0/MADE", 0);
+    CHECK(game_writes("/download0/MADE", "x") == -EACCES && !atomic_load(&plain_closed) && game_reads("/download0/MADE", bytes) < 0);
+    CloseHandle(held);
+    CHECK(atomic_load(&plain_closed) == 1 && game_writes("/download0/MADE", "default") == -EACCES && holds("/download0/MADE", "made"));
+    restart();
+    /* For reading and writing in one, while it can only be read: the game has not seen it, so nothing is good yet. */
+    held = hold(player, FILE_SHARE_READ);
+    CHECK(do_open(player, 2, 0) < 0 && plain_state("", -1) == PLAIN_NEW);
+    char seen[1024];
+    CHECK(!translate(player, seen, sizeof(seen)) && plain_state(seen, -1) == PLAIN_NEW);
+    CloseHandle(held);
+    /* The game goes on writing a file while it reads it: a read that ends at the end is no miss. */
+    CHECK(game_writes("/download0/GROWS", "12") == 2 && (in = do_open("/download0/GROWS", READ, 0)) >= 0);
+    CHECK((out = do_open("/download0/GROWS", 1 | 0x8, 0)) >= 0 && do_read((int)in, bytes, 8) == 2 && do_write((int)out, "34", 2) == 2);
+    save_check(&files[in], 2);
+    CHECK(!atomic_load(&plain_closed) && do_read((int)in, bytes, 8) == 2);
+    runtime_file_close((int)in); runtime_file_close((int)out);
+    restart();
     /* Uniforms the game makes again, and other folders, are as they were. */
     CHECK(!path_op("/download0/ARENAUNIFORMS", 0, 0755) && game_writes("/download0/ARENAUNIFORMS/JERSEY.TX4", "old") == 3);
     held = hold("/download0/ARENAUNIFORMS/JERSEY.TX4", 0);

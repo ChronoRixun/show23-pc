@@ -13,7 +13,9 @@ static const char *user_dir;
 const char *runtime_file_user_dir(void) { return user_dir; }
 int runtime_file_mount(const char *guest, const char *host) { (void)guest; (void)host; return 0; }
 void runtime_file_watch_saves(RuntimeSaveWatch watch) { (void)watch; }
-int runtime_file_plain_writing(void) { return 0; }
+static int changes;
+void runtime_change_begin(void) { ++changes; }
+void runtime_change_end(void) { --changes; }
 void runtime_file_unmount(const char *guest) { (void)guest; }
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *name) {
     for (size_t i = 0; i < count; ++i)
@@ -279,6 +281,10 @@ int main(int argc, char **argv) {
     /* Slow tries end the waiting by time, not by number. */
     CHECK(host_give_up(host_clock_ms() - 1100, 1, HOST_TRIES) == 1);
     CHECK(host_give_up(host_clock_ms(), 1, HOST_TRIES) == 0 && host_give_up(host_clock_ms(), HOST_TRIES, HOST_TRIES) == 1);
+    /* Every change that began has ended, apart from the saves that are still open for writing. */
+    int open_saves = 0;
+    for (int i = 0; i < SLOTS; ++i) open_saves += slots[i].used && slots[i].writable;
+    CHECK(changes == open_saves);
     fprintf(stderr, bad ? "%d checks failed\n" : "unreadable saves: all checks passed\n", bad);
     return bad != 0;
 }

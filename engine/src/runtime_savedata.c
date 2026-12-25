@@ -263,7 +263,7 @@ static int32_t save_not_read(const char *host, int reading) {
     if (save_state(host,SAVE_CLOSED)!=SAVE_CLOSED) printf("Runtime: save data '%s' stays closed until the next start\n",name);
     return ERR_INTERNAL;
 }
-static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32_t mode, MountResult *result) {
+static int32_t mount_now(int32_t user, const char *title, const DirName *dir, uint32_t mode, MountResult *result) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (user<0) return ERR_INVALID_USER;
     if (!dir || !result || !valid_name(dir->data,sizeof(dir->data))) return ERR_PARAMETER;
@@ -318,6 +318,14 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
            exists ? "existing" : "created",(mode & MODE_RDONLY) ? ", read-only" : "");
     return 0;
 }
+/* A save is in progress while its folder is open for writing: the game writes its files between mount and unmount. */
+static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32_t mode, MountResult *result) {
+    if (mode & MODE_RDONLY) return mount_now(user,title,dir,mode,result);
+    runtime_change_begin();
+    const int32_t error=mount_now(user,title,dir,mode,result);
+    if (error) runtime_change_end(); /* else when it is unmounted */
+    return error;
+}
 static ABI int32_t save_mount(const Mount1 *m, MountResult *result) {
     if (!m) return ERR_PARAMETER;
     return mount(m->user,m->title ? m->title->data : NULL,m->dir,m->mode,result);
@@ -353,6 +361,7 @@ static ABI int32_t save_umount(const MountPoint *point) {
     pthread_mutex_lock(&lock);
     int slot=slot_of(point);
     if (slot>=0) {
+        if (slots[slot].writable) runtime_change_end();
         runtime_file_unmount(point->data); slots[slot].used=slots[slot].writable=0;
         if (save_state(slots[slot].host,-1)==SAVE_NEW) save_state(slots[slot].host,SAVE_GOOD); /* opened and closed without a failed read */
     }
@@ -402,7 +411,7 @@ static ABI int32_t save_icon(const MountPoint *point, const Icon *icon) {
     pthread_mutex_unlock(&lock);
     return r;
 }
-static ABI int32_t save_delete(const Delete *d) {
+static int32_t delete_now(const Delete *d) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (!d || !d->dir || !valid_name(d->dir->data,sizeof(d->dir->data))) return ERR_PARAMETER;
     char base[600], host[640], meta[680];
@@ -428,6 +437,12 @@ static ABI int32_t save_delete(const Delete *d) {
     else printf("Runtime: save data '%s' could NOT be deleted, a file is in use or protected: it is left as it was\n",
                 d->dir->data);
     return 0;
+}
+static ABI int32_t save_delete(const Delete *d) {
+    runtime_change_begin();
+    const int32_t error=delete_now(d);
+    runtime_change_end();
+    return error;
 }
 RuntimeSaveDataEntry *runtime_savedata_list(int32_t user, const char *title, const char (*names)[32],
                                            uint32_t count, uint32_t *found) {
@@ -617,7 +632,7 @@ static ABI int32_t save_search(const SearchCond *cond, SearchResult *result) {
     return 0;
 }
 /* SaveDataMemory: one fixed-size blob per user/title. */
-static ABI int32_t memory_setup(int32_t user, uint64_t size, const Param *param) {
+static int32_t memory_setup_now(int32_t user, uint64_t size, const Param *param) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (!size) return ERR_PARAMETER;
     char base[600], dir[640];
@@ -642,6 +657,12 @@ static ABI int32_t memory_setup(int32_t user, uint64_t size, const Param *param)
     if (!r) printf("Runtime: save data memory ready (%llu bytes)\n",(unsigned long long)size);
     return r;
 }
+static ABI int32_t memory_setup(int32_t user, uint64_t size, const Param *param) {
+    runtime_change_begin();
+    const int32_t error=memory_setup_now(user,size,param);
+    runtime_change_end();
+    return error;
+}
 static int32_t memory_io(void *buffer, uint64_t size, int64_t offset, int write) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (!buffer || offset<0) return ERR_PARAMETER;
@@ -658,7 +679,13 @@ static int32_t memory_io(void *buffer, uint64_t size, int64_t offset, int write)
     return r;
 }
 static ABI int32_t memory_get(int32_t user, void *buffer, uint64_t size, int64_t offset) { (void)user; return memory_io(buffer,size,offset,0); }
-static ABI int32_t memory_set(int32_t user, void *buffer, uint64_t size, int64_t offset) { (void)user; return memory_io(buffer,size,offset,1); }
+static ABI int32_t memory_set(int32_t user, void *buffer, uint64_t size, int64_t offset) {
+    (void)user;
+    runtime_change_begin();
+    const int32_t error=memory_io(buffer,size,offset,1);
+    runtime_change_end();
+    return error;
+}
 
 static const RuntimeExport exports[]={
     {"sceSaveDataInitialize",save_initialize}, {"sceSaveDataInitialize2",save_initialize},
@@ -670,30 +697,5 @@ static const RuntimeExport exports[]={
     {"sceSaveDataSetSaveDataMemory",memory_set},
 };
 uintptr_t runtime_savedata_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
-/* A save is in progress while a directory is mounted for writing (the game writes its files
- * between mount and unmount); SaveDataMemory writes hold the lock. Waits up to timeout_ms for
- * neither: 0 nothing was in progress, 1 it finished, -1 still in progress at the timeout. */
-int runtime_savedata_wait_idle(unsigned timeout_ms) {
-    for (unsigned waited_ms=0;;waited_ms+=20) {
-        int writing=0;
-        pthread_mutex_lock(&lock);
-        for (int i=0;i<SLOTS;++i) writing+=slots[i].used && slots[i].writable;
-        pthread_mutex_unlock(&lock);
-        if (!writing) return waited_ms ? 1 : 0;
-        if (waited_ms>=timeout_ms) return -1;
-        usleep(20000);
-    }
-}
-/* Before the process ends, however it was asked to: waits for a save or a plain file of the game that is being written.
- * The result is that of runtime_savedata_wait_idle; meanwhile() keeps the window answering. */
-int runtime_finish_writing(unsigned timeout_ms,void (*meanwhile)(void)) {
-    const long long began=host_clock_ms();
-    for (int waited=0;;waited=1) {
-        if (!runtime_savedata_wait_idle(0) && !runtime_file_plain_writing()) return waited;
-        if (host_clock_ms()-began>=timeout_ms) return -1;
-        if (meanwhile) meanwhile();
-        usleep(10000);
-    }
-}
 void runtime_savedata_report(void) { printf("Runtime: save data mounts=%zu, memory writes=%zu\n",mounts_done,memory_writes); }
 

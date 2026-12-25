@@ -109,10 +109,11 @@ uintptr_t runtime_savedata_resolve(const char *name);
 void runtime_trophy_configure(const char *dir);
 uintptr_t runtime_trophy_resolve(const char *name);
 void runtime_savedata_report(void);
-/* Waits up to timeout_ms for a save in progress: 0 none, 1 it finished, -1 timed out. */
-int runtime_savedata_wait_idle(unsigned timeout_ms);
+/* Closing (runtime_file.c): every change in a save or a plain file is counted while it runs. Waits up to timeout_ms until
+ * there is none: 0 there was none, 1 it finished, -1 timed out. */
+void runtime_change_begin(void);
+void runtime_change_end(void);
 int runtime_finish_writing(unsigned timeout_ms,void (*meanwhile)(void));
-int runtime_file_plain_writing(void); /* runtime_file.c */
 typedef struct {
     char title[128], subtitle[128], detail[1024];
     uint32_t user_param;
