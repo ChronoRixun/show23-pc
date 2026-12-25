@@ -8,6 +8,7 @@
 #include "runtime.h"
 #include "dir_list.h"
 #include "host_path.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -235,24 +236,39 @@ static int content_unreadable(char *host) {
 /* What the game knows of each save since it was started. One it could not read when it asked for it, it replaces with
  * its own default values and writes those a little later. By then the other program may have let go of the file, and
  * the good save would be written over after all. So it stays closed for writing until the game has read it: opening the
- * save is not enough, bytes of a file in it must have arrived. */
+ * save is not enough, all of every file in it must have arrived. */
 enum { SAVE_UNKNOWN, SAVE_KNOWN, SAVE_MISSED };
-static struct { uint64_t key; int state; } known_saves[512];
+static struct { uint64_t key; int state; unsigned when; } known_saves[1024]; /* saves, and the files in them */
 static size_t known_count;
+static unsigned known_clock;
 static int known_failed_search; /* the game was told that the folder can't be read: it knows none of the saves in it */
-static int save_state(const char *host, int set) {
+static int save_state_at(const char *host, int set, unsigned *when) {
     uint64_t key=UINT64_C(14695981039346656037);
-    for (const char *p=host;*p;++p) key=(key^(unsigned char)*p)*UINT64_C(1099511628211);
+    for (const char *p=host;*p;++p) key=(key^(unsigned char)(*p>='A' && *p<='Z' ? *p+32 : *p))*UINT64_C(1099511628211);
     pthread_mutex_lock(&given_up_lock);
     size_t i=0;
     while (i<known_count && known_saves[i].key!=key) ++i;
     int state=i<known_count ? known_saves[i].state : known_failed_search ? SAVE_MISSED : SAVE_UNKNOWN;
+    if (when) *when=i<known_count ? known_saves[i].when : 0;
     if (set>=0) {
         if (i==known_count && known_count<sizeof(known_saves)/sizeof(*known_saves)) known_saves[known_count++].key=key;
-        if (i<known_count) known_saves[i].state=set;
+        if (i<known_count) { known_saves[i].state=set; known_saves[i].when=++known_clock; }
     }
     pthread_mutex_unlock(&given_up_lock);
     return state;
+}
+static int save_state(const char *host, int set) { return save_state_at(host,set,NULL); }
+/* Has the game read every file of the save since it missed it? An empty file has nothing to read. */
+typedef struct { const char *folder; unsigned since; } FilesRead;
+static int file_read_since(void *context, const char *name, unsigned char type) {
+    (void)type;
+    if (!strcmp(name,".") || !strcmp(name,"..")) return 0;
+    const FilesRead *c=context;
+    char path[1400]; struct stat st; unsigned when;
+    if ((size_t)snprintf(path,sizeof(path),"%s/%s",c->folder,name)>=sizeof(path) || stat(path,&st)) return EIO;
+    if (S_ISDIR(st.st_mode)) return dir_list(path,file_read_since,&(FilesRead){path,c->since});
+    if (!st.st_size) return 0;
+    return save_state_at(path,-1,&when)==SAVE_KNOWN && when>c->since ? 0 : EIO;
 }
 /* The save could not be opened. If the game only wanted to write, it knows the content it read before. */
 static int32_t save_missed(const char *host, uint32_t mode) {
@@ -329,25 +345,31 @@ static int slot_of(const MountPoint *point) {
 }
 /* From the file layer: what became of a file in an open save. 1 refuses to have it written, emptied or deleted. */
 static int save_file_told(const char *guest, int what) {
-    char point[sizeof(MountPoint)]={0}, host[640];
+    char point[sizeof(MountPoint)]={0}, host[700], file[1400];
     const char *end=strchr(guest+1,'/');
     size_t n=end ? (size_t)(end-guest) : strlen(guest);
     if (n>=sizeof(point)) return 0;
     memcpy(point,guest,n);
     pthread_mutex_lock(&lock);
     int slot=slot_of((const MountPoint *)point);
-    if (slot>=0) memcpy(host,slots[slot].host,sizeof(host));
+    if (slot>=0) snprintf(host,sizeof(host),"%s",slots[slot].host);
     pthread_mutex_unlock(&lock);
     if (slot<0) return 0;
+    static atomic_uint lines;
     if (what==SAVE_FILE_WRITE) {
         if (save_state(host,-1)!=SAVE_MISSED) return 0;
-        printf("Runtime: %s is not written: the game could not read this save before\n",guest);
+        if (atomic_fetch_add(&lines,1)<100) printf("Runtime: %s is not written: the game could not read this save before\n",guest);
         return 1;
     }
-    if (save_state(host,-1)!=(what==SAVE_FILE_READ ? SAVE_KNOWN : SAVE_MISSED)) {
-        if (what!=SAVE_FILE_READ) printf("Runtime: %s could NOT be read: the save stays closed for writing until it has been\n",guest);
-        save_state(host,what==SAVE_FILE_READ ? SAVE_KNOWN : SAVE_MISSED);
+    if (what==SAVE_FILE_NOT_READ) {
+        if (atomic_fetch_add(&lines,1)<100) printf("Runtime: %s could NOT be read: the save stays closed for writing until it has been\n",guest);
+        save_state(host,SAVE_MISSED);
+        return 0;
     }
+    snprintf(file,sizeof(file),"%s%s",host,end ? end : "");
+    save_state(file,SAVE_KNOWN);
+    unsigned missed; int state=save_state_at(host,-1,&missed);
+    if (state!=SAVE_KNOWN && !dir_list(host,file_read_since,&(FilesRead){host,state==SAVE_MISSED ? missed : 0})) save_state(host,SAVE_KNOWN);
     return 0;
 }
 static ABI int32_t save_umount(const MountPoint *point) {

@@ -16,6 +16,9 @@ uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *n
     return 0;
 }
 
+#ifdef _WIN32
+static void *release_soon(void *held) { Sleep(300); CloseHandle(held); return NULL; }
+#endif
 static int heard[3], refuse;
 static int watch(const char *guest, int what) {
     CHECK(!strncmp(guest, "/savedata0/", 11));
@@ -99,7 +102,9 @@ int main(int argc, char **argv) {
     runtime_file_watch_saves(watch);
     int64_t file = do_open("/savedata0/SAVE_000.dat", 0, 0);
     CHECK(file >= 0 && !heard[0] && !heard[1] && !heard[2]);
-    CHECK(do_read((int)file, bytes, 8) == 4 && heard[SAVE_FILE_READ] == 1);
+    CHECK(do_read((int)file, bytes, 1) == 1 && do_pread((int)file, bytes, 1, 3) == 1 && !heard[SAVE_FILE_READ]); /* parts, with a gap */
+    CHECK(do_pread((int)file, bytes, 2, 1) == 2 && !heard[SAVE_FILE_READ]);
+    CHECK(do_lseek((int)file, 0, 0) == 0 && do_read((int)file, bytes, 8) == 4 && heard[SAVE_FILE_READ] == 1);
     CHECK(do_read((int)file, bytes, 8) == 0 && heard[SAVE_FILE_READ] == 1); /* the end is no content */
     CHECK(do_lseek((int)file, 0, 0) == 0 && do_read((int)file, bytes, 8) == 4 && heard[SAVE_FILE_READ] == 1); /* said once */
     runtime_file_close((int)file);
@@ -120,19 +125,38 @@ int main(int argc, char **argv) {
     CHECK(do_rename("/savedata0/SAVE_000.dat", "/savedata0/B") == -EACCES && do_rename("/data/list/file05", "/savedata0/SAVE_000.dat") == -EACCES);
     CHECK(heard[SAVE_FILE_WRITE] == 6 && (content = fopen(path, "rb")) && fread(bytes, 1, 8, content) == 4 && !fclose(content));
     refuse = 0;
+    /* Open for writing already when a read of its save fails: nothing more is written. */
     CHECK((file = do_open("/savedata0/SAVE_000.dat", 1, 0)) >= 0);
+    refuse = 1;
+    CHECK(do_write((int)file, "bad", 3) == -EACCES && do_pwrite((int)file, "bad", 3, 0) == -EACCES && do_ftruncate((int)file, 0) == -EACCES);
+    refuse = 0;
+    CHECK(do_write((int)file, "good", 4) == 4);
     runtime_file_close((int)file);
 #ifdef _WIN32
     HANDLE held = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     CHECK(held != INVALID_HANDLE_VALUE && do_open("/savedata0/SAVE_000.dat", 0, 0) < 0 && heard[SAVE_FILE_NOT_READ] == 1);
+    /* For reading and writing in one: it can't be read either, so that counts, too. */
+    CHECK(do_open("/savedata0/SAVE_000.dat", 2, 0) < 0 && heard[SAVE_FILE_NOT_READ] == 2);
+    /* Only for writing: that says nothing about reading. */
+    CHECK((file = do_open("/savedata0/SAVE_000.dat", 1, 0)) >= 0 && heard[SAVE_FILE_NOT_READ] == 2);
+    runtime_file_close((int)file);
+    /* Held for a moment only: the game does not notice. */
+    pthread_t releaser = 0;
+    CHECK(!pthread_create(&releaser, NULL, release_soon, held) && (file = do_open("/savedata0/SAVE_000.dat", 0, 0)) >= 0);
+    CHECK(!pthread_join(releaser, NULL) && heard[SAVE_FILE_NOT_READ] == 2);
+    runtime_file_close((int)file);
+    /* It can be read, only not written: no miss. */
+    held = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(held != INVALID_HANDLE_VALUE && do_open("/savedata0/SAVE_000.dat", 2, 0) < 0 && heard[SAVE_FILE_NOT_READ] == 2);
     CloseHandle(held);
+    const int read_before = heard[SAVE_FILE_READ];
     CHECK((file = do_open("/savedata0/SAVE_000.dat", 0, 0)) >= 0);
     OVERLAPPED all = {0};
     held = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     CHECK(held != INVALID_HANDLE_VALUE && LockFileEx(held, LOCKFILE_EXCLUSIVE_LOCK, 0, 100, 0, &all));
-    CHECK(do_read((int)file, bytes, 8) < 0 && heard[SAVE_FILE_NOT_READ] == 2);
+    CHECK(do_read((int)file, bytes, 8) < 0 && heard[SAVE_FILE_NOT_READ] == 3);
     CloseHandle(held);
-    CHECK(do_read((int)file, bytes, 8) == 4 && heard[SAVE_FILE_READ] == 2);
+    CHECK(do_read((int)file, bytes, 8) == 4 && heard[SAVE_FILE_READ] == read_before + 1);
     runtime_file_close((int)file);
 #endif
     runtime_file_watch_saves(NULL);

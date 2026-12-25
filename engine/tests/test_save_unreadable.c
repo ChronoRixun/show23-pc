@@ -54,16 +54,17 @@ static int32_t mount_save(const char *name, uint32_t mode, MountResult *result) 
 
 #ifdef _WIN32
 /* What the file layer reports for a file in the open save. */
-static int told(const MountResult *mounted, int what) {
+static int told_of(const MountResult *mounted, const char *file, int what) {
     char guest[64];
-    snprintf(guest, sizeof(guest), "%.16s/SAVE_000.dat", mounted->point.data);
+    snprintf(guest, sizeof(guest), "%.16s/%s", mounted->point.data, file);
     return save_file_told(guest, what);
 }
+static int told(const MountResult *mounted, int what) { return told_of(mounted, "SAVE_000.dat", what); }
 /* The game opens the save and gets to see its content. */
 static int game_reads(const char *name) {
     MountResult mounted;
     if (mount_save(name, MODE_RDONLY, &mounted)) return 0;
-    const int refused = told(&mounted, SAVE_FILE_READ);
+    const int refused = told(&mounted, SAVE_FILE_READ) || told_of(&mounted, "sub/more.dat", SAVE_FILE_READ);
     return !save_umount(&mounted.point) && !refused;
 }
 static void *release_soon(void *held) { Sleep(300); CloseHandle(held); return NULL; }
@@ -201,7 +202,11 @@ int main(int argc, char **argv) {
         /* Opened, but not one byte has arrived: that is not enough. */
         CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !save_umount(&mounted.point));
         CHECK(mount_save("SETT01", 2, &mounted) == ERR_INTERNAL);
-        CHECK(game_reads("SETT01"));
+        /* One of its two files has arrived, and then the other one. */
+        CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !told(&mounted, SAVE_FILE_READ) && !save_umount(&mounted.point));
+        CHECK(mount_save("SETT01", 2, &mounted) == ERR_INTERNAL);
+        CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !told_of(&mounted, "SUB/MORE.dat", SAVE_FILE_READ) && !save_umount(&mounted.point));
+        CHECK(mount_save("SETT01", 2, &mounted) == 0 && !save_umount(&mounted.point));
         CHECK(mount_save("SETT01", 2, &mounted) == 0 && !save_umount(&mounted.point));
         /* A new save is the game's own from the start. */
         char fresh[16];
@@ -214,6 +219,8 @@ int main(int argc, char **argv) {
     known_failed_search = 0;
     CHECK(mount_save("SETT01", 2, &mounted) == 0 && told(&mounted, SAVE_FILE_WRITE) == 0);
     CHECK(told(&mounted, SAVE_FILE_NOT_READ) == 0 && told(&mounted, SAVE_FILE_WRITE) == 1);
+    /* What was read before the miss does not count. */
+    CHECK(!told_of(&mounted, "sub/more.dat", SAVE_FILE_READ) && told(&mounted, SAVE_FILE_WRITE) == 1);
     CHECK(!save_umount(&mounted.point) && mount_save("SETT01", 2, &mounted) == ERR_INTERNAL);
     CHECK(game_reads("SETT01") && mount_save("SETT01", 2, &mounted) == 0 && told(&mounted, SAVE_FILE_WRITE) == 0);
     CHECK(!save_umount(&mounted.point) && save_file_told("/savedata9/SAVE_000.dat", SAVE_FILE_WRITE) == 0);
