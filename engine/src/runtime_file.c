@@ -67,7 +67,7 @@ typedef struct {
     _Atomic(unsigned char *) frontend;
     char *uniform_path;
     atomic_int uniform_written;
-    int in_save; /* a file of a save: decided once, when it is opened */
+    int in_save; /* a file of a save, or a guarded plain file: decided once, when it is opened */
 } File;
 typedef struct { char guest[64]; char host[512]; } Mount;
 static File files[MAX_FILES];
@@ -794,10 +794,71 @@ static unsigned char *load_show23_frontend(const char *guest, int host, const Ho
 
 static _Atomic(RuntimeSaveWatch) save_watch;
 void runtime_file_watch_saves(RuntimeSaveWatch watch) { atomic_store(&save_watch,watch); }
+/* The game's own files outside its saves: created ballplayers, settings, lists of what the player has seen. The game
+ * reads most of them once, takes default values if that fails, and writes them again later, over the good ones. So the
+ * rule of the saves counts here, too: what could not be read stays closed until the next start. Generated uniforms are
+ * left out: the game can always make them again. */
+static int plain_file(const char *guest) {
+    return guest && !strncmp(guest,"/download0/",11) && !runtime_show23_is_uniform_cache(guest);
+}
+typedef struct PlainClosed { struct PlainClosed *next; char path[]; } PlainClosed;
+static _Atomic(PlainClosed *) plain_closed;
+static int plain_is_closed(const char *path) {
+    for (const PlainClosed *p=atomic_load(&plain_closed);p;p=p->next)
+#ifdef _WIN32
+        if (!strcasecmp(p->path,path)) return 1;
+#else
+        if (!strcmp(p->path,path)) return 1;
+#endif
+    return 0;
+}
+static void plain_close(const char *guest,const char *path) {
+    if (plain_is_closed(path)) return;
+    PlainClosed *p=malloc(sizeof(*p)+strlen(path)+1);
+    if (!p) return;
+    strcpy(p->path,path);
+    p->next=atomic_load(&plain_closed);
+    while (!atomic_compare_exchange_weak(&plain_closed,&p->next,p)) {}
+    printf("Runtime: %s is there but could NOT be read; it stays closed until the next start\n",guest);
+}
+/* 1 if there is something at this path whose content can't be had right now. */
+static int plain_unreadable(const char *path) {
+    HostStat s;
+    if (host_stat(path,&s)) return errno==ENOENT ? host_presence(path)<0 : errno!=ENOTDIR;
+    if (!S_ISREG(s.st_mode)) return 0;
+#ifdef _WIN32
+    int h=open(path,O_RDONLY|O_BINARY);
+#else
+    int h=open(path,O_RDONLY);
+#endif
+    if (h<0) return errno!=ENOENT;
+    char byte;
+    int failed=s.st_size>0 && (read(h,&byte,1)!=1 || host_lseek(h,-1,SEEK_END)<0 || read(h,&byte,1)!=1);
+    close(h);
+    return failed;
+}
 static int save_event(const char *guest,int what) {
+    if (plain_file(guest)) {
+        char path[1024];
+        if (what==SAVE_FILE_ASK && !atomic_load(&plain_closed)) return 0;
+        if (translate(guest,path,sizeof(path))) return 0;
+        if (what==SAVE_FILE_NOT_READ) plain_close(guest,path);
+        return plain_is_closed(path);
+    }
     if (strncmp(guest,"/savedata",9)) return 0;
     RuntimeSaveWatch watch=atomic_load(&save_watch);
     return watch ? watch(guest,what) : 0;
+}
+/* Asked before a file is emptied, written, deleted or replaced. For a plain file this has to come before it is opened:
+ * opening for writing empties it at once, and the game may never have tried to read it. */
+static int must_not_change(const char *guest) {
+    if (save_event(guest,SAVE_FILE_ASK)) return 1;
+    char path[1024];
+    if (!plain_file(guest) || translate(guest,path,sizeof(path))) return 0;
+    const long long began=host_clock_ms();
+    for (int tries=1;plain_unreadable(path);++tries)
+        if (host_give_up(began,tries,HOST_TRIES)) { plain_close(guest,path); return 1; }
+    return 0;
 }
 
 /* All operations return >=0 or -(host errno); wrappers adapt the convention. */
@@ -875,7 +936,7 @@ static int64_t open_file(const char *guest,int flags,int mode) {
     f->uniform_path = host >= 0 && (flags & 3) && runtime_show23_is_uniform_cache(guest)
         ? strdup(path) : NULL;
     atomic_store(&f->uniform_written, 0);
-    f->in_save = !strncmp(guest,"/savedata",9);
+    f->in_save = !strncmp(guest,"/savedata",9) || plain_file(guest);
     ++opens;
     pthread_mutex_unlock(&lock);
     if (audio_trace() && strstr(guest,"sound")) printf("Audio trace: open(%s) -> fd %d, %lld bytes\n",guest,fd,(long long)s.st_size);
@@ -1021,18 +1082,24 @@ static ssize_t read_file(int fd, void *buffer, uint64_t size, int64_t offset) {
     return n;
 }
 
-static int64_t do_open(const char *guest,int flags,int mode) {
-    if (strncmp(guest,"/savedata",9)) return open_file(guest,flags,mode);
-    if (save_event(guest,SAVE_FILE_ASK)) return -EACCES;
+/* Windows calls a file without access "not found"; the game would take it for a new one. */
+static int64_t open_seen(const char *guest,int flags,int mode) {
     int64_t fd=open_file(guest,flags,mode);
+    char path[1024];
+    return fd==-ENOENT && plain_file(guest) && !translate(guest,path,sizeof(path)) && host_presence(path)<0 ? -EACCES : fd;
+}
+static int64_t do_open(const char *guest,int flags,int mode) {
+    if (strncmp(guest,"/savedata",9) && (!plain_file(guest) || flags&0x20000)) return open_file(guest,flags,mode);
+    if (flags&(3|0x400) ? must_not_change(guest) : save_event(guest,SAVE_FILE_ASK)) return -EACCES;
+    int64_t fd=open_seen(guest,flags,mode);
     /* Not there is an answer, too. Anything else means that the game does not get to see the content, unless it only
      * wants to write. Another program often holds a file for a moment only. */
     const long long began=host_clock_ms();
     for (int tries=1;fd<0 && fd!=-ENOENT && (flags&3)!=1;++tries) {
-        int64_t readable=flags&(3|0x200|0x400) ? open_file(guest,0,0) : fd;
+        int64_t readable=flags&(3|0x200|0x400) ? open_seen(guest,0,0) : fd;
         if (readable>=0) { do_close((int)readable); break; } /* it can be read, only not written */
         if (host_give_up(began,tries,HOST_TRIES)) { save_event(guest,SAVE_FILE_NOT_READ); break; }
-        fd=open_file(guest,flags,mode);
+        fd=open_seen(guest,flags,mode);
     }
     return fd;
 }
@@ -1167,7 +1234,7 @@ static int64_t path_op(const char *guest,int op,int mode) {
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
-    if (op && save_event(guest,SAVE_FILE_ASK)) return -EACCES;
+    if (op && must_not_change(guest)) return -EACCES;
     int r= op==0 ? mkdir(path,mode ? mode : 0755) : op==1 ? rmdir(path) : unlink(path);
     int error=r ? errno : 0;
     if (op && !strncmp(guest,"/savedata",9)) {
@@ -1179,7 +1246,7 @@ static int64_t path_op(const char *guest,int op,int mode) {
 }
 static int64_t do_rename(const char *from,const char *to) {
     if (game_path(from) || game_path(to)) return -EROFS;
-    if (save_event(from,SAVE_FILE_ASK) || save_event(to,SAVE_FILE_ASK)) return -EACCES;
+    if (must_not_change(from) || must_not_change(to)) return -EACCES;
     char a[1024],b[1024];
     int e=translate(from,a,sizeof(a));
     if (!e) e=translate(to,b,sizeof(b));
@@ -1203,7 +1270,7 @@ static int64_t do_ftruncate(int fd,int64_t length) {
 }
 static int64_t do_truncate(const char *guest,int64_t length) {
     if (game_path(guest)) return -EROFS;
-    if (save_event(guest,SAVE_FILE_ASK)) return -EACCES;
+    if (must_not_change(guest)) return -EACCES;
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
