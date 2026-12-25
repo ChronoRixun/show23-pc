@@ -3,6 +3,7 @@
 
 #include "shader_recompiler/ir/passes/ir_passes.h"
 #include <algorithm>
+#include <bit>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -305,7 +306,17 @@ bool GraphicsPipeline::SerializationSupport::Deserialize(Serialization::Archive&
     sdata.Read(multisampling);
     sdata.Read(tcs);
     sdata.Read(tes);
-    return !ar.Failed();
+    if (ar.Failed()) {
+        return false;
+    }
+    // The name of the file covers the key only. This is what every whole file has here: the lists fit, the fixed
+    // settings are there and point nowhere, the shaders are complete.
+    const auto samples = static_cast<u32>(multisampling.rasterizationSamples);
+    return vertex_attributes.size() <= vertex_attributes.capacity() &&
+           vertex_bindings.size() <= vertex_bindings.capacity() && divisors.size() <= divisors.capacity() &&
+           multisampling.sType == vk::StructureType::ePipelineMultisampleStateCreateInfo && !multisampling.pNext &&
+           !multisampling.pSampleMask && std::has_single_bit(samples) && samples <= 64 &&
+           (tcs.empty() || CacheCheck::SpirvComplete(tcs)) && (tes.empty() || CacheCheck::SpirvComplete(tes));
 }
 
 namespace {
