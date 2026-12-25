@@ -238,6 +238,17 @@ void Quit() {
     SDL_PushEvent(&event);
 }
 
+// Not on the thread that draws the picture: the restart waits for a save in progress, which may
+// need new frames to finish.
+void Restart() {
+    static std::atomic<bool> restarting{false};
+    if (restarting.exchange(true)) {
+        return;
+    }
+    BbSettings::Save();
+    std::thread(runtime_restart).detach();
+}
+
 void Hint(const char* text) {
     ImGui::SameLine();
     ImGui::TextDisabled("(?)");
@@ -520,15 +531,9 @@ void Menu() {
         ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
                            "Changes apply after restarting the game");
         if (const char* command = std::getenv("BB_RESTART_COMMAND"); command && *command) {
-            static std::atomic<bool> restarting{false};
-            ImGui::BeginDisabled(restarting);
-            if (ImGui::Button("Apply and restart the game") && !restarting.exchange(true)) {
-                BbSettings::Save();
-                // Not on this thread, which draws the picture: a save in progress may need new
-                // frames to finish, and the restart waits for it.
-                std::thread(runtime_restart).detach();
+            if (ImGui::Button("Apply and restart the game")) {
+                Restart();
             }
-            ImGui::EndDisabled();
         } else {
             ImGui::TextWrapped("Close this menu to save, then close the game and reopen it from the launcher.");
         }

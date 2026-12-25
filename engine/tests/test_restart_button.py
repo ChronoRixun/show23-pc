@@ -12,9 +12,12 @@ class RestartButtonTests(unittest.TestCase):
             r'if\s*\(const char\* (\w+) = std::getenv\("BB_RESTART_COMMAND"\);\s*'
             r'\1 && \*\1\)\s*\{\s*'
             r'if \(ImGui::Button\("Apply and restart the game"\)\)\s*\{\s*'
-            r'BbSettings::Save\(\);\s*runtime_restart\(\);',
+            r'Restart\(\);',
             source,
         )
+        # Saved first; and off the drawing thread, because the restart waits for a save in progress.
+        self.assertRegex(source, r'void Restart\(\) \{[^}]*\}\s*BbSettings::Save\(\);\s*std::thread\(runtime_restart\)\.detach\(\);')
+        self.assertEqual(len(re.findall(r'runtime_restart\b', source)), 2)
         self.assertIsNotNone(
             gate,
             'The restart button must require a command and save before restarting.',
