@@ -2495,7 +2495,12 @@ void Rasterizer::ReadBackUniformMips() {
         }
         const auto staging = runtime.GetStagingPool().Request(
             info.guest_size, VideoCore::MemoryType::HostCached, 256);
-        texture_cache.GetTileManager().TileImage(image, copies, staging.buffer, staging.offset);
+        // Refused (a mip past its texture or buffer): the staging memory still holds something else.
+        if (!texture_cache.GetTileManager().TileImage(image, copies, staging.buffer, staging.offset)) {
+            LOG_WARNING(Render_Vulkan, "Could not read back uniform mip {} at {:#x}", level,
+                        info.guest_address);
+            continue;
+        }
         scheduler.Finish();
         staging.Invalidate();
         if (!memory->TryWriteBacking(reinterpret_cast<void*>(info.guest_address + written.offset),
