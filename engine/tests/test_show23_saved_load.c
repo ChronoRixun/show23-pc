@@ -65,6 +65,7 @@ int compat_errno_from_win32(unsigned long error) { (void)error; abort(); }
 _Thread_local int runtime_ndgi_open;
 int32_t *runtime_errno(void) { abort(); }
 int runtime_file_mount(const char *guest, const char *host) { (void)guest; (void)host; abort(); }
+void runtime_file_watch_saves(RuntimeSaveWatch watch) { (void)watch; }
 void runtime_file_unmount(const char *guest) { (void)guest; abort(); }
 int64_t runtime_file_close(int fd) { (void)fd; abort(); }
 int64_t runtime_file_open(const char *path, int flags, int mode) {

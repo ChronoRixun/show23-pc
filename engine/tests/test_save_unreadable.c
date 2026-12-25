@@ -12,6 +12,7 @@ static int bad;
 static const char *user_dir;
 const char *runtime_file_user_dir(void) { return user_dir; }
 int runtime_file_mount(const char *guest, const char *host) { (void)guest; (void)host; return 0; }
+void runtime_file_watch_saves(RuntimeSaveWatch watch) { (void)watch; }
 void runtime_file_unmount(const char *guest) { (void)guest; }
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *name) {
     for (size_t i = 0; i < count; ++i)
@@ -52,6 +53,19 @@ static int32_t mount_save(const char *name, uint32_t mode, MountResult *result) 
 }
 
 #ifdef _WIN32
+/* What the file layer reports for a file in the open save. */
+static int told(const MountResult *mounted, int what) {
+    char guest[64];
+    snprintf(guest, sizeof(guest), "%.16s/SAVE_000.dat", mounted->point.data);
+    return save_file_told(guest, what);
+}
+/* The game opens the save and gets to see its content. */
+static int game_reads(const char *name) {
+    MountResult mounted;
+    if (mount_save(name, MODE_RDONLY, &mounted)) return 0;
+    const int refused = told(&mounted, SAVE_FILE_READ);
+    return !save_umount(&mounted.point) && !refused;
+}
 static void *release_soon(void *held) { Sleep(300); CloseHandle(held); return NULL; }
 #endif
 int main(int argc, char **argv) {
@@ -88,6 +102,12 @@ int main(int argc, char **argv) {
     CHECK(found == 1); /* it stays in the dialog's list */
     lock_save("SETT01", 0);
     CHECK(title_is("SETT01", "Good"));
+#ifdef _WIN32
+    CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == ERR_INTERNAL); /* the game has not read it yet */
+    CHECK(game_reads("SETT01"));
+#else
+    known_count = 0;
+#endif
     CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == 0 && mounted.status == 0);
 
 #ifdef _WIN32
@@ -135,7 +155,7 @@ int main(int argc, char **argv) {
         FILE *f = fopen(path, "wb");
         CHECK(f && (i == 2 || fputs("good content", f) >= 0) && !fclose(f));
     }
-    CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !save_umount(&mounted.point));
+    CHECK(game_reads("SETT01"));
     for (int i = 0; i < 2; ++i) {
         at(path, sizeof(path), contents[i]);
         held = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
@@ -146,7 +166,7 @@ int main(int argc, char **argv) {
         for (int j = 0; j < 3; ++j) CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == ERR_INTERNAL);
         CHECK(GetTickCount64() - began < 700);
         CloseHandle(held);
-        CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !save_umount(&mounted.point));
+        CHECK(game_reads("SETT01"));
         held = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
         CHECK(held != INVALID_HANDLE_VALUE);
         pthread_t releaser = 0;
@@ -159,7 +179,7 @@ int main(int argc, char **argv) {
         CHECK(held != INVALID_HANDLE_VALUE && LockFileEx(held, LOCKFILE_EXCLUSIVE_LOCK, 0, 100, 0, &all));
         CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == ERR_INTERNAL);
         CloseHandle(held);
-        CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !save_umount(&mounted.point));
+        CHECK(game_reads("SETT01"));
     }
 #endif
 
@@ -178,7 +198,10 @@ int main(int argc, char **argv) {
         } else known_failed_search = 1; /* the whole folder could not be listed */
         CHECK(mount_save("SETT01", MODE_CREATE2, &mounted) == ERR_INTERNAL);
         CHECK(mount_save("SETT01", 2, &mounted) == ERR_INTERNAL);
+        /* Opened, but not one byte has arrived: that is not enough. */
         CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !save_umount(&mounted.point));
+        CHECK(mount_save("SETT01", 2, &mounted) == ERR_INTERNAL);
+        CHECK(game_reads("SETT01"));
         CHECK(mount_save("SETT01", 2, &mounted) == 0 && !save_umount(&mounted.point));
         /* A new save is the game's own from the start. */
         char fresh[16];
@@ -186,6 +209,14 @@ int main(int argc, char **argv) {
         CHECK(mount_save(fresh, MODE_CREATE2, &mounted) == 0 && mounted.status == 1 && !save_umount(&mounted.point));
         CHECK(mount_save(fresh, 2, &mounted) == 0 && !save_umount(&mounted.point));
     }
+    /* The lock starts between our look and the game's own read: the file can't be read in a save that is open. */
+    known_count = 0;
+    known_failed_search = 0;
+    CHECK(mount_save("SETT01", 2, &mounted) == 0 && told(&mounted, SAVE_FILE_WRITE) == 0);
+    CHECK(told(&mounted, SAVE_FILE_NOT_READ) == 0 && told(&mounted, SAVE_FILE_WRITE) == 1);
+    CHECK(!save_umount(&mounted.point) && mount_save("SETT01", 2, &mounted) == ERR_INTERNAL);
+    CHECK(game_reads("SETT01") && mount_save("SETT01", 2, &mounted) == 0 && told(&mounted, SAVE_FILE_WRITE) == 0);
+    CHECK(!save_umount(&mounted.point) && save_file_told("/savedata9/SAVE_000.dat", SAVE_FILE_WRITE) == 0);
     /* Two saves with similar names don't close each other, and the player can delete a closed one and use its name. */
     known_count = 0;
     known_failed_search = 0;
@@ -207,7 +238,7 @@ int main(int argc, char **argv) {
     /* Held later on, after the game has read it: it may save again as soon as the file is free. */
     known_count = 0;
     known_failed_search = 0;
-    CHECK(mount_save("SETT01", MODE_RDONLY, &mounted) == 0 && !save_umount(&mounted.point));
+    CHECK(game_reads("SETT01"));
     held = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     CHECK(held != INVALID_HANDLE_VALUE && mount_save("SETT01", 2, &mounted) == ERR_INTERNAL);
     CloseHandle(held);

@@ -60,6 +60,10 @@ void runtime_file_set_show23_preview(const char *serial, const char *version);
 void runtime_file_set_show23_update(const char *serial, const char *version);
 int runtime_file_mount(const char *guest, const char *host);
 void runtime_file_unmount(const char *guest);
+/* The save data library hears what becomes of the files in a mounted save, and may refuse to have one written. */
+enum { SAVE_FILE_READ, SAVE_FILE_NOT_READ, SAVE_FILE_WRITE };
+typedef int (*RuntimeSaveWatch)(const char *guest, int what); /* 0: go on */
+void runtime_file_watch_saves(RuntimeSaveWatch watch);
 int runtime_file_translate(const char *guest, char *out, size_t size);
 int64_t runtime_file_open(const char *path, int flags, int mode);
 int64_t runtime_file_close(int fd);

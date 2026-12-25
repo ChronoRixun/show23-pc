@@ -195,7 +195,12 @@ static int remove_tree(const char *path) {
 }
 #endif
 
-static ABI int32_t save_initialize(const void *param) { (void)param; initialized=1; return 0; }
+static int save_file_told(const char *guest, int what);
+static ABI int32_t save_initialize(const void *param) {
+    (void)param; initialized=1;
+    runtime_file_watch_saves(save_file_told);
+    return 0;
+}
 static ABI int32_t save_terminate(void) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     initialized=0; return 0;
@@ -229,7 +234,8 @@ static int content_unreadable(char *host) {
 }
 /* What the game knows of each save since it was started. One it could not read when it asked for it, it replaces with
  * its own default values and writes those a little later. By then the other program may have let go of the file, and
- * the good save would be written over after all. So it stays closed for writing until the game has read it. */
+ * the good save would be written over after all. So it stays closed for writing until the game has read it: opening the
+ * save is not enough, bytes of a file in it must have arrived. */
 enum { SAVE_UNKNOWN, SAVE_KNOWN, SAVE_MISSED };
 static struct { uint64_t key; int state; } known_saves[512];
 static size_t known_count;
@@ -248,8 +254,9 @@ static int save_state(const char *host, int set) {
     pthread_mutex_unlock(&given_up_lock);
     return state;
 }
-static int32_t save_missed(const char *host) {
-    if (save_state(host,-1)!=SAVE_KNOWN) save_state(host,SAVE_MISSED); /* one it has read before it may save later */
+/* The save could not be opened. If the game only wanted to write, it knows the content it read before. */
+static int32_t save_missed(const char *host, uint32_t mode) {
+    if ((mode & MODE_RDONLY) || save_state(host,-1)!=SAVE_KNOWN) save_state(host,SAVE_MISSED);
     return ERR_INTERNAL;
 }
 static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32_t mode, MountResult *result) {
@@ -265,14 +272,14 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
     int presence=host_presence(host);
     if (presence<0 || (presence && (stat(host,&st) || !S_ISDIR(st.st_mode)))) {
         printf("Runtime: save data '%s' is there but can NOT be read: the game gets an error, nothing is written\n",dir->data);
-        return save_missed(host);
+        return save_missed(host,mode);
     }
     int exists=presence;
     if ((mode & MODE_CREATE) && exists) return ERR_EXISTS;
     if (!(mode & (MODE_CREATE|MODE_CREATE2)) && !exists) return ERR_NOT_FOUND;
     if (exists && content_unreadable(host)) {
         printf("Runtime: the content of save data '%s' can NOT be read: the game gets an error, nothing is written\n",dir->data);
-        return save_missed(host);
+        return save_missed(host,mode);
     }
     if (exists && !(mode & MODE_RDONLY) && save_state(host,-1)==SAVE_MISSED) {
         printf("Runtime: save data '%s' can be read again, but the game has not read it: it may not write over it until it has, or until the next start\n",dir->data);
@@ -302,7 +309,7 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
     result->status=exists ? 0 : 1; /* CREATED */
     ++mounts_done;
     pthread_mutex_unlock(&lock);
-    save_state(host,SAVE_KNOWN);
+    if (!exists) save_state(host,SAVE_KNOWN); /* the game's own from the start */
     printf("Runtime: save data '%s' mounted at %s (%s%s)\n",dir->data,result->point.data,
            exists ? "existing" : "created",(mode & MODE_RDONLY) ? ", read-only" : "");
     return 0;
@@ -319,6 +326,29 @@ static int slot_of(const MountPoint *point) {
     if (!point || strncmp(point->data,"/savedata",9)) return -1;
     int slot=atoi(point->data+9);
     return slot>=0 && slot<SLOTS && slots[slot].used ? slot : -1;
+}
+/* From the file layer: what became of a file in an open save. 1 refuses to have it written, emptied or deleted. */
+static int save_file_told(const char *guest, int what) {
+    char point[sizeof(MountPoint)]={0}, host[640];
+    const char *end=strchr(guest+1,'/');
+    size_t n=end ? (size_t)(end-guest) : strlen(guest);
+    if (n>=sizeof(point)) return 0;
+    memcpy(point,guest,n);
+    pthread_mutex_lock(&lock);
+    int slot=slot_of((const MountPoint *)point);
+    if (slot>=0) memcpy(host,slots[slot].host,sizeof(host));
+    pthread_mutex_unlock(&lock);
+    if (slot<0) return 0;
+    if (what==SAVE_FILE_WRITE) {
+        if (save_state(host,-1)!=SAVE_MISSED) return 0;
+        printf("Runtime: %s is not written: the game could not read this save before\n",guest);
+        return 1;
+    }
+    if (save_state(host,-1)!=(what==SAVE_FILE_READ ? SAVE_KNOWN : SAVE_MISSED)) {
+        if (what!=SAVE_FILE_READ) printf("Runtime: %s could NOT be read: the save stays closed for writing until it has been\n",guest);
+        save_state(host,what==SAVE_FILE_READ ? SAVE_KNOWN : SAVE_MISSED);
+    }
+    return 0;
 }
 static ABI int32_t save_umount(const MountPoint *point) {
     if (!initialized) return ERR_NOT_INITIALIZED;
