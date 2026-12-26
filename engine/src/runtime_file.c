@@ -861,13 +861,24 @@ static int plain_unreadable(const char *path) {
     close(h);
     return failed;
 }
+/* The game keeps some files twice, NAME_0 and NAME_1, one save apart. It knows the content if it has seen one of them;
+ * only if it could read neither, it would write default values over both. The state of the other one, NEW if there is none. */
+static int plain_other(const char *guest) {
+    char twin[1024],path[1024];
+    const size_t n=strlen(guest);
+    if (n<3 || n>=sizeof(twin) || guest[n-2]!='_' || (guest[n-1]!='0' && guest[n-1]!='1')) return PLAIN_NEW;
+    memcpy(twin,guest,n+1);
+    twin[n-1]=guest[n-1]=='0' ? '1' : '0';
+    return translate(twin,path,sizeof(path)) ? PLAIN_NEW : plain_state(path,-1);
+}
+static int plain_seen(int state) { return state==PLAIN_GOOD || state==PLAIN_LATE; }
 static int save_event(const char *guest,int what) {
     if (plain_file(guest)) {
         char path[1024];
         if (what==SAVE_FILE_ASK && !atomic_load(&plain_closed)) return 0;
         if (translate(guest,path,sizeof(path))) return 0;
         if (what==SAVE_FILE_NOT_READ) plain_close(guest,path);
-        return plain_state(path,-1)==PLAIN_CLOSED;
+        return plain_state(path,-1)==PLAIN_CLOSED && !plain_seen(plain_other(guest));
     }
     if (strncmp(guest,"/savedata",9)) return 0;
     RuntimeSaveWatch watch=atomic_load(&save_watch);
@@ -880,12 +891,13 @@ static int must_not_change(const char *guest) {
     char path[1024];
     if (!plain_file(guest) || translate(guest,path,sizeof(path))) return 0;
     const long long began=host_clock_ms();
-    const int state=plain_state(path,-1);
+    const int state=plain_state(path,-1), other=plain_other(guest);
+    if (state==PLAIN_NEW && other==PLAIN_CLOSED) return 1; /* neither seen yet: it may read this one, not write it */
     for (int tries=1;plain_unreadable(path);++tries) {
         /* Refused just before: the game does not wait a second at every change while a backup runs. */
-        if (!host_give_up(began,tries,state==PLAIN_LATE ? 1 : HOST_TRIES)) continue;
-        if (state==PLAIN_NEW) plain_close(guest,path);
-        else if (state!=PLAIN_LATE) {
+        if (!host_give_up(began,tries,state==PLAIN_LATE || state==PLAIN_CLOSED ? 1 : HOST_TRIES)) continue;
+        if (state==PLAIN_NEW && !plain_seen(other)) plain_close(guest,path);
+        else if (state!=PLAIN_LATE && state!=PLAIN_CLOSED) {
             plain_state(path,PLAIN_LATE);
             printf("Runtime: %s can NOT be read right now; this change is not saved\n",guest);
         }

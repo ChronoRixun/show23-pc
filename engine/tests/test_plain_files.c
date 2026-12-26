@@ -63,7 +63,58 @@ static void deny(const char *guest, const char *rights) {
     CHECK(!system(command));
 }
 #endif
+/* One start of a game that keeps a counter twice, as Show 20 most likely does: it reads both copies, goes on from the
+ * one with the newer date and writes both, one after the other. A process of its own, so that nothing is left of the
+ * start before. By the date, not by the higher number: without the rule the loss would show. */
+static int counter(const char *guest) {
+    char bytes[32] = {0};
+    return game_reads(guest, bytes) > 0 ? atoi(bytes) : -1;
+}
+static long long date(const char *guest) {
+    char path[1000];
+    host(path, sizeof(path), guest);
+#ifdef _WIN32
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    CHECK(GetFileAttributesExA(path, GetFileExInfoStandard, &a));
+    return (long long)a.ftLastWriteTime.dwHighDateTime << 32 | a.ftLastWriteTime.dwLowDateTime;
+#else
+    struct stat a;
+    CHECK(!stat(path, &a));
+    return (long long)a.st_mtim.tv_sec * 1000000000 + a.st_mtim.tv_nsec;
+#endif
+}
+static void pair(const char *first, const char *second) {
+    game_writes("/download0/UP_8_0", first);
+    usleep(60000);
+    game_writes("/download0/UP_8_1", second);
+    usleep(60000);
+}
+static int played(void) {
+    const int a = counter("/download0/UP_8_0"), b = counter("/download0/UP_8_1");
+    const int now = a < 0 ? b : b < 0 || date("/download0/UP_8_0") > date("/download0/UP_8_1") ? a : b;
+    char text[16];
+    snprintf(text, sizeof(text), "%d", now + 1);
+    pair(text, text);
+    return now;
+}
+static int start_again(const char *program, const char *folder, int expected) {
+    char command[2400];
+#ifdef _WIN32
+    snprintf(command, sizeof(command), "\"\"%s\" \"%s\" %d\"", program, folder, expected);
+#else
+    snprintf(command, sizeof(command), "\"%s\" \"%s\" %d", program, folder, expected);
+#endif
+    return system(command);
+}
 int main(int argc, char **argv) {
+    if (argc == 3) {
+        char again[900];
+        snprintf(again, sizeof(again), "%s/app0", argv[1]); snprintf(user, sizeof(user), "%s/user", argv[1]);
+        runtime_file_configure(again, user);
+        const int found = played();
+        fprintf(stderr, "started again: goes on from %d, expected %s\n", found, argv[2]);
+        return found != atoi(argv[2]);
+    }
     CHECK(argc == 2);
     char app0[900], bytes[32];
     snprintf(app0, sizeof(app0), "%s/app0", argv[1]);
@@ -170,6 +221,56 @@ int main(int argc, char **argv) {
     CloseHandle(held);
     CHECK(game_writes("/data/LIST", "new") == 3 && holds("/data/LIST", "new") && !atomic_load(&plain_closed));
 #endif
+#ifdef _WIN32
+    /* Files the game keeps twice. If it could read neither, it knows nothing and would write empty values: both stay. If it
+     * has seen one, it goes on from that as it always did, and only a change that is locked just then has to wait. */
+    char both_seen[32];
+    restart();
+    pair("1412", "1496");
+    HANDLE one_lock = hold("/download0/UP_8_0", 0), other_lock = hold("/download0/UP_8_1", 0);
+    CHECK(start_again(argv[0], argv[1], -1) == 0); /* both locked for a whole start */
+    CloseHandle(one_lock); CloseHandle(other_lock);
+    CHECK(holds("/download0/UP_8_0", "1412") && holds("/download0/UP_8_1", "1496") && !start_again(argv[0], argv[1], 1496));
+    /* Both locked while the game reads, free when it writes. */
+    restart();
+    one_lock = hold("/download0/UP_8_0", 0); other_lock = hold("/download0/UP_8_1", 0);
+    CHECK(game_reads("/download0/UP_8_0", both_seen) < 0 && game_reads("/download0/UP_8_1", both_seen) < 0);
+    CloseHandle(one_lock); CloseHandle(other_lock);
+    CHECK(game_writes("/download0/UP_8_0", "0") == -EACCES && game_writes("/download0/UP_8_1", "0") == -EACCES);
+    CHECK(holds("/download0/UP_8_0", "1497") && holds("/download0/UP_8_1", "1497"));
+    /* One could not be read, the other one it has not looked at: it may read that one, but not write it before. */
+    restart();
+    one_lock = hold("/download0/UP_8_0", 0);
+    CHECK(game_reads("/download0/UP_8_0", both_seen) < 0);
+    CloseHandle(one_lock);
+    CHECK(game_writes("/download0/UP_8_1", "0") == -EACCES && holds("/download0/UP_8_1", "1497"));
+    CHECK(game_reads("/download0/UP_8_1", both_seen) == 4); /* seen now: both are open again */
+    CHECK(game_writes("/download0/UP_8_0", "1498") == 4 && game_writes("/download0/UP_8_1", "1498") == 4);
+    /* A healthy session, and a backup holds the other one, looked at or not: only that change is refused, without a long wait
+     * the second time. */
+    for (int looked = 0; looked < 2; ++looked) {
+        restart();
+        CHECK(game_reads("/download0/UP_8_0", both_seen) == 4 && (!looked || game_reads("/download0/UP_8_1", both_seen) == 4));
+        other_lock = hold("/download0/UP_8_1", 0);
+        CHECK(game_writes("/download0/UP_8_1", "x") == -EACCES && game_writes("/download0/UP_8_0", "1498") == 4);
+        const long long soon = host_clock_ms();
+        CHECK(game_writes("/download0/UP_8_1", "x") == -EACCES && host_clock_ms() - soon < 500);
+        CloseHandle(other_lock);
+        CHECK(game_writes("/download0/UP_8_1", "1498") == 4 && holds("/download0/UP_8_1", "1498"));
+    }
+    /* The other one does not exist: a single file, closed as any other. */
+    restart();
+    CHECK(game_writes("/download0/ONLY_0", "mine") == 4);
+    restart();
+    one_lock = hold("/download0/ONLY_0", 0);
+    CHECK(game_reads("/download0/ONLY_0", both_seen) < 0 && game_reads("/download0/ONLY_1", both_seen) == -ENOENT);
+    CloseHandle(one_lock);
+    CHECK(game_writes("/download0/ONLY_0", "0") == -EACCES && game_writes("/download0/ONLY_1", "0") == -EACCES && holds("/download0/ONLY_0", "mine"));
+#endif
+    /* Without any lock, on every system: a second start goes on from what the first one wrote. */
+    restart();
+    pair("7", "8");
+    CHECK(!start_again(argv[0], argv[1], 8) && !start_again(argv[0], argv[1], 9));
     fprintf(stderr, "plain files: all checks passed\n");
     return 0;
 }
