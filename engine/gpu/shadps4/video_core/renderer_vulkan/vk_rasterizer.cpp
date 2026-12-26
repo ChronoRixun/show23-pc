@@ -639,12 +639,16 @@ bool Rasterizer::IsGpuSideThreadId(u32 tid) const {
     return tid == liverpool->GetGpuCommandProcessorThreadId();
 }
 
-void Rasterizer::NotePendingGpuWrite(VAddr address, u64 size) {
+void Rasterizer::NotePendingGpuWrite(VAddr address, u64 size, bool committed) {
     if (!draw_pipe || !size) {
         return;
     }
     // Draws write the same buffers over and over: an entry for the range only moves on.
-    const u64 position = draw_pipe->Head();
+    // A write of the packet still being built is done when that packet has run, and where it
+    // ends is only known after Commit() (PostDraw sets it then). Head() is its start: taken
+    // instead, the write counted as done as soon as the packets before it had run.
+    const u64 position = committed ? draw_pipe->Head() : NotCommitted;
+    uncommitted_writes |= !committed;
     const VAddr end = address + size;
     for (auto& write : pending_writes) {
         if (address <= write.end && write.begin <= end) {
@@ -767,7 +771,7 @@ void Rasterizer::CollectRingBindings(const Shader::Info& stage, const PreparedDr
         }
         const u64 size = memory->ClampRangeSize(address, vsharp.GetSize());
         if (desc.is_written) {
-            NotePendingGpuWrite(address, size);
+            NotePendingGpuWrite(address, size, false);
             continue;
         }
         // The stream path of BufferCache::ObtainBuffer, taken here: small, read-only, not
@@ -921,6 +925,14 @@ void Rasterizer::PostDraw(const Pipeline* pipeline, const PreparedDraw* used_pre
     }
     dirty.Clear();
     draw_pipe->Commit(static_cast<u32>(out - start));
+    if (uncommitted_writes) {
+        for (auto& write : pending_writes) {
+            if (write.position == NotCommitted) {
+                write.position = draw_pipe->Head();
+            }
+        }
+        uncommitted_writes = false;
+    }
     PrintPipeStats();
 }
 
