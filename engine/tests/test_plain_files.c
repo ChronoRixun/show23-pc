@@ -244,6 +244,37 @@ int main(int argc, char **argv) {
         CloseHandle(scanner);
         CHECK(game_writes("/download0/ANEW", "x") == -EACCES && holds("/download0/ANEW", "new"));
     }
+    /* While the scanner holds the leftover, no change waits for it. Renamed into place, it is a file of the player's again. */
+    restart();
+    char seen_again[32];
+    CHECK(game_writes("/download0/MOVED", "old") == 3 && game_writes("/download0/MOVED.TMP", "player") == 6 && !path_op("/download0/MOVED", 2, 0));
+    CHECK(!do_rename("/download0/MOVED.TMP", "/download0/MOVED"));
+    HANDLE backup = hold("/download0/MOVED", 0);
+    CHECK(game_reads("/download0/MOVED", seen_again) < 0);
+    CloseHandle(backup);
+    CHECK(game_writes("/download0/MOVED", "x") == -EACCES && holds("/download0/MOVED", "player"));
+    restart();
+    char rest_of_it[1000];
+    CHECK(game_writes("/download0/WAITS", "old") == 3 && !path_op("/download0/WAITS", 2, 0));
+    host(rest_of_it, sizeof(rest_of_it), "/download0/WAITS");
+    FILE *old_one = fopen(rest_of_it, "wb");
+    CHECK(old_one && !fclose(old_one));
+    backup = hold("/download0/WAITS", 0);
+    const long long no_wait = host_clock_ms();
+    CHECK(game_writes("/download0/WAITS", "x") < 0 && game_writes("/download0/WAITS", "x") < 0 && host_clock_ms() - no_wait < 500);
+    CloseHandle(backup);
+    /* Two files that only look like a pair are two files; and an empty copy says nothing about the other one. */
+    const char *twins[][2] = {{"/download0/LOOK_0", "/download0/LOOK_1"}, {"/download0/UP_6_0", "/download0/UP_6_1"}};
+    for (int i = 0; i < 2; ++i) {
+        restart();
+        CHECK(game_writes(twins[i][0], "mine") == 4 && game_writes(twins[i][1], i ? "" : "other") == (i ? 0 : 5));
+        restart();
+        backup = hold(twins[i][0], 0);
+        CHECK(game_reads(twins[i][0], seen_again) < 0 && game_reads(twins[i][1], seen_again) == (i ? 0 : 5));
+        CloseHandle(backup);
+        CHECK(game_writes(twins[i][0], "x") == -EACCES && holds(twins[i][0], "mine"));
+        CHECK(game_writes(twins[i][1], "y") == (i ? -EACCES : 1));
+    }
     /* Files the game keeps twice. If it could read neither, it knows nothing and would write empty values: both stay. If it
      * has seen one, it goes on from that as it always did, and only a change that is locked just then has to wait. */
     char both_seen[32];
@@ -282,12 +313,12 @@ int main(int argc, char **argv) {
     }
     /* The other one does not exist: a single file, closed as any other. */
     restart();
-    CHECK(game_writes("/download0/ONLY_0", "mine") == 4);
+    CHECK(game_writes("/download0/ONLY_5_0", "mine") == 4);
     restart();
-    one_lock = hold("/download0/ONLY_0", 0);
-    CHECK(game_reads("/download0/ONLY_0", both_seen) < 0 && game_reads("/download0/ONLY_1", both_seen) == -ENOENT);
+    one_lock = hold("/download0/ONLY_5_0", 0);
+    CHECK(game_reads("/download0/ONLY_5_0", both_seen) < 0 && game_reads("/download0/ONLY_5_1", both_seen) == -ENOENT);
     CloseHandle(one_lock);
-    CHECK(game_writes("/download0/ONLY_0", "0") == -EACCES && game_writes("/download0/ONLY_1", "0") == -EACCES && holds("/download0/ONLY_0", "mine"));
+    CHECK(game_writes("/download0/ONLY_5_0", "0") == -EACCES && game_writes("/download0/ONLY_5_1", "0") == -EACCES && holds("/download0/ONLY_5_0", "mine"));
 #endif
     /* Without any lock, on every system: a second start goes on from what the first one wrote. */
     restart();

@@ -272,7 +272,7 @@ void Restart() {
     }
     BbSettings::Save();
     std::thread(runtime_restart).detach();
-
+}
 
 void Hint(const char* text) {
     ImGui::SameLine();

@@ -8,6 +8,7 @@
 #include "dir_list.h"
 #include "host_path.h"
 #include "show23_preview.h"
+#include <ctype.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -862,12 +863,15 @@ static int plain_unreadable(const char *path) {
     close(h);
     return failed;
 }
-/* The game keeps some files twice, NAME_0 and NAME_1, one save apart. It knows the content if it has seen one of them;
+/* The game keeps some files twice, NAME_<account>_0 and NAME_<account>_1, one save apart. It knows the content if it has seen one of them;
  * only if it could read neither, it would write default values over both. The state of the other one, NEW if there is none. */
 static int plain_other(const char *guest) {
     char twin[1024],path[1024];
     const size_t n=strlen(guest);
-    if (n<3 || n>=sizeof(twin) || guest[n-2]!='_' || (guest[n-1]!='0' && guest[n-1]!='1')) return PLAIN_NEW;
+    if (n<5 || n>=sizeof(twin) || guest[n-2]!='_' || (guest[n-1]!='0' && guest[n-1]!='1')) return PLAIN_NEW;
+    size_t account=n-2;
+    while (account && isxdigit((unsigned char)guest[account-1])) --account;
+    if (account==n-2 || !account || guest[account-1]!='_') return PLAIN_NEW;
     memcpy(twin,guest,n+1);
     twin[n-1]=guest[n-1]=='0' ? '1' : '0';
     return translate(twin,path,sizeof(path)) ? PLAIN_NEW : plain_state(path,-1);
@@ -896,7 +900,7 @@ static int must_not_change(const char *guest) {
     if (state==PLAIN_NEW && other==PLAIN_CLOSED) return 1; /* neither seen yet: it may read this one, not write it */
     for (int tries=1;plain_unreadable(path);++tries) {
         /* Refused just before: the game does not wait a second at every change while a backup runs. */
-        if (!host_give_up(began,tries,state==PLAIN_LATE || state==PLAIN_CLOSED ? 1 : HOST_TRIES)) continue;
+        if (!host_give_up(began,tries,state>=PLAIN_LATE ? 1 : HOST_TRIES)) continue;
         if (state==PLAIN_NEW && !plain_seen(other)) plain_close(guest,path);
         else if (state<PLAIN_LATE) {
             plain_state(path,PLAIN_LATE);
@@ -1046,7 +1050,8 @@ static int64_t close_now(int fd) {
     File *f=get(fd);
     if (!f) { pthread_mutex_unlock(&lock); return -EBADF; }
     char plain[sizeof(f->path)],path[1024];
-    snprintf(plain,sizeof(plain),"%s",f->host>=0 && f->in_save && !f->not_read ? f->path : "");
+    HostStat s; /* an empty one says nothing about what was in it */
+    snprintf(plain,sizeof(plain),"%s",f->host>=0 && f->in_save && !f->not_read && !host_fstat(f->host,&s) && s.st_size ? f->path : "");
     if (f->host>=0 && !close(f->host) && f->uniform_path && atomic_load(&f->uniform_written))
         runtime_show23_stamp_uniform_cache(f->uniform_path);
     free(f->uniform_path);
@@ -1403,10 +1408,13 @@ static int64_t rename_now(const char *from,const char *to) {
     if (e) return -e;
 #ifdef _WIN32
     /* POSIX rename replaces an existing target; the CRT's fails. */
-    return MoveFileExA(a,b,MOVEFILE_REPLACE_EXISTING) ? 0 : -compat_errno_from_win32(GetLastError());
+    const int error=MoveFileExA(a,b,MOVEFILE_REPLACE_EXISTING) ? 0 : compat_errno_from_win32(GetLastError());
 #else
-    return rename(a,b) ? -errno : 0;
+    const int error=rename(a,b) ? errno : 0;
 #endif
+    if (!error && plain_file(from)) plain_state(a,PLAIN_GONE);
+    if (!error && plain_file(to)) plain_state(b,PLAIN_GOOD);
+    return -error;
 }
 static int64_t do_rename(const char *from,const char *to) {
     if (!(guarded(from) || guarded(to))) return rename_now(from,to);
