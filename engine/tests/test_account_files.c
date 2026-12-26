@@ -132,6 +132,25 @@ int main(int argc, char **argv) {
     host(one, sizeof(one), "10_" SHARED "_0"); host(two, sizeof(two), "10_" SHARED "_1");
     CHECK(!host_stat(one, &older) && !host_stat(two, &newer) && newer.st_mtime - older.st_mtime >= 59 && newer.st_mtime - older.st_mtime <= 61 && time(NULL) - newer.st_mtime > 200);
 
+    /* The same, but the first start is without online play, or the version has none (a Stable). */
+    new_folder();
+    put("10_" OWN "_0", RECORD(ENTRY("b", "4")), 5);
+    put("10_" OWN "_1", RECORD(ENTRY("b", "5")), 4);
+    put("10_0_0", RECORD(ENTRY("n", "1")), 3); /* nobody's: signed out */
+    start(NULL);
+    CHECK(game_reads(SHARED, 0, RECORD(ENTRY("b", "4"))) && game_reads(SHARED, 1, RECORD(ENTRY("b", "5"))) && !is_there("10_" OWN "_0") && !is_there("10_" OWN "_1"));
+    CHECK(is_there("10_0_0"));
+    start(ONLINE);
+    CHECK(game_reads(OWN, 1, RECORD(ENTRY("b", "5"))));
+    /* Each number has a campaign the other one does not know, or there are two personal numbers: nothing is touched. */
+    for (int two = 0; two < 2; ++two) {
+        new_folder();
+        put(two ? "10_ABC123_1" : "10_" SHARED "_0", RECORD(ENTRY("a", "1")), 20);
+        put("10_" OWN "_0", RECORD(ENTRY("b", "4")), 10);
+        start(NULL);
+        CHECK(is_there("10_" OWN "_0") && is_there(two ? "10_ABC123_1" : "10_" SHARED "_0") && game_reads(SHARED, 0, two ? NULL : RECORD(ENTRY("a", "1"))) && !aside());
+    }
+
     /* The same campaign under both numbers: the newer record counts, the other one is put aside, and that is that. */
     for (int own_newer = 0; own_newer < 2; ++own_newer) {
         new_folder();
@@ -220,13 +239,25 @@ int main(int argc, char **argv) {
     HANDLE reader = CreateFileA(one, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     CHECK(reader != INVALID_HANDLE_VALUE);
     start(ONLINE);
-    CloseHandle(reader);
     CHECK(is_there("10_" OWN "_0") && is_there("10_" OWN "_1") && !is_there("10_" SHARED "_0") && !is_there("10_" SHARED "_1"));
     start(NULL);
+    CloseHandle(reader);
     CHECK(game_reads(SHARED, 0, NULL) && game_reads(SHARED, 1, NULL));
     game_writes(SHARED, 0, RECORD(ENTRY("c", "1")));
     start(ONLINE);
     CHECK(game_reads(OWN, 0, RECORD(ENTRY("b", "4"))) && game_reads(SHARED, 0, RECORD(ENTRY("c", "1"))));
+
+    /* Held at the online start, free at the next one, which is without online play: moved then. */
+    new_folder();
+    put("10_" OWN "_0", RECORD(ENTRY("b", "4")), 10);
+    host(one, sizeof(one), "10_" OWN "_0");
+    reader = CreateFileA(one, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(reader != INVALID_HANDLE_VALUE);
+    start(ONLINE);
+    CloseHandle(reader);
+    CHECK(is_there("10_" OWN "_0"));
+    start(NULL);
+    CHECK(game_reads(SHARED, 0, RECORD(ENTRY("b", "4"))) && !is_there("10_" OWN "_0"));
 
     /* Once moved, a held file at a later start brings nothing outdated back. */
     new_folder();

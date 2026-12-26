@@ -126,12 +126,34 @@ static int account_settle(const char *user, const char *folder, unsigned long lo
     fprintf(stderr, "Account files: the personal March to October record %s\n", own_counts ? "is the shared one now" : "is older, put aside");
     return 0;
 }
+/* Records under numbers other than the shared one and 0, which is nobody. */
+typedef struct { unsigned long long number; int several; } AccountFound;
+static int account_seen(void *context, const char *name, unsigned char type) {
+    AccountFound *found = context;
+    unsigned long long number;
+    int i;
+    char again[64];
+    (void)type;
+    if (sscanf(name, "10_%llX_%d", &number, &i) != 2 || i < 0 || i > 1 || !number || number == ACCOUNT_SHARED) return 0;
+    snprintf(again, sizeof(again), ACCOUNT_RECORD, number, i);
+    if (strcmp(name, again)) return 0;
+    if (found->number && found->number != number) found->several = 1;
+    found->number = number;
+    return 0;
+}
 /* Before the game starts. folder: the host folder of /download0. */
 static void account_files_configure(const char *user, const char *folder) {
-    const unsigned long long number = account_number();
+    unsigned long long number = account_number();
     account_own = 0;
-    if (number == ACCOUNT_SHARED) return;
-    if (!account_settle(user, folder, number)) account_own = number;
+    /* Online play is off, there is no network, or this version has none: the personal number is not known, but a record
+     * from a session with it can be there. Taken over only if it is clear whose: exactly one other number. */
+    const int shared = number == ACCOUNT_SHARED;
+    if (shared) {
+        AccountFound found = {0, 0};
+        if (dir_list(folder, account_seen, &found) || !found.number || found.several) return;
+        number = found.number;
+    }
+    if (!account_settle(user, folder, number)) account_own = shared ? 0 : number;
     else fprintf(stderr, "Account files: the two March to October records stay apart, each account number uses its own\n");
 }
 #endif
