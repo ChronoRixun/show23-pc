@@ -227,17 +227,17 @@ std::atomic<bool> quitting{false};
 std::atomic<bool> quit_prompt{false};
 
 // The same exit as closing the window (SDL_EVENT_QUIT ends the window thread's loop), once a save
-// in progress has finished (at most 5 seconds).
+// in progress has finished (at most 12 seconds: a write into a save is tried for up to ten).
 void Quit() {
     if (quitting.exchange(true)) {
         return;
     }
     std::thread([] {
-        const int waited = runtime_savedata_wait_idle(5000);
+        const int waited = runtime_savedata_wait_idle(12000);
         std::printf("Quit: from the settings menu, %s\n",
                     waited == 0 ? "no save in progress"
                     : waited > 0 ? "after waiting for the save in progress to finish"
-                                 : "a save still in progress after 5 s (quitting anyway)");
+                                 : "a save still in progress after 12 s (quitting anyway)");
         std::fflush(stdout);
         SDL_Event event{};
         event.type = SDL_EVENT_QUIT;
