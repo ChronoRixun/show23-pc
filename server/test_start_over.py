@@ -52,6 +52,49 @@ class StartOverTests(unittest.TestCase):
                 server.progress_file.forget()
                 self.assertEqual(server.progress_file.progress(str(self.path)).read(), {})
 
+    def test_stopped_after_any_step_the_next_start_has_the_newest_progress(self):
+        # The computer goes off in the middle: nothing is moved back, the files stay as they are at that moment.
+        newest, older = '{"profile": {"stubs": 3}}', '{"profile": {"stubs": 1}}'
+        waiting = server.progress_file._record(server.progress_file._digest(newest.encode()), b'{"profile": {"stubs": 4}}').decode()
+        cases = {'healthy': (dict(state=newest, state_backup=newest, state_previous=older), 3),
+                 'damaged': (dict(state=BAD, state_backup=newest, state_previous=older), 3),
+                 'waiting': (dict(state=newest, state_backup=newest, state_previous=older, state_unsaved=waiting), 4)}
+        real = os.rename
+        for name, (files, stubs) in cases.items():
+            for step in range(len(files) + 1):
+                with self.subTest(case=name, step=step):
+                    for file in self.root.iterdir():
+                        file.unlink()
+                    self.put(**files)
+                    calls = []
+
+                    def rename(source, target):
+                        if len(calls) == step:
+                            raise KeyboardInterrupt
+                        calls.append(source)
+                        real(source, target)
+                    with patch.object(server.progress_file.os, 'rename', rename):
+                        if step < len(files):
+                            self.assertRaises(KeyboardInterrupt, self.run_command)
+                        else:
+                            self.assertTrue(self.run_command()['ok'])
+                    for text in files.values():     # every file is still there, under one name or the other
+                        self.assertIn(text, self.contents().values())
+                    server.progress_file.forget()
+                    found = server.progress_file.progress(str(self.path)).read()
+                    self.assertEqual(found, {'profile': {'stubs': stubs}} if step < len(files) else {})
+
+    def test_an_older_dated_backup_stays_and_brings_nothing_back(self):
+        self.put(state=GOOD, state_backup=GOOD)
+        dated = self.root / 'state.backup-20261226-101500.json'
+        dated.write_text(GOOD)
+        answer = self.run_command()
+        self.assertTrue(answer['ok'])
+        self.assertNotIn(dated.name, answer['kept'])
+        self.assertEqual(dated.read_text(), GOOD)
+        server.progress_file.forget()
+        self.assertEqual(server.progress_file.progress(str(self.path)).read(), {})
+
     def test_without_progress_there_is_nothing_to_do(self):
         answer = self.run_command()
         self.assertTrue(answer['ok'] and answer['nothing_to_reset'])
