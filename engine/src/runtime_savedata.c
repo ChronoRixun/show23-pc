@@ -304,6 +304,7 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
         runtime_file_unmount(point); pthread_mutex_unlock(&lock); return ERR_INTERNAL;
     }
     if (!exists) { Param empty={0}; write_param(meta,&empty); }
+    else if (!(mode & MODE_RDONLY)) make_dirs(meta); /* copied by hand without its second folder: title and picture need it */
     slots[slot].used=1;
     slots[slot].writable=!(mode & MODE_RDONLY);
     snprintf(slots[slot].host,sizeof(slots[slot].host),"%s",host);
@@ -396,8 +397,11 @@ static ABI int32_t save_icon(const MountPoint *point, const Icon *icon) {
     if (slot>=0) {
         char path[700]; snprintf(path,sizeof(path),"%s/icon0.png",slots[slot].meta);
         FILE *f=fopen(path,"wb");
-        r=f && fwrite(icon->buffer,1,icon->data_size,f)==icon->data_size ? 0 : ERR_INTERNAL;
-        if (f) fclose(f);
+        int written=f && fwrite(icon->buffer,1,icon->data_size,f)==icon->data_size;
+        if (f && fclose(f)) written=0;
+        /* No error for the game: it would never close the save then, and every later one of this name would fail. */
+        if (!written) printf("Runtime: the picture of a save can NOT be written; the save itself is not affected\n");
+        r=0;
     }
     pthread_mutex_unlock(&lock);
     return r;
