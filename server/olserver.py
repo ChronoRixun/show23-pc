@@ -17094,6 +17094,45 @@ async def selftest():
     print('\n'.join(lines))
 
 
+def start_over_command(state_file, wait=10):
+    """What "start-over --json" does: put the progress aside for the launcher. Returns (exit code, answer).
+
+    Nothing is deleted. A damaged progress file is no obstacle: this is the way out of one."""
+    folder = os.path.dirname(os.path.abspath(state_file))
+    stem = os.path.splitext(os.path.basename(state_file))[0]
+
+    def files():
+        return {name for name in os.listdir(folder) if name.startswith(stem + '.') and not name.endswith('.lock')}
+    answer = {'schema': 1, 'command': 'start-over', 'ok': False, 'error': None, 'kept': [], 'nothing_to_reset': False}
+    try:
+        progress_file.hold(state_file, wait)
+    except progress_file.StateUnreadable as error:
+        answer['error'] = str(error)
+        return 1, answer
+    try:
+        before = files()
+        for attempt in range(10):       # A virus scanner can have a file open for a moment.
+            try:
+                progress_file.start_over(state_file)
+                break
+            except OSError as error:
+                if files() != before:
+                    answer['error'] = ('Starting over stopped halfway. Nothing was deleted: the files with '
+                                       '"before-reset" in their name hold the progress.')
+                    return 1, answer
+                if attempt == 9:
+                    answer['error'] = ('The progress could not be set aside '
+                                       f'({error.strerror or "unknown reason"}). Nothing was changed. '
+                                       'Close other programs that may be using it, then try again.')
+                    return 1, answer
+                time.sleep(.2)
+        answer['kept'] = sorted(files() - before)
+        answer['ok'], answer['nothing_to_reset'] = True, not answer['kept']
+        return 0, answer
+    finally:
+        progress_file.let_go()
+
+
 def log_missing_derived(log):
     limits = {
         'roster-records.json': 'using fallback player metadata, stances and appearances',
@@ -17145,6 +17184,13 @@ def main():
             if roster_option not in ROSTER_DIRS:
                 sys.exit(f'--rosters must be one of {", ".join(ROSTER_DIRS)}')
             ROSTER_SOURCE = roster_option
+    if cmd == 'start-over':
+        if options != ['--json'] or not LAYOUT.install:
+            sys.exit('usage: start-over --json --install <folder>')
+        progress_file.log_to(lambda text: print(text, file=sys.stderr))
+        code, answer = start_over_command(LAYOUT.state)
+        print(json.dumps(answer))
+        sys.exit(code)
     if cmd == 'play':
         sys.exit(load_adjacent('manual_mode').play_cli(LAYOUT, __file__, options, (PORT, WEB_PORT)))
     elif cmd == 'friend-runtime-env':
