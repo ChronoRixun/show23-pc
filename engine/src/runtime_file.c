@@ -1056,12 +1056,19 @@ static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
     __atomic_add_fetch(&reads,1,__ATOMIC_RELAXED); __atomic_add_fetch(&bytes_read,(uint64_t)n,__ATOMIC_RELAXED);
     return n;
 }
+/* While it saves, the game gives up only when the disk is full. After any other error at the first write it tries the
+ * same write again without end, and that save stays open. */
+static int64_t write_failed(int fd,int error) {
+    if (fd<3 || fd>=MAX_FILES || !files[fd].in_save) return -error;
+    if (error!=ENOSPC) printf("Runtime: a save can NOT be written (error %d); the game is told that the disk is full\n",error);
+    return -ENOSPC;
+}
 static int64_t do_write(int fd,const void *buffer,uint64_t size) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
-    if (save_closed(fd)) return -EACCES;
+    if (save_closed(fd)) return write_failed(fd,EACCES);
     ssize_t n=host_write(h,buffer,size);
-    if (n<0) return -errno;
+    if (n<0) return write_failed(fd,errno);
     File *f=get(fd);
     if (n>0 && f && f->uniform_path) atomic_store(&f->uniform_written, 1);
     __atomic_add_fetch(&writes,1,__ATOMIC_RELAXED);
@@ -1070,11 +1077,12 @@ static int64_t do_write(int fd,const void *buffer,uint64_t size) {
 static int64_t do_pwrite(int fd,const void *buffer,uint64_t size,int64_t offset) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
-    if (save_closed(fd)) return -EACCES;
+    if (save_closed(fd)) return write_failed(fd,EACCES);
     ssize_t n=pwrite(h,buffer,size,offset);
+    const int error=errno;
     File *f=get(fd);
     if (n>0 && f && f->uniform_path) atomic_store(&f->uniform_written, 1);
-    return n<0 ? -errno : n;
+    return n<0 ? write_failed(fd,error) : n;
 }
 static int64_t do_lseek(int fd,int64_t offset,int whence) {
     File *f=get(fd);
