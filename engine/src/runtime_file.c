@@ -1031,7 +1031,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
      * wants to write. Another program often holds a file for a moment only, against reading or only against writing. */
     const long long began=host_clock_ms();
     for (int tries=1;fd<0 && fd!=-ENOENT;++tries) {
-        int64_t readable=flags&(3|0x200|0x400) ? open_file(guest,0,0) : fd;
+        int64_t readable=(flags&3)!=1 && flags&(3|0x200|0x400) ? open_file(guest,0,0) : fd;
         if (readable>=0) do_close((int)readable);
         const int missed=readable<0 && (flags&3)!=1; /* otherwise it can be read, only not written */
         if (!missed && fd!=-EACCES) break;
