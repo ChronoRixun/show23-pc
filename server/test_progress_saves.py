@@ -326,7 +326,12 @@ class EndedDuringASave(ProgressCase):
                 self.restart()
                 self.assertEqual(server.load_state(migrate_team=False), {'saves': expected})
                 server.save_state({'saves': 3})
-                self.assertEqual(sorted(p.name for p in self.root.iterdir()),
+                # Ended between the file and its backup, the backup is one save older. The next start cannot tell that
+                # from other progress and keeps it: one file too many, nothing lost.
+                spare = [p for p in self.root.iterdir() if p.name.startswith('state.backup-')]
+                self.assertEqual([json.loads(p.read_text(encoding='utf-8')) for p in spare],
+                                 [{'saves': 1}] if step in (-1, 2) else [])
+                self.assertEqual(sorted(p.name for p in self.root.iterdir() if p not in spare),
                                  ['state.backup.json', 'state.json', 'state.previous.json'])
 
     def test_kill_at_any_moment(self):
@@ -346,6 +351,68 @@ class EndedDuringASave(ProgressCase):
                 for path in self.root.iterdir():
                     path.unlink()
                 self.restart()
+
+
+class OtherProgressAtTheStart(ProgressCase):
+    """The file was missing and an older version made a new team, or an older copy was put back: the backup may hold all
+    the progress, and a start must not replace it."""
+    def play(self, stubs):
+        server.load_state(migrate_team=False)
+        server.save_state({'stubs': stubs})
+        server.progress_file.flush_all(last=True)
+        self.restart()
+
+    def copies(self):
+        return {p.name: json.loads(p.read_text(encoding='utf-8')).get('stubs') for p in self.root.glob('state*.json')}
+
+    def test_it_never_costs_the_backup(self):
+        for stubs in (0, 5):
+            with self.subTest(stubs=stubs):
+                for item in self.root.iterdir():
+                    item.unlink()
+                self.play(1)
+                self.play(90001)
+                self.path.write_text(json.dumps({'stubs': stubs}), encoding='utf-8')
+                for later in (7, 8, 9):
+                    self.play(later)
+                self.assertEqual(list(self.copies().values()).count(90001), 1, self.copies())
+
+    def test_a_backup_that_cannot_be_kept_is_not_replaced(self):
+        self.play(1)
+        self.play(90001)
+        self.path.write_text(json.dumps({'stubs': 0}), encoding='utf-8')
+        real = os.replace
+
+        def refuse(source, target):
+            if os.path.basename(target).startswith('state.backup-'):
+                raise OSError(28, 'No space left on device')
+            real(source, target)
+        with patch('os.replace', side_effect=refuse):
+            server.load_state(migrate_team=False)
+            server.save_state({'stubs': 7})
+            self.assertEqual((self.backup(), self.on_disk()), ({'stubs': 90001}, {'stubs': 7}))
+        server.progress_file.flush_all(last=True)
+        self.assertEqual(self.backup(), {'stubs': 7})
+        self.assertIn(90001, self.copies().values())
+
+    def test_a_backup_compared_at_the_start_is_not_read_again(self):
+        """A program that keeps it from being read would keep it from being renewed, too."""
+        self.play(1)
+        server.load_state(migrate_team=False)
+        real, backup = open, str(self.root / 'state.backup.json')
+
+        def refuse(name, mode='r', *args, **options):
+            if str(name) == backup and 'r' in mode:
+                raise PermissionError(13, 'locked')
+            return real(name, mode, *args, **options)
+        with patch('builtins.open', side_effect=refuse):
+            server.save_state({'stubs': 7})
+        self.assertEqual(self.backup(), {'stubs': 7})
+
+    def test_an_ordinary_run_leaves_no_spare_files(self):
+        for stubs in (1, 2, 3):
+            self.play(stubs)
+        self.assertEqual(len(self.copies()), 3, self.copies())
 
 
 class Damaged(ProgressCase):
