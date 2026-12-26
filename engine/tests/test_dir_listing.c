@@ -126,6 +126,13 @@ int main(int argc, char **argv) {
     refuse = 0;
     CHECK(do_write((int)file, "good", 4) == 4);
     runtime_file_close((int)file);
+    /* But one the game has emptied to write it anew is finished: half a save would help nobody. */
+    CHECK((file = do_open("/savedata0/SAVE_000.dat", 1 | 0x200 | 0x400, 0644)) >= 0 && do_write((int)file, "go", 2) == 2);
+    refuse = 1;
+    CHECK(do_write((int)file, "od", 2) == 2 && do_open("/savedata0/SAVE_000.dat", 1 | 0x200 | 0x400, 0644) == -EACCES);
+    refuse = 0;
+    runtime_file_close((int)file);
+    CHECK((content = fopen(path, "rb")) && fread(bytes, 1, 8, content) == 4 && !memcmp(bytes, "good", 4) && !fclose(content));
 #ifdef _WIN32
     HANDLE held = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     CHECK(held != INVALID_HANDLE_VALUE && do_open("/savedata0/SAVE_000.dat", 0, 0) < 0 && heard[SAVE_FILE_NOT_READ] == 1);

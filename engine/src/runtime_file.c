@@ -68,6 +68,7 @@ typedef struct {
     char *uniform_path;
     atomic_int uniform_written;
     int in_save; /* a file of a save: decided once, when it is opened */
+    int emptied; /* opened to be written anew: the old content is gone already */
 } File;
 typedef struct { char guest[64]; char host[512]; } Mount;
 static File files[MAX_FILES];
@@ -876,6 +877,7 @@ static int64_t open_file(const char *guest,int flags,int mode) {
         ? strdup(path) : NULL;
     atomic_store(&f->uniform_written, 0);
     f->in_save = !strncmp(guest,"/savedata",9);
+    f->emptied = (flags&0x400)!=0;
     ++opens;
     pthread_mutex_unlock(&lock);
     if (audio_trace() && strstr(guest,"sound")) printf("Audio trace: open(%s) -> fd %d, %lld bytes\n",guest,fd,(long long)s.st_size);
@@ -1038,9 +1040,9 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     }
     return fd;
 }
-/* A file that was open for writing before a read of its save failed. */
+/* A file that was open for writing before a read of its save failed. One the game has emptied is finished all the same. */
 static int save_closed(int fd) {
-    return fd>=3 && fd<MAX_FILES && files[fd].in_save && files[fd].used && save_event(files[fd].path,SAVE_FILE_ASK);
+    return fd>=3 && fd<MAX_FILES && files[fd].in_save && files[fd].used && !files[fd].emptied && save_event(files[fd].path,SAVE_FILE_ASK);
 }
 static int64_t do_read(int fd,void *buffer,uint64_t size) {
     ssize_t n=read_file(fd,buffer,size,-1);
