@@ -1071,7 +1071,7 @@ static int64_t write_all(int fd,int h,const void *buffer,uint64_t size,int64_t o
     if (fd<3 || fd>=MAX_FILES || !files[fd].in_save) return -error;
     for (const long long began=host_clock_ms();error!=ENOSPC && host_clock_ms()-began<SAVE_WRITE_MS;) {
         usleep(50000);
-        if (host_fd(fd)!=h) return -EBADF; /* closed meanwhile: the number may belong to another file */
+        if (host_fd(fd)!=h) return -ENOSPC; /* closed meanwhile: the number may belong to another file */
         n=offset<0 ? host_write(h,buffer,size) : pwrite(h,buffer,size,offset);
         if (n>=0) return n;
         error=errno;
