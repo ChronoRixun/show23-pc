@@ -13,6 +13,7 @@ const char *runtime_file_user_dir(void) { return user_dir; }
 int runtime_file_mount(const char *guest, const char *host) { (void)guest; (void)host; return 0; }
 void runtime_file_watch_saves(RuntimeSaveWatch watch) { (void)watch; }
 void runtime_file_unmount(const char *guest) { (void)guest; }
+int runtime_file_gap(const char *guest) { (void)guest; return 0; }
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *name) {
     for (size_t i = 0; i < count; ++i)
         if (!strcmp(table[i].name, name)) return (uintptr_t)table[i].function;

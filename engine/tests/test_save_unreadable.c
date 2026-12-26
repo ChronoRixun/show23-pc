@@ -14,6 +14,8 @@ const char *runtime_file_user_dir(void) { return user_dir; }
 int runtime_file_mount(const char *guest, const char *host) { (void)guest; (void)host; return 0; }
 void runtime_file_watch_saves(RuntimeSaveWatch watch) { (void)watch; }
 void runtime_file_unmount(const char *guest) { (void)guest; }
+static int file_gap;
+int runtime_file_gap(const char *guest) { (void)guest; return file_gap; }
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *name) {
     for (size_t i = 0; i < count; ++i)
         if (!strcmp(table[i].name, name)) return (uintptr_t)table[i].function;
@@ -208,6 +210,23 @@ int main(int argc, char **argv) {
     CHECK(mount_save("SETT01", 2, &mounted) == 0 && told(&mounted, SAVE_FILE_ASK) == 0);
     CHECK(told(&mounted, SAVE_FILE_NOT_READ) == 0 && told(&mounted, SAVE_FILE_ASK) == 1);
     CHECK(!save_umount(&mounted.point) && !game_reads("SETT01") && save_file_told("/savedata9/SAVE_000.dat", SAVE_FILE_ASK) == 0);
+    /* The game leaves a save with a file still open and something of it missing: that is a miss, too, at the first loading
+     * even for progress. Loaded fine once, progress stays open. */
+    restart();
+    CHECK(mount_save("CARR31", MODE_CREATE2, &mounted) == 0 && !save_umount(&mounted.point));
+    restart();
+    CHECK(mount_save("CARR31", MODE_RDONLY, &mounted) == 0);
+    file_gap = 1;
+    CHECK(!save_umount(&mounted.point) && !game_reads("CARR31"));
+    file_gap = 0;
+    CHECK(!game_reads("CARR31"));
+    restart();
+    CHECK(game_reads("CARR31") && mount_save("CARR31", MODE_RDONLY, &mounted) == 0);
+    file_gap = 1;
+    CHECK(!save_umount(&mounted.point));
+    file_gap = 0;
+    CHECK(game_reads("CARR31"));
+    restart();
 
     /* Closed, and the game wants to delete it as damaged: it stays. After the next start it can be deleted. */
     restart();
@@ -258,7 +277,7 @@ int main(int argc, char **argv) {
     CHECK(!remove(picture) && !rmdir(second) && !rename(aside, second));
 
     /* Fine at first, not read later: a loaded career stays open, settings and ballplayers close. */
-    const struct { const char *name; int open; } later[] = {{"CARR01", 1}, {"FRAN01", 1}, {"MTO01", 1}, {"PLYF01", 0}, {"SETT02", 0}, {"CBP01", 0}, {"AUDIO01", 0},
+    const struct { const char *name; int open; } later[] = {{"CARR31", 1}, {"FRAN01", 1}, {"MTO01", 1}, {"PLYF01", 0}, {"SETT02", 0}, {"CBP01", 0}, {"AUDIO01", 0},
                                                               {"CTEAM01", 0}, {"MYCARR1", 0}};
     for (size_t i = 0; i < sizeof(later) / sizeof(*later); ++i) {
         char inside[64], other[940];

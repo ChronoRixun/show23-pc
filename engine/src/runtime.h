@@ -60,6 +60,8 @@ void runtime_file_set_show23_preview(const char *serial, const char *version);
 void runtime_file_set_show23_update(const char *serial, const char *version);
 int runtime_file_mount(const char *guest, const char *host);
 void runtime_file_unmount(const char *guest);
+int runtime_file_gap(const char *guest); /* only when the game leaves this save: a file of it is open, and a failed read is still missing. They are
+                                          * marked then, so that the next save in this place has nothing to do with them. */
 /* The save data library is asked before a file in a mounted save is opened, written or deleted (1 refuses), and hears
  * when one could not be read. */
 enum { SAVE_FILE_ASK, SAVE_FILE_NOT_READ };
