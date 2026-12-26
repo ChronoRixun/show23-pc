@@ -455,8 +455,10 @@ static void configure_mods(const char *app0) {
         if (line[0]=='F' && (!strchr(source,'/') || *source=='.')) goto invalid;
         const int e=mod_source(line[0]=='F' ? mod_root : mod_game_root,source,"",
                                resolved,sizeof(resolved),&directory);
+        /* One file a player has deleted must not switch off every other mod: the game reads its own file there. */
+        if (e==ENOENT) { printf("Mods: %s is missing; %s stays as in the game\n",source,guest); continue; }
         if (e || (line[0]=='F' && directory)) {
-            reason="missing or unsafe source";
+            reason="unsafe or unreadable source";
             goto invalid;
         }
         if (count==capacity) {

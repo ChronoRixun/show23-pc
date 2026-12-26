@@ -177,6 +177,12 @@ int main(int argc,char **argv) {
     expect_file("old/home","cuba");
     write_file("mods/Pack/text","translated");
 
+    /* A mod file that is gone when the game starts: only that one is left out, whatever its place in the list. */
+    manifest("BBMODS1\nF\tOLD/home\tPack/gone\nF\tbase\tPack/text\nR\tnew\tNowhere\n");
+    expect_file("base","translated");
+    expect_file("OLD/home","old");
+    assert(do_open("new/file",0,0)==-ENOENT);
+
     const char *bad[]={
         "R\talias\t../outside\n", "R\talias\t/data/alias\n", "F\talias\tPack/../../outside\n",
         "F\t../alias\tPack/art\n", "R\talias\tCuba\\..\\outside\n", "R\talias\tC:outside\n",
