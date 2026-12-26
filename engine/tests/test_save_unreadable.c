@@ -209,6 +209,22 @@ int main(int argc, char **argv) {
     CHECK(told(&mounted, SAVE_FILE_NOT_READ) == 0 && told(&mounted, SAVE_FILE_ASK) == 1);
     CHECK(!save_umount(&mounted.point) && !game_reads("SETT01") && save_file_told("/savedata9/SAVE_000.dat", SAVE_FILE_ASK) == 0);
 
+    /* Closed, and the game wants to delete it as damaged: it stays. After the next start it can be deleted. */
+    restart();
+    CHECK(mount_save("DOOMED1", MODE_CREATE2, &mounted) == 0 && !save_umount(&mounted.point));
+    restart();
+    DirName doomed = {"DOOMED1"};
+    Delete damaged = {0};
+    damaged.user = 1; damaged.dir = &doomed;
+    at(path, sizeof(path), "DOOMED1");
+    lock_save("DOOMED1", 1);
+    CHECK(!game_reads("DOOMED1"));
+    lock_save("DOOMED1", 0);
+    save_delete(&damaged);
+    CHECK(!access(path, 0));
+    restart();
+    CHECK(!save_delete(&damaged) && access(path, 0));
+
     /* The picture of a save can't be written: the game would leave the save open after an error and could not save to it
      * again until the next start. And a save without its second folder, copied by hand, gets one. */
     restart();
@@ -267,6 +283,9 @@ int main(int argc, char **argv) {
     CloseHandle(held);
     CHECK(mount_save("SETT012", 2, &mounted) == ERR_INTERNAL && game_reads("SETT01"));
     DirName closed = {"SETT012"};
+    CHECK(save_delete(&(Delete){.user = 1, .title = &(TitleId){.data = "CUSA35521", .pad = {0}}, .dir = &closed}) == 0);
+    CHECK(mount_save("SETT012", 2, &mounted) == ERR_INTERNAL && !access(other, 0)); /* closed, so it was not deleted */
+    restart();
     CHECK(save_delete(&(Delete){.user = 1, .title = &(TitleId){.data = "CUSA35521", .pad = {0}}, .dir = &closed}) == 0);
     CHECK(mount_save("SETT012", MODE_CREATE2, &mounted) == 0 && mounted.status == 1 && !save_umount(&mounted.point));
     CHECK(mount_save("SETT012", 2, &mounted) == 0 && !save_umount(&mounted.point));

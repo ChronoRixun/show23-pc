@@ -235,7 +235,7 @@ static int content_unreadable(char *host) {
 /* A save the game could not read, it replaces with its own default values and writes those a little later. By then the
  * other program may have let go of the file, and the good save would be written over after all. So a save that could not
  * be read, not even after a second, stays closed until the next start: for writing, and for reading, too, or somebody
- * plays for hours in a career that can't be saved. New names and what the player deletes are not affected. */
+ * plays for hours in a career that can't be saved. New names are not affected. */
 enum { SAVE_NEW, SAVE_GOOD, SAVE_CLOSED };
 static struct { uint64_t key; int state; } known_saves[512];
 static size_t known_count;
@@ -416,6 +416,11 @@ static ABI int32_t save_delete(const Delete *d) {
     struct stat st;
     if (stat(host,&st)) return ERR_NOT_FOUND;
     printf("Runtime: the game deletes save data '%s'\n",d->dir->data);
+    /* It only looks damaged to the game, because another program held it. */
+    if (save_state(host,-1)==SAVE_CLOSED) {
+        printf("Runtime: save data '%s' could not be read before and is NOT deleted; possible after the next start\n",d->dir->data);
+        return 0;
+    }
     /* Renamed first: that fails as a whole if a file in it is in use, instead of leaving half a save. The search
      * passes over names with a dot at the front; what could not be removed goes with a later deletion. */
     char gone[700];
