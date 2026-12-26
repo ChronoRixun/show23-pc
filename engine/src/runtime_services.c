@@ -390,7 +390,7 @@ static ABI int32_t save_status(void) {
         if (selected>=0 && (uint32_t)selected<save_dialog.count) {
             save_list_choose(&save_dialog.entries[selected]);
             printf("Runtime: SaveDataDialog confirmed row %d: %.32s\n",selected+1,save_dialog.dir);
-        }
+        } else puts("Runtime: SaveDataDialog list cancelled, nothing is loaded or saved");
         close_load_list();
     }
     return dialogs[2].status=3;
