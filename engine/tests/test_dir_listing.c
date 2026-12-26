@@ -2,6 +2,7 @@
  *     dir-listing-test <empty folder> */
 #define _GNU_SOURCE
 #include "dir_list_fault.h"
+#define SAVE_WRITE_MS 1500 /* the test does not wait as long as a game */
 #include "../src/runtime_file.c"
 
 #define CHECK(condition) do { if (!(condition)) { \
@@ -158,6 +159,17 @@ int main(int argc, char **argv) {
         file = do_open("/savedata0/SAVE_000.dat", ways[i], 0644);
         CHECK(!pthread_join(releaser, NULL) && file >= 0 && do_write((int)file, "good", 4) == 4 && heard[SAVE_FILE_NOT_READ] == 2);
         runtime_file_close((int)file);
+    }
+    /* Emptied already, and another program holds the content for a moment: the new save arrives all the same. */
+    for (int i = 0; i < 2; ++i) {
+        OVERLAPPED start = {0};
+        CHECK((file = do_open("/savedata0/SAVE_000.dat", ways[0], 0644)) >= 0);
+        held = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        CHECK(held != INVALID_HANDLE_VALUE && LockFileEx(held, LOCKFILE_EXCLUSIVE_LOCK, 0, 100, 0, &start));
+        CHECK(!pthread_create(&releaser, NULL, release_soon, held));
+        CHECK((i ? do_pwrite((int)file, "good", 4, 0) : do_write((int)file, "good", 4)) == 4 && !pthread_join(releaser, NULL));
+        runtime_file_close((int)file);
+        CHECK((content = fopen(path, "rb")) && fread(bytes, 1, 8, content) == 4 && !memcmp(bytes, "good", 4) && !fclose(content));
     }
     /* A write that fails: only "disk full" makes the game give up; after any other error it tries again without end. */
     OVERLAPPED part = {0};

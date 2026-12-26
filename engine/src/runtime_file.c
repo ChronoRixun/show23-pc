@@ -1059,18 +1059,31 @@ static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
     return n;
 }
 /* While it saves, the game gives up only when the disk is full. After any other error at the first write it tries the
- * same write again without end, and that save stays open. */
-static int64_t write_failed(int fd,int error) {
+ * same write again without end, and that save stays open. The old save is empty by then, so we try for as long as a
+ * player may wait, and only then tell it that the disk is full. */
+#ifndef SAVE_WRITE_MS
+#define SAVE_WRITE_MS 10000
+#endif
+static int64_t write_all(int fd,int h,const void *buffer,uint64_t size,int64_t offset) {
+    ssize_t n=offset<0 ? host_write(h,buffer,size) : pwrite(h,buffer,size,offset);
+    if (n>=0) return n;
+    int error=errno;
     if (fd<3 || fd>=MAX_FILES || !files[fd].in_save) return -error;
+    for (const long long began=host_clock_ms();error!=ENOSPC && host_clock_ms()-began<SAVE_WRITE_MS;) {
+        usleep(50000);
+        n=offset<0 ? host_write(h,buffer,size) : pwrite(h,buffer,size,offset);
+        if (n>=0) return n;
+        error=errno;
+    }
     if (error!=ENOSPC) printf("Runtime: a save can NOT be written (error %d); the game is told that the disk is full\n",error);
     return -ENOSPC;
 }
 static int64_t do_write(int fd,const void *buffer,uint64_t size) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
-    if (save_closed(fd)) return write_failed(fd,EACCES);
-    ssize_t n=host_write(h,buffer,size);
-    if (n<0) return write_failed(fd,errno);
+    if (save_closed(fd)) return -ENOSPC;
+    int64_t n=write_all(fd,h,buffer,size,-1);
+    if (n<0) return n;
     File *f=get(fd);
     if (n>0 && f && f->uniform_path) atomic_store(&f->uniform_written, 1);
     __atomic_add_fetch(&writes,1,__ATOMIC_RELAXED);
@@ -1079,12 +1092,12 @@ static int64_t do_write(int fd,const void *buffer,uint64_t size) {
 static int64_t do_pwrite(int fd,const void *buffer,uint64_t size,int64_t offset) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
-    if (save_closed(fd)) return write_failed(fd,EACCES);
-    ssize_t n=pwrite(h,buffer,size,offset);
-    const int error=errno;
+    if (save_closed(fd)) return -ENOSPC;
+    if (offset<0) return -EINVAL;
+    int64_t n=write_all(fd,h,buffer,size,offset);
     File *f=get(fd);
     if (n>0 && f && f->uniform_path) atomic_store(&f->uniform_written, 1);
-    return n<0 ? write_failed(fd,error) : n;
+    return n;
 }
 static int64_t do_lseek(int fd,int64_t offset,int whence) {
     File *f=get(fd);
