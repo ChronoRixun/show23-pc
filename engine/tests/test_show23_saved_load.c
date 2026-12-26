@@ -17,10 +17,11 @@ enum { RUNNING = 2, FINISHED = 3, PARAM_SIZE = 1328 };
 static const char *user_dir;
 static uint32_t held;
 static unsigned row_count;
-static int cursor, overlay_result, active, overlay_available = 1;
+static int cursor, overlay_result, active, overlay_available = 1, replaces;
 static char row_titles[3][128];
 
-int bbgpu_save_list_begin(const BbGpuSaveRow *rows, uint32_t count, uint32_t selected) {
+int bbgpu_save_list_begin(const BbGpuSaveRow *rows, uint32_t count, uint32_t selected, int replace) {
+    replaces = replace;
     CHECK(!active && count == 3 && selected < count);
     if (!overlay_available) return 0;
     active = 1;
@@ -189,7 +190,7 @@ int main(int argc, char **argv) {
     held = BBGPU_SAVE_CONFIRM;
     start(&items, 2);
     CHECK(status() == RUNNING); /* The press that opens Load must not confirm row one. */
-    CHECK(active && row_count == 3 && cursor == 0);
+    CHECK(active && row_count == 3 && cursor == 0 && !replaces);
     CHECK(!strcmp(row_titles[0], "First") && !strcmp(row_titles[1], "Second")
           && !strcmp(row_titles[2], "Third"));
     release_buttons();
@@ -239,8 +240,36 @@ int main(int argc, char **argv) {
     items.new_item = &items;
     start(&items, 1);
     expect_result(0, "", "untouched");
-    overlay_available = 1;
+    /* Saving, and the game offers no new save because all places are taken: the player chooses which one is replaced.
+     * It was the first one, without a question. */
     items.new_item = NULL;
+    start(&items, 1);
+    expect_result(1, "untouched", "untouched"); /* nobody can be asked: nothing is replaced */
+    overlay_available = 1;
+    held = BBGPU_SAVE_CONFIRM;
+    start(&items, 1);
+    CHECK(status() == RUNNING && active && replaces && row_count == 3); /* the press that opened it replaces nothing */
+    release_buttons();
+    held = BBGPU_SAVE_DOWN;
+    CHECK(status() == RUNNING && cursor == 1);
+    release_buttons();
+    held = BBGPU_SAVE_CONFIRM;
+    expect_result(0, slots[2], "Second");
+    held = 0;
+    start(&items, 1);
+    held = BBGPU_SAVE_CANCEL;
+    expect_result(1, "untouched", "untouched");
+    held = 0;
+    items.new_item = &items;
+    start(&items, 1);
+    expect_result(0, "", "untouched"); /* with a place left: a new save, no list */
+    items.new_item = NULL;
+    items.names = slots + 2;
+    items.count = 1;
+    start(&items, 1);
+    expect_result(0, slots[2], "Second"); /* a kind with one place only, like the settings */
+    items.names = slots;
+    items.count = 4;
     write_metadata(slots[0], "TEAM", "Custom Team", "");
     write_team(slots[0], "M\xC3\xA9xico", "Nacional", 1);
     write_metadata(slots[2], "TEAM", "Puerto Rico", "Unused detail");

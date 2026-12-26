@@ -69,6 +69,7 @@ struct SaveRow {
     std::string title, date;
 };
 std::atomic<bool> save_list_active{false};
+bool save_replaces = false;
 std::vector<SaveRow> save_rows;
 int save_cursor, save_result;
 bool save_scroll_to_cursor;
@@ -666,7 +667,12 @@ void SaveListBox() {
     ImGui::SetNextWindowBgAlpha(0.96f);
     ImGui::Begin("##saved_data", nullptr, ImGuiWindowFlags_NoDecoration |
         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
-    ImGui::TextUnformatted("Load saved data");
+    if (save_replaces) {
+        ImGui::TextUnformatted("No free save slot. Which save should be replaced?");
+        ImGui::TextUnformatted("The save you choose is gone for good. Cancel, and nothing is saved.");
+    } else {
+        ImGui::TextUnformatted("Load saved data");
+    }
     ImGui::Separator();
     const float line = ImGui::GetTextLineHeight();
     const float padding = ImGui::GetStyle().FramePadding.y;
@@ -696,14 +702,15 @@ void SaveListBox() {
     }
     ImGui::EndChild();
     ImGui::Separator();
-    if (ImGui::Button("Load")) {
+    if (ImGui::Button(save_replaces ? "Replace" : "Load")) {
         SaveListInput(BBGPU_SAVE_CONFIRM);
     }
     ImGui::SameLine();
     if (ImGui::Button("Cancel")) {
         SaveListInput(BBGPU_SAVE_CANCEL);
     }
-    ImGui::TextDisabled("Move with arrows or D-pad.  Enter / A to load.  Esc / B to cancel.");
+    ImGui::TextDisabled(save_replaces ? "Move with arrows or D-pad.  Enter / A to replace.  Esc / B to cancel."
+                                      : "Move with arrows or D-pad.  Enter / A to load.  Esc / B to cancel.");
     ImGui::End();
 }
 
@@ -1119,7 +1126,8 @@ bool HandleEvent(const SDL_Event& event) {
     }
 }
 
-extern "C" int bbgpu_save_list_begin(const BbGpuSaveRow* rows, uint32_t count, uint32_t selected) {
+extern "C" int bbgpu_save_list_begin(const BbGpuSaveRow* rows, uint32_t count, uint32_t selected,
+                                     int replace) {
     std::scoped_lock lock{imgui_mutex};
     if (!initialized || save_list_active) {
         return 0;
@@ -1141,6 +1149,7 @@ extern "C" int bbgpu_save_list_begin(const BbGpuSaveRow* rows, uint32_t count, u
     }
     save_cursor = static_cast<int>(selected);
     save_scroll_to_cursor = true;
+    save_replaces = replace != 0;
     save_result = BBGPU_SAVE_PENDING;
     save_list_active = true;
     return 1;
