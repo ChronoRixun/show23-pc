@@ -1026,12 +1026,14 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     if (save_event(guest,SAVE_FILE_ASK)) return -EACCES;
     int64_t fd=open_file(guest,flags,mode);
     /* Not there is an answer, too. Anything else means that the game does not get to see the content, unless it only
-     * wants to write. Another program often holds a file for a moment only. */
+     * wants to write. Another program often holds a file for a moment only, against reading or only against writing. */
     const long long began=host_clock_ms();
-    for (int tries=1;fd<0 && fd!=-ENOENT && (flags&3)!=1;++tries) {
+    for (int tries=1;fd<0 && fd!=-ENOENT;++tries) {
         int64_t readable=flags&(3|0x200|0x400) ? open_file(guest,0,0) : fd;
-        if (readable>=0) { do_close((int)readable); break; } /* it can be read, only not written */
-        if (host_give_up(began,tries,HOST_TRIES)) { save_event(guest,SAVE_FILE_NOT_READ); break; }
+        if (readable>=0) do_close((int)readable);
+        const int missed=readable<0 && (flags&3)!=1; /* otherwise it can be read, only not written */
+        if (!missed && fd!=-EACCES) break;
+        if (host_give_up(began,tries,HOST_TRIES)) { if (missed) save_event(guest,SAVE_FILE_NOT_READ); break; }
         fd=open_file(guest,flags,mode);
     }
     return fd;
