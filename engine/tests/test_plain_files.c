@@ -222,6 +222,28 @@ int main(int argc, char **argv) {
     CHECK(game_writes("/data/LIST", "new") == 3 && holds("/data/LIST", "new") && !atomic_load(&plain_closed));
 #endif
 #ifdef _WIN32
+    /* The game deletes a file and writes it anew, and a scanner still holds what is left of the old one: on some drives
+     * the name stays until it lets go. Reading that fails, but it is no file of the player's any more. */
+    for (int seen = 0; seen < 2; ++seen) {
+        char rest[32], left[1000];
+        restart();
+        CHECK(game_writes("/download0/ANEW", "old") == 3);
+        if (!seen) restart(); /* deleted without ever having been read */
+        CHECK(!path_op("/download0/ANEW", 2, 0));
+        host(left, sizeof(left), "/download0/ANEW");
+        FILE *leftover = fopen(left, "wb");
+        CHECK(leftover && fputs("old", leftover) >= 0 && !fclose(leftover));
+        HANDLE scanner = hold("/download0/ANEW", 0);
+        CHECK(game_reads("/download0/ANEW", rest) < 0 && game_writes("/download0/ANEW", "new") < 0);
+        CloseHandle(scanner);
+        CHECK(!remove(left) && game_writes("/download0/ANEW", "new") == 3 && holds("/download0/ANEW", "new"));
+        /* From then on it is a file like any other. */
+        restart();
+        scanner = hold("/download0/ANEW", 0);
+        CHECK(game_reads("/download0/ANEW", rest) < 0);
+        CloseHandle(scanner);
+        CHECK(game_writes("/download0/ANEW", "x") == -EACCES && holds("/download0/ANEW", "new"));
+    }
     /* Files the game keeps twice. If it could read neither, it knows nothing and would write empty values: both stay. If it
      * has seen one, it goes on from that as it always did, and only a change that is locked just then has to wait. */
     char both_seen[32];

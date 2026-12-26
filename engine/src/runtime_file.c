@@ -810,8 +810,9 @@ static int plain_file(const char *guest) {
     return 1;
 }
 /* GOOD: the game has read it or made it itself in this session, so what it writes is the player's, not a default.
- * LATE: good, but its last change was refused, because another program held it at that moment. */
-enum { PLAIN_NEW, PLAIN_GOOD, PLAIN_LATE, PLAIN_CLOSED };
+ * LATE: good, but its last change was refused, because another program held it at that moment.
+ * GONE: the game has deleted it. What another program may still hold of it is nothing to protect. */
+enum { PLAIN_NEW, PLAIN_GOOD, PLAIN_LATE, PLAIN_GONE, PLAIN_CLOSED };
 typedef struct Plain { struct Plain *next; atomic_int state; char path[]; } Plain;
 static _Atomic(Plain *) plain_files;
 static atomic_int plain_closed;
@@ -841,7 +842,7 @@ static int plain_state(const char *path,int set) {
     return state;
 }
 static void plain_close(const char *guest,const char *path) {
-    if (plain_state(path,-1)==PLAIN_CLOSED) return;
+    if (plain_state(path,-1)>=PLAIN_GONE) return;
     plain_state(path,PLAIN_CLOSED);
     printf("Runtime: %s is there but could NOT be read; it stays closed until the next start\n",guest);
 }
@@ -897,7 +898,7 @@ static int must_not_change(const char *guest) {
         /* Refused just before: the game does not wait a second at every change while a backup runs. */
         if (!host_give_up(began,tries,state==PLAIN_LATE || state==PLAIN_CLOSED ? 1 : HOST_TRIES)) continue;
         if (state==PLAIN_NEW && !plain_seen(other)) plain_close(guest,path);
-        else if (state!=PLAIN_LATE && state!=PLAIN_CLOSED) {
+        else if (state<PLAIN_LATE) {
             plain_state(path,PLAIN_LATE);
             printf("Runtime: %s can NOT be read right now; this change is not saved\n",guest);
         }
@@ -1054,7 +1055,7 @@ static int64_t close_now(int fd) {
     f->used = 0;
     pthread_mutex_unlock(&lock);
     /* Read or made by the game without an error. */
-    if (plain_file(plain) && !translate(plain,path,sizeof(path)) && plain_state(path,-1)==PLAIN_NEW) plain_state(path,PLAIN_GOOD);
+    if (plain_file(plain) && !translate(plain,path,sizeof(path)) && (plain_state(path,-1)==PLAIN_NEW || plain_state(path,-1)==PLAIN_GONE)) plain_state(path,PLAIN_GOOD);
     return 0;
 }
 static int64_t do_close(int fd) {
@@ -1378,6 +1379,7 @@ static int64_t path_op_now(const char *guest,int op,int mode) {
     if (op && must_not_change(guest)) return -EACCES;
     int r= op==0 ? mkdir(path,mode ? mode : 0755) : op==1 ? rmdir(path) : unlink(path);
     int error=r ? errno : 0;
+    if (op==2 && !error && plain_file(guest)) plain_state(path,PLAIN_GONE);
     if (op && !strncmp(guest,"/savedata",9)) {
         static atomic_uint lines;
         if (atomic_fetch_add(&lines,1)<100)
