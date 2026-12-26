@@ -16,6 +16,7 @@
 #include "common/thread.h"
 #include "video_core/landing_gate.h"
 #include "common/alignment.h"
+#include "core/light_constants.h"
 #include "core/memory.h"
 #include "video_core/amdgpu/liverpool.h"
 #include "video_core/buffer_cache/buffer.h"
@@ -968,6 +969,7 @@ template <typename Shadow, typename Fn>
 void ForEachShadowRun(const Shadow& shadow, Fn&& fn) {
     const auto* guest = reinterpret_cast<const u8*>(shadow.start);
     const size_t count = shadow.bytes.size();
+    LightConstants::Merged(shadow.start, shadow.bytes.data(), guest, count); // only looks
     size_t run_begin = 0;
     bool run_owned = false;
     u64 equal_claimed = 0;
