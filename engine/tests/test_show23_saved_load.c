@@ -265,6 +265,11 @@ int main(int argc, char **argv) {
     items.new_item = &items;
     start(&items, 1);
     expect_result(0, "", "untouched"); /* with a place left: a new save, no list */
+    items.focus_pos = 6; /* also with the cursor on an existing one */
+    items.focus = slots[2];
+    start(&items, 1);
+    expect_result(0, "", "untouched");
+    items.focus_pos = 0;
     items.new_item = NULL;
     items.names = slots + 2;
     items.count = 1;
