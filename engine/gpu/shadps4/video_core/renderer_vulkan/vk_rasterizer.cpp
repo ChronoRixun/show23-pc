@@ -775,9 +775,11 @@ void Rasterizer::CollectRingBindings(const Shader::Info& stage, const PreparedDr
             continue;
         }
         // The stream path of BufferCache::ObtainBuffer, taken here: small, read-only, not
-        // written by the GPU (now or by work still queued for the recording thread).
+        // written by the GPU (now or by work still queued for the recording thread). Queued work
+        // is asked first: once its packet has run, the range is marked. The other way round, it
+        // could be marked and done between the two questions, and both would say no.
         if (size == 0 || size > VideoCore::BufferCache::STREAM_THRESHOLD ||
-            buffer_cache.IsRegionGpuModified(address, size) || PendingWriteOverlaps(address, size)) {
+            PendingWriteOverlaps(address, size) || buffer_cache.IsRegionGpuModified(address, size)) {
             continue;
         }
         copy(index, nullptr, address, size);
