@@ -16,6 +16,7 @@
 #include "common/elf_info.h"
 #include "core/debug_state.h"
 #include "core/emulator_settings.h"
+#include "core/light_constants.h"
 #include "core/memory.h"
 #include "core/show23_gfx.h"
 #include <vk_mem_alloc.h>
@@ -3935,6 +3936,10 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                     buffer_cache.ForceUpload(vsharp.base_address, size);
                 }
                 if (op_t) op_t = __rdtsc();
+                if (desc.is_written) {
+                    // Before the buffer is obtained: that can already merge the page.
+                    LightConstants::Note(stage.pgm_hash, vsharp.base_address, size);
+                }
                 const auto [buffer, offset] = buffer_cache.ObtainBuffer(
                     vsharp.base_address, size, desc.is_written, desc.is_formatted);
                 op_lap(DrawPhases::CObtain);
