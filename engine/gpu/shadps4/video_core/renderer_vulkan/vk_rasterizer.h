@@ -127,7 +127,8 @@ public:
     void RetireSubmission();
     /// Stage A: guest memory the recording thread will write for work handed to it (storage
     /// buffers, DMA, WriteData, fences); constants overlapping it are bound there, not copied here.
-    void NotePendingGpuWrite(VAddr address, u64 size);
+    /// `committed`: the packet that writes has been handed over already.
+    void NotePendingGpuWrite(VAddr address, u64 size, bool committed = true);
     /// bbport: small buffers (up to 64 bytes) a compute shader writes are read by the game's CPU
     /// code (the auto-exposure multiplier of Uncharted, among others). The dispatch notes them and
     /// the next end-of-pipe event copies them to guest memory (BB_READBACK_SMALL_BUFFERS=0: off).
@@ -524,6 +525,8 @@ private:
         u64 position;
     };
     std::vector<PendingWrite> pending_writes;
+    static constexpr u64 NotCommitted = ~u64{0}; ///< PendingWrite::position, never reached
+    bool uncommitted_writes = false;
     VAddr pending_min = ~VAddr{0}, pending_max = 0; ///< bounds of pending_writes
     u32 pending_checks = 0;
     u64 proxy_samples = 0; ///< texture bindings that read a scene proxy (statistics)
