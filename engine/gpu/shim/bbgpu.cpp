@@ -258,10 +258,10 @@ extern "C" int bbgpu_init(const BbGpuConfig* config) {
 
         // The caches first: a save that begins meanwhile is still waited for.
         Vulkan::FlushPipelineCacheForExit();
-        const int waited = runtime_finish_writing(5000, [] { g_window->PollEvents(); });
+        const int waited = runtime_finish_writing(12000, [] { g_window->PollEvents(); });
         if (waited) {
             std::printf(waited > 0 ? "Closing: waited for a save in progress to finish\n"
-                                   : "Closing: a save is still in progress after 5 s\n");
+                                   : "Closing: a save is still in progress after 12 s\n");
             std::fflush(stdout);
         }
         std::_Exit(0);

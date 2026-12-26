@@ -41,8 +41,9 @@ enum {
     BBGPU_SAVE_UP = 1, BBGPU_SAVE_DOWN = 2, BBGPU_SAVE_CONFIRM = 4, BBGPU_SAVE_CANCEL = 8,
     BBGPU_SAVE_PENDING = -2, BBGPU_SAVE_CANCELLED = -1
 };
-/* Load chooser. Begin copies the rows. Poll returns pending, cancelled or a row index. */
-int bbgpu_save_list_begin(const BbGpuSaveRow *rows, uint32_t count, uint32_t selected);
+/* Chooser for loading, or for the save that is replaced when all places are taken. Begin copies the rows. Poll returns
+ * pending, cancelled or a row index. */
+int bbgpu_save_list_begin(const BbGpuSaveRow *rows, uint32_t count, uint32_t selected, int replace);
 int bbgpu_save_list_poll(uint32_t pressed);
 void bbgpu_save_list_end(void);
 /* 1 while the in-game settings menu is open: the game's pad input is held neutral. */
