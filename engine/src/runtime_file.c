@@ -70,8 +70,10 @@ typedef struct {
     atomic_int uniform_written;
     int in_save; /* a file of a save, or a guarded plain file: decided once, when it is opened */
     int emptied; /* opened to be written anew: the old content is gone already */
-    int not_read; /* a read of it failed */
+    int not_read; /* a read of a plain file failed; for a save see gap */
     int writes; /* and it is open for writing */
+    int64_t gap, gap_size; /* 1 + the place from where a failed read of it is still missing, and how long the file was then;
+                            * 0: nothing is missing; -1: it was, and the game has left the save since */
 } File;
 typedef struct { char guest[64]; char host[512]; } Mount;
 static File files[MAX_FILES];
@@ -1036,6 +1038,7 @@ static int64_t open_file(const char *guest,int flags,int mode) {
     f->emptied = (flags&0x400)!=0;
     f->not_read = 0;
     f->writes = f->in_save && (flags&3);
+    f->gap = 0;
     ++opens;
     pthread_mutex_unlock(&lock);
     if (audio_trace() && strstr(guest,"sound")) printf("Audio trace: open(%s) -> fd %d, %lld bytes\n",guest,fd,(long long)s.st_size);
@@ -1055,6 +1058,7 @@ static int64_t open_file(const char *guest,int flags,int mode) {
 static int changes(int fd) { return fd>=3 && fd<MAX_FILES && files[fd].used && files[fd].writes; }
 static int64_t close_now(int fd) {
     if (fd>=0 && fd<3) return 0;
+    if (fd>=3 && fd<MAX_FILES && files[fd].used && files[fd].in_save && files[fd].gap>0) save_event(files[fd].path,SAVE_FILE_NOT_READ);
     pthread_mutex_lock(&lock);
     File *f=get(fd);
     if (!f) { pthread_mutex_unlock(&lock); return -EBADF; }
@@ -1152,14 +1156,54 @@ static ssize_t read_full(int h,void *buffer,uint64_t size,int64_t offset) {
 /* Only the patched asset takes the file table lock. It serializes sequential
  * reads with seeks and keeps the snapshot alive while copying into guest memory. */
 /* A read that fails, or that breaks off although the file goes on, leaves the game without the content. A read that ends
- * where the file ends is no miss, even if the file has grown since. */
-static void save_check(File *f, ssize_t n) {
-    if (n >= 0 && !read_broke) return;
-    const int error = errno;
-    f->not_read = 1;
-    save_event(f->path, SAVE_FILE_NOT_READ);
+ * where the file ends is no miss, even if the file has grown since. A plain file is closed at once. A save: the game tries the
+ * same read again without a pause and goes on when the lock is gone (seen 2026-12-26): then it has everything. So this
+ * only remembers the gap, and what counts is whether it is still there when the file is closed. A game that got its
+ * default values instead writes them later, never through this file. */
+static void save_check(File *f, int h, ssize_t n, int64_t offset) {
+    const int broke = n < 0 || read_broke, error = errno;
+    if (f->gap < 0 || (!f->gap && !broke)) return;
+    if (plain_file(f->path)) {
+        f->not_read = 1;
+        save_event(f->path, SAVE_FILE_NOT_READ);
+        errno = error;
+        return;
+    }
+    HostStat s;
+    const int64_t end = offset >= 0 ? offset + (n > 0 ? n : 0) : host_lseek(h, 0, SEEK_CUR), start = end - (n > 0 ? n : 0);
+    const int known = end >= 0 && !host_fstat(h, &s);
+    if (f->gap && start < f->gap && end >= f->gap) f->gap = end + 1;
+    if (broke) {
+        if (!f->gap) {
+            printf("Runtime: %s can NOT be read right now\n", f->path);
+            f->gap_size = known ? s.st_size : INT64_MAX;
+        }
+        if (!f->gap || end + 1 < f->gap) f->gap = end < 0 ? 1 : end + 1;
+    } else if (f->gap && known && f->gap > s.st_size && f->gap > f->gap_size) { /* not one somebody has emptied meanwhile */
+        f->gap = 0;
+        printf("Runtime: %s was read after all\n", f->path);
+    }
     errno = error;
 }
+/* Is something missing of a file that is open in this save? mark: the game leaves it, and the next save can get its place. */
+static int save_gap(const char *guest, int mark) {
+    if (strncmp(guest, "/savedata", 9)) return 0; /* a plain file has nothing to do with the others in its folder */
+    const char *slash = strchr(guest + 1, '/');
+    const size_t n = slash ? (size_t)(slash - guest) : strlen(guest);
+    int gap = 0;
+    pthread_mutex_lock(&lock);
+    for (int fd = 3; fd < MAX_FILES; ++fd) {
+        File *f = &files[fd];
+        if (!f->used || !f->in_save || f->gap <= 0 || strncmp(f->path, guest, n) || f->path[n] != '/') continue;
+        gap = 1;
+        if (mark) f->gap = -1;
+    }
+    pthread_mutex_unlock(&lock);
+    return gap;
+}
+int runtime_file_gap(const char *guest) { return save_gap(guest, 1); }
+/* May this save be changed? Not while it is closed, and not until everything of it that failed was read after all. */
+static int save_refuses(const char *guest) { return save_gap(guest,0) || save_event(guest,SAVE_FILE_ASK); }
 static ssize_t read_file(int fd, void *buffer, uint64_t size, int64_t offset) {
     if (fd >= 3 && fd < MAX_FILES && atomic_load(&files[fd].frontend)) {
         pthread_mutex_lock(&lock);
@@ -1188,7 +1232,7 @@ static ssize_t read_file(int fd, void *buffer, uint64_t size, int64_t offset) {
     if (h < 0) { errno = EBADF; return -1; }
     read_broke = 0;
     const ssize_t n = read_full(h, buffer, size, offset);
-    if (fd >= 3 && fd < MAX_FILES && files[fd].in_save) save_check(&files[fd], n);
+    if (fd >= 3 && fd < MAX_FILES && files[fd].in_save) save_check(&files[fd], h, n, offset);
     return n;
 }
 
@@ -1199,6 +1243,9 @@ static int64_t open_seen(const char *guest,int flags,int mode) {
     return fd==-ENOENT && plain_file(guest) && !translate(guest,path,sizeof(path)) && host_presence(path)<0 ? -EACCES : fd;
 }
 static int64_t open_guarded(const char *guest,int flags,int mode) {
+    /* With a gap only emptying is refused here. A refused reading would leave no trace: the gap closes, and the game goes on
+     * without this file. Writing is refused where it happens. */
+    if ((flags&0x400) && save_gap(guest,0)) return -EACCES;
     if (flags&(3|0x400) ? must_not_change(guest) : save_event(guest,SAVE_FILE_ASK)) return -EACCES;
     int64_t fd=open_seen(guest,flags,mode);
     /* Not there is an answer, too. Anything else means that the game does not get to see the content, unless it only
@@ -1224,7 +1271,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
 }
 /* A file that was open for writing before a read of its save failed. One the game has emptied is finished all the same. */
 static int save_closed(int fd) {
-    return fd>=3 && fd<MAX_FILES && files[fd].in_save && files[fd].used && !files[fd].emptied && save_event(files[fd].path,SAVE_FILE_ASK);
+    return fd>=3 && fd<MAX_FILES && files[fd].in_save && files[fd].used && !files[fd].emptied && (files[fd].gap || save_refuses(files[fd].path));
 }
 static int64_t do_read(int fd,void *buffer,uint64_t size) {
     ssize_t n=read_file(fd,buffer,size,-1);
@@ -1390,7 +1437,7 @@ static int64_t path_op_now(const char *guest,int op,int mode) {
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
-    if (op && must_not_change(guest)) return -EACCES;
+    if (op && (save_gap(guest,0) || must_not_change(guest))) return -EACCES;
     int r= op==0 ? mkdir(path,mode ? mode : 0755) : op==1 ? rmdir(path) : unlink(path);
     int error=r ? errno : 0;
     if (op==2 && !error && plain_file(guest)) plain_state(path,PLAIN_GONE);
@@ -1410,7 +1457,7 @@ static int64_t path_op(const char *guest,int op,int mode) {
 }
 static int64_t rename_now(const char *from,const char *to) {
     if (game_path(from) || game_path(to)) return -EROFS;
-    if (must_not_change(from) || must_not_change(to)) return -EACCES;
+    if (save_gap(from,0) || save_gap(to,0) || must_not_change(from) || must_not_change(to)) return -EACCES;
     char a[1024],b[1024];
     int e=translate(from,a,sizeof(a));
     if (!e) e=translate(to,b,sizeof(b));
@@ -1451,7 +1498,7 @@ static int64_t do_ftruncate(int fd,int64_t length) {
 }
 static int64_t truncate_now(const char *guest,int64_t length) {
     if (game_path(guest)) return -EROFS;
-    if (must_not_change(guest)) return -EACCES;
+    if (save_gap(guest,0) || must_not_change(guest)) return -EACCES;
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
