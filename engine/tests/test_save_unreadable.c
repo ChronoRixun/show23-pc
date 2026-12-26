@@ -258,7 +258,7 @@ int main(int argc, char **argv) {
     CHECK(!remove(picture) && !rmdir(second) && !rename(aside, second));
 
     /* Fine at first, not read later: a loaded career stays open, settings and ballplayers close. */
-    const struct { const char *name; int open; } later[] = {{"CARR01", 1}, {"FRAN01", 1}, {"MTO01", 1}, {"PLYF01", 1}, {"SETT02", 0}, {"CBP01", 0}, {"AUDIO01", 0},
+    const struct { const char *name; int open; } later[] = {{"CARR01", 1}, {"FRAN01", 1}, {"MTO01", 1}, {"PLYF01", 0}, {"SETT02", 0}, {"CBP01", 0}, {"AUDIO01", 0},
                                                               {"CTEAM01", 0}, {"MYCARR1", 0}};
     for (size_t i = 0; i < sizeof(later) / sizeof(*later); ++i) {
         char inside[64], other[940];

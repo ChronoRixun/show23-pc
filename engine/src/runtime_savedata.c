@@ -254,8 +254,9 @@ static int save_state(const char *host, int set) {
     pthread_mutex_unlock(&given_up_lock);
     return state;
 }
-/* Progress of this game: career, Franchise, March to October, Postseason. */
-static const char *const progress_saves[]={"CARR","FRAN","MTO","PLYF"};
+/* Progress of this game: career, Franchise, March to October. Only kinds for which a run has shown that the game does not
+ * write default values after a failed read in the middle of a session; not known yet for PLYF, the Postseason. */
+static const char *const progress_saves[]={"CARR","FRAN","MTO"};
 /* One that was fine earlier in this session: progress the game has loaded stays open, or it could not be saved any more.
  * Everything else closes: the game reads it again and again and has default values. */
 static int32_t save_not_read(const char *host, int reading) {
