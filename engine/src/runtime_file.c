@@ -905,6 +905,9 @@ static int must_not_change(const char *guest) {
         else if (state<PLAIN_LATE) {
             plain_state(path,PLAIN_LATE);
             printf("Runtime: %s can NOT be read right now; this change is not saved\n",guest);
+        } else if (state==PLAIN_CLOSED) {
+            static atomic_uint lines; /* its other copy was read, so it is open again as soon as it can be read */
+            if (atomic_fetch_add(&lines,1)<20) printf("Runtime: %s still can NOT be read; this change is not saved\n",guest);
         }
         return 1;
     }

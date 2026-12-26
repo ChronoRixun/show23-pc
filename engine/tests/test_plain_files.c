@@ -298,6 +298,10 @@ int main(int argc, char **argv) {
     CloseHandle(one_lock);
     CHECK(game_writes("/download0/UP_8_1", "0") == -EACCES && holds("/download0/UP_8_1", "1497"));
     CHECK(game_reads("/download0/UP_8_1", both_seen) == 4); /* seen now: both are open again */
+    one_lock = hold("/download0/UP_8_0", 0); /* still held, all session long: refused each time, and nothing is lost */
+    for (int i = 0; i < 3; ++i) CHECK(game_writes("/download0/UP_8_0", "1498") == -EACCES);
+    CloseHandle(one_lock);
+    CHECK(holds("/download0/UP_8_0", "1497") && holds("/download0/UP_8_1", "1497"));
     CHECK(game_writes("/download0/UP_8_0", "1498") == 4 && game_writes("/download0/UP_8_1", "1498") == 4);
     /* A healthy session, and a backup holds the other one, looked at or not: only that change is refused, without a long wait
      * the second time. */
