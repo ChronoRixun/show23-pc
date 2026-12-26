@@ -224,6 +224,18 @@ int main(int argc, char **argv) {
     CHECK(!access(path, 0));
     restart();
     CHECK(!save_delete(&damaged) && access(path, 0));
+    /* The same for a career that was fine before: it stays open, and it is not deleted either. */
+    CHECK(mount_save("CARRDOOM", MODE_CREATE2, &mounted) == 0 && !save_umount(&mounted.point) && game_reads("CARRDOOM"));
+    snprintf(doomed.data, sizeof(doomed.data), "CARRDOOM");
+    at(path, sizeof(path), "CARRDOOM");
+    lock_save("CARRDOOM", 1);
+    CHECK(!game_reads("CARRDOOM"));
+    lock_save("CARRDOOM", 0);
+    CHECK(!save_delete(&damaged) && !access(path, 0) && game_reads("CARRDOOM"));
+    CHECK(mount_save("CARRDOOM", 2, &mounted) == 0 && !save_umount(&mounted.point));
+    CHECK(!save_delete(&damaged) && !access(path, 0)); /* saved again since then: the missed read still counts */
+    restart();
+    CHECK(!save_delete(&damaged) && access(path, 0));
 
     /* The picture of a save can't be written: the game would leave the save open after an error and could not save to it
      * again until the next start. And a save without its second folder, copied by hand, gets one. */

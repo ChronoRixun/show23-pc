@@ -236,7 +236,7 @@ static int content_unreadable(char *host) {
  * other program may have let go of the file, and the good save would be written over after all. So a save that could not
  * be read, not even after a second, stays closed until the next start: for writing, and for reading, too, or somebody
  * plays for hours in a career that can't be saved. New names are not affected. */
-enum { SAVE_NEW, SAVE_GOOD, SAVE_CLOSED };
+enum { SAVE_NEW, SAVE_GOOD, SAVE_MISSED, SAVE_CLOSED }; /* MISSED: was good, a later read failed, but it stays open */
 static struct { uint64_t key; int state; } known_saves[512];
 static size_t known_count;
 static int search_failed; /* the save folder itself could not be read: the game has missed every save it had not opened */
@@ -262,7 +262,8 @@ static int32_t save_not_read(const char *host, int reading) {
     const char *slash=strrchr(host,'/'), *name=slash ? slash+1 : host;
     int progress=0;
     for (size_t i=0;i<sizeof(progress_saves)/sizeof(*progress_saves);++i) progress|=!strncmp(name,progress_saves[i],strlen(progress_saves[i]));
-    if (save_state(host,-1)==SAVE_GOOD && (progress || !reading)) return ERR_INTERNAL;
+    const int state=save_state(host,-1);
+    if ((state==SAVE_GOOD || state==SAVE_MISSED) && (progress || !reading)) { save_state(host,SAVE_MISSED); return ERR_INTERNAL; }
     if (save_state(host,SAVE_CLOSED)!=SAVE_CLOSED) printf("Runtime: save data '%s' stays closed until the next start\n",name);
     return ERR_INTERNAL;
 }
@@ -420,7 +421,7 @@ static ABI int32_t save_delete(const Delete *d) {
     if (stat(host,&st)) return ERR_NOT_FOUND;
     printf("Runtime: the game deletes save data '%s'\n",d->dir->data);
     /* It only looks damaged to the game, because another program held it. */
-    if (save_state(host,-1)==SAVE_CLOSED) {
+    if (save_state(host,-1)>=SAVE_MISSED) {
         printf("Runtime: save data '%s' could not be read before and is NOT deleted; possible after the next start\n",d->dir->data);
         return 0;
     }
