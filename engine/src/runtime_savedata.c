@@ -254,11 +254,11 @@ static int save_state(const char *host, int set) {
     pthread_mutex_unlock(&given_up_lock);
     return state;
 }
-/* One that was fine earlier in this session: a career, Franchise or March to October the game has loaded stays open, or
- * its progress could not be saved. Everything else closes: the game reads it again and again and has default values. */
+/* One that was fine earlier in this session: a career, Franchise, March to October or Postseason the game has loaded
+ * stays open, or its progress could not be saved. Everything else closes: the game reads it again and again and has default values. */
 static int32_t save_not_read(const char *host, int reading) {
     const char *slash=strrchr(host,'/'), *name=slash ? slash+1 : host;
-    int progress=!strncmp(name,"CARR",4) || !strncmp(name,"FRAN",4) || !strncmp(name,"MTO",3);
+    int progress=!strncmp(name,"CARR",4) || !strncmp(name,"FRAN",4) || !strncmp(name,"MTO",3) || !strncmp(name,"PLYF",4);
     if (save_state(host,-1)==SAVE_GOOD && (progress || !reading)) return ERR_INTERNAL;
     if (save_state(host,SAVE_CLOSED)!=SAVE_CLOSED) printf("Runtime: save data '%s' stays closed until the next start\n",name);
     return ERR_INTERNAL;
