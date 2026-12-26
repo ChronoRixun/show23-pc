@@ -69,7 +69,9 @@ struct SaveRow {
     std::string title, date;
 };
 std::atomic<bool> save_list_active{false};
-bool save_replaces = false;
+bool save_replaces = false; // no free slot: the chosen save is replaced, after a second question
+bool save_asks_again = false;
+std::chrono::steady_clock::time_point save_asked{};
 std::vector<SaveRow> save_rows;
 int save_cursor, save_result;
 bool save_scroll_to_cursor;
@@ -77,6 +79,23 @@ bool save_scroll_to_cursor;
 void SaveListInput(uint32_t pressed) {
     if (save_result != BBGPU_SAVE_PENDING) {
         return;
+    }
+    if (save_asks_again) {
+        // One press can arrive twice, from the window and from the game's controller.
+        if (std::chrono::steady_clock::now() - save_asked < std::chrono::milliseconds(500)) {
+            return;
+        }
+        if (pressed & BBGPU_SAVE_CANCEL) {
+            save_asks_again = false;
+            save_scroll_to_cursor = true;
+            save_asked = std::chrono::steady_clock::now();
+        } else if (pressed & BBGPU_SAVE_CONFIRM) {
+            save_result = save_cursor;
+        }
+        return;
+    }
+    if (save_replaces && std::chrono::steady_clock::now() - save_asked < std::chrono::milliseconds(500)) {
+        return; // the press that went back must not cancel as well
     }
     if (pressed & BBGPU_SAVE_CANCEL) {
         save_result = BBGPU_SAVE_CANCELLED;
@@ -87,7 +106,12 @@ void SaveListInput(uint32_t pressed) {
     save_scroll_to_cursor |= next != save_cursor;
     save_cursor = next;
     if (pressed & BBGPU_SAVE_CONFIRM) {
-        save_result = save_cursor;
+        if (save_replaces) {
+            save_asks_again = true;
+            save_asked = std::chrono::steady_clock::now();
+        } else {
+            save_result = save_cursor;
+        }
     }
 }
 
@@ -667,9 +691,26 @@ void SaveListBox() {
     ImGui::SetNextWindowBgAlpha(0.96f);
     ImGui::Begin("##saved_data", nullptr, ImGuiWindowFlags_NoDecoration |
         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
+    if (save_asks_again) {
+        ImGui::TextUnformatted("Replace this save? It will be gone for good.");
+        ImGui::Separator();
+        ImGui::TextUnformatted(save_rows[save_cursor].title.c_str());
+        ImGui::TextDisabled("%s", save_rows[save_cursor].date.c_str());
+        ImGui::Separator();
+        if (ImGui::Button("Replace")) {
+            SaveListInput(BBGPU_SAVE_CONFIRM);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Back")) {
+            SaveListInput(BBGPU_SAVE_CANCEL);
+        }
+        ImGui::TextDisabled("Enter / A to replace.  Esc / B to go back to the list.");
+        ImGui::End();
+        return;
+    }
     if (save_replaces) {
         ImGui::TextUnformatted("No free save slot. Which save should be replaced?");
-        ImGui::TextUnformatted("The save you choose is gone for good. Cancel, and nothing is saved.");
+        ImGui::TextUnformatted("Cancel, and nothing is saved.");
     } else {
         ImGui::TextUnformatted("Load saved data");
     }
@@ -1150,6 +1191,8 @@ extern "C" int bbgpu_save_list_begin(const BbGpuSaveRow* rows, uint32_t count, u
     save_cursor = static_cast<int>(selected);
     save_scroll_to_cursor = true;
     save_replaces = replace != 0;
+    save_asks_again = false;
+    save_asked = std::chrono::steady_clock::now(); // the press that confirmed the name comes first
     save_result = BBGPU_SAVE_PENDING;
     save_list_active = true;
     return 1;
