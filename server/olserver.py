@@ -3977,6 +3977,9 @@ def queue_profile_xp(profile, amount):
     profile['pending_xp'] = profile.get('pending_xp', 0) + amount
 
 
+GRANT_CLOCK_SLACK = 300     # seconds a grant may lie ahead of this PC's clock
+
+
 def xp_grant_answer(body, *, casual_id=None, record_grants=True):
     # 0x16c6ac0: count, 18 bytes per entry, and two u64s at the end (zero and send time).
     r = Reader(body)
@@ -3986,6 +3989,10 @@ def xp_grant_answer(body, *, casual_id=None, record_grants=True):
     state = load_state()
     p = state.setdefault('profile', {})
     mark = p.get('grant_mark', {})
+    if mark.get('time', -1) > time.time() + GRANT_CLOCK_SLACK:
+        # Both times are UTC seconds of this PC. Its clock was ahead and has been corrected: without a new start here,
+        # no play would earn XP until the real time has caught up.
+        mark = {}
     mark_t, mark_counts = mark.get('time', -1), mark.get('counts', {})
     newest_t, newest_counts = mark_t, Counter(mark_counts)
     seen_at_mark = Counter()
@@ -12259,7 +12266,11 @@ def shop_owned_packs(shop):
                              captained=0, has_rank_change=0, in_squad=0, set_name='')
             ET.SubElement(item, 'item_exclusives')
             continue
-        pack = SHOP_PACKS[product_id]
+        pack = SHOP_PACKS.get(product_id)
+        if pack is None:
+            # From a newer version. It stays in the save, and the other packs stay visible.
+            print(f'packs: pack {item_id} (number {product_id}) is not known to this version, kept in the save', flush=True)
+            continue
         if product_id not in descriptions:
             descriptions[product_id] = shop_description(pack, shop_reward_pools(pack))
         item = ET.SubElement(
@@ -12525,13 +12536,28 @@ def choice_draft_xml(state, rounds, previous, catalogue, round_index):
     return mini_xml(response)
 
 
+def choice_offer_grew(product, draft):
+    """An offer that was seen stays as it was. The one exception: nothing is picked yet, and cards the pack names have
+    been imported since."""
+    if (product is None or 'rounds' not in draft or draft['receipts'] or 'inventory_rounds' in product
+            or product.get('ranked_bats') or product.get('event_local')
+            or product.get('br_picks') and not product.get('recorded_rewind')):
+        return False
+    try:
+        rounds, _ = choice_pack_offer(product)
+    except ShopRefusal:
+        return False
+    seen, now = ({item for row in offer for item in row['options']} for offer in (draft['rounds'], rounds))
+    return seen < now
+
+
 def shop_choice_open(state, shop, query):
     item_id = str(shop_number(query, 'item_id'))
     drafts = shop.get('choice_drafts', {})
-    if item_id in drafts:
+    product = choice_pack_products().get(shop.get('owned_packs', {}).get(item_id))
+    if item_id in drafts and not choice_offer_grew(product, drafts[item_id]):
         saved = drafts[item_id]
         return saved['open_reply'] if 'rounds' in saved else saved['receipts'][-1]['reply']
-    product = choice_pack_products().get(shop.get('owned_packs', {}).get(item_id))
     if product is None:
         raise ShopRefusal('That choice pack is not in your inventory.')
     rounds, catalogue = choice_pack_offer(product)
