@@ -16,7 +16,7 @@
 # Optional public catalogue: python server\olserver.py import-cards --install <folder> [--pictures]
 # The install launcher passes --show23-local-ca with the ca.pem from data\profiles\default\server.
 # Development runs keep their own working folder outside the install layout.
-import asyncio, base64, csv, datetime, hashlib, io, json, math, os, random, re, secrets, ssl, stat, struct, sys, tempfile, time, zipfile, zlib
+import asyncio, base64, copy, csv, datetime, glob, hashlib, io, json, math, os, random, re, secrets, ssl, stat, struct, sys, tempfile, time, zipfile, zlib
 import xml.etree.ElementTree as ET
 from collections import ChainMap, Counter
 from functools import lru_cache
@@ -4129,19 +4129,205 @@ def apply_casual_xp(state, receipt, amount, *, mission_xp=0):
         grant_program_tiers(state, tickets, effective_season_path())
 
 
-def note_client_missions(name, params):
+# Reward Gates of March to October. A mission id stands for one gate, one team and one amount of Team Affinity.
+# The rules and where they were read: gates-pay-design.md of the project notes.
+GATE_SEASON = 5     # The program that gets the points: the newest season only. It can be raised later, never lowered.
+
+
+@lru_cache(maxsize=1)
+def gate_missions():
+    """{mission id: (gate 1-5, Team Affinity, team 0-29)}; {} without the table, then nothing is settled."""
+    try:
+        with open(os.path.join(HERE, 'tables', 'gate-missions.csv'), encoding='ascii') as file:
+            return {int(row['mission_id']): (int(row['gate']), int(row['team_affinity']), int(row['team']))
+                    for row in csv.DictReader(file)}
+    except OSError:
+        return {}
+
+
+def gate_rows(state):
+    return [row for claim in state.get('client_mission_claims', []) for row in claim.get('ids', ())]
+
+
+def take_open_gate(state, gate):
+    """The campaign that has passed this gate without a payment, or None. Its gate is then used up."""
+    for guid, campaign in state.get('gate_campaigns', {}).items():
+        if gate in campaign['open']:
+            campaign['open'].remove(gate)
+            return guid
+    return None
+
+
+def pay_gate(state, row, say, campaign=None):
+    gate, points, team = gate_missions()[row['id']]
+    tracks = active_title_content().team_affinity
+    track = tracks[AFFINITY_PROGRAM_BASE + (AFFINITY_SEASON - GATE_SEASON) * len(AFFINITY_DIVISIONS) + team // 5]
+    affinity = state.setdefault('team_affinity', {})
+    migrate_seasonal_affinity(state, tracks)
+    if track.revised:
+        affinity['track_claim_revision'] = track.revised
+    saved = affinity.setdefault('tracks', {}).setdefault(str(track.id), {})
+    saved['points'] = mission_count(saved, 'points') + points
+    seasonal_affinity_grant(state, track, saved)
+    row.update(status='paid', points=points, track=track.id)
+    if campaign is not None:
+        row['campaign'] = campaign
+    say(f'March to October: Reward Gate {gate} pays {points} Team Affinity, '
+        f'{AFFINITY_DIVISIONS[track.division]} Season {track.season}')
+
+
+def open_gates(state, event):
+    """Read the game's list of campaigns. It comes when one is opened and when a gate is passed, just before the claim.
+    Returns what was passed since the list before, or None without a new list."""
+    if not event or event == state.get('gate_event'):
+        return None
+    try:
+        reader, campaigns = Reader(bytes.fromhex(event)), []
+        reader.u64()
+        reader.take(reader.u32())
+        for _ in range(reader.u32()):
+            reader.u16()
+            gate, guid = reader.u8(), reader.string(check_length=True)
+            reader.u16()
+            reader.u64()
+            campaigns.append((guid, gate))
+    except (ValueError, struct.error):
+        return None
+    state['gate_event'] = event
+    new = set()
+    for guid, gate in campaigns:
+        campaign = state.setdefault('gate_campaigns', {}).setdefault(guid, {'gate': 0, 'open': []})
+        if campaign['gate'] < gate <= 5:
+            passed = range(campaign['gate'] + 1, gate + 1)
+            new.update((guid, number) for number in passed)
+            campaign['open'].extend(passed)
+            campaign['gate'] = gate
+    return new
+
+
+def decide_waiting(state, new, say):
+    """A list shows every campaign as it was when the claims before it came in, so it decides about them."""
+    rows = [row for row in gate_rows(state) if row.get('status') in ('paid', 'waiting') and 'campaign' not in row]
+    for row in sorted(rows, key=lambda row: row['status']):     # paid ones first: a second copy must not take their gate
+        campaign = take_open_gate(state, gate_missions()[row['id']][0])
+        if row['status'] == 'paid':
+            row['campaign'] = campaign or ''
+        elif campaign is None:
+            row['status'] = 'repeat'
+        else:
+            pay_gate(state, row, say, campaign)
+    for guid, campaign in state.get('gate_campaigns', {}).items():      # Nothing came for a gate of an earlier list.
+        campaign['open'] = [gate for gate in campaign['open'] if (guid, gate) in new]
+
+
+def settle_gate_claims(state, say):
+    """Pay what is written down and not settled yet. The caller saves the claims, the points and the rewards together."""
+    table = gate_missions()
+    for claim in state.get('client_mission_claims', []):
+        if 'ids' in claim:
+            continue
+        new = open_gates(state, claim.get('campaign_event'))
+        names = [name.strip() for name in claim['client_mission_ids'].split(',') if name.strip()]
+        rows = claim['ids'] = [{'id': int(name) if name.isdecimal() else name} for name in names]
+        best = {}       # An old scene can name all five amounts of gate 3 at once: only the highest counts.
+        for row in rows:
+            if row['id'] not in table:
+                row['status'] = 'unknown'
+            elif table[row['id']][0] == 3:
+                best[table[row['id']][2]] = max(best.get(table[row['id']][2], 0), table[row['id']][1])
+        for row in rows:
+            if 'status' in row:
+                continue
+            gate, points, team = table[row['id']]
+            if gate == 3 and points < best[team]:
+                row['status'] = 'held'
+                continue
+            campaign = take_open_gate(state, gate)
+            # Without a campaign that proves it, a list pays as many copies as it names. The game sends its whole
+            # list again if it got no reply, so what was paid before counts.
+            paid = sum(other['id'] == row['id'] and other.get('status') == 'paid' for other in gate_rows(state))
+            if campaign is not None or paid < sum(other['id'] == row['id'] for other in rows):
+                pay_gate(state, row, say, campaign)
+            else:
+                row['status'] = 'waiting'
+        if new is not None:
+            decide_waiting(state, new, say)
+
+
+def note_campaigns(say=lambda text: None):
+    state = load_state()
+    before = copy.deepcopy(state)
+    if gate_missions() and active_title_content().team_affinity:
+        new = open_gates(state, CAMPAIGN_EVENT.get())
+        if new is not None:
+            decide_waiting(state, new, say)
+            if state != before:
+                save_state(state)
+
+
+def side_claims_file():
+    """Claims that came while the progress could not be read."""
+    return os.path.join(os.path.dirname(os.path.abspath(STATE_FILE)), 'mission-claims.jsonl')
+
+
+def take_side_claims(state):
+    try:
+        with open(side_claims_file(), encoding='utf-8') as file:
+            lines = file.read().splitlines()
+    except (OSError, UnicodeError):
+        return False
+    claims = state.setdefault('client_mission_claims', [])
+    for line in lines:
+        try:
+            claim = json.loads(line)
+            if isinstance(claim['client_mission_ids'], str) and claim['key'] not in [old.get('key') for old in claims]:
+                claims.append(claim)
+        except (ValueError, KeyError, TypeError):
+            continue    # the computer stopped while this line was written
+    return True
+
+
+def note_client_missions(name, params, say=lambda text: None):
     """What the game has earned at a Reward Gate of March to October, as mission ids. It names them with several requests
-    (0xec90f0, 0xbfbd30, 0xb33d70) and drops them after any reply, so they are written down before the reply is made.
-    Not paid yet: what an id is worth is not known."""
+    (0xec90f0, 0xbfbd30, 0xb33d70) and drops them after any reply, so they are written down before the reply is made,
+    and paid in the same save."""
     query = params_of(params) if 'client_mission_ids' in str(params) else None
-    ids = str(query.get('client_mission_ids') or '').strip() if isinstance(query, dict) else ''
-    if ids:
+    if not isinstance(query, dict):
+        return ''
+    ids = str(query.get('client_mission_ids') or '').strip()
+    claim = {'time': int(time.time()), 'request': name, 'client_mission_ids': ids[:4000],
+             'campaign_event': CAMPAIGN_EVENT.get()}
+    try:
         state = load_state()
+    except StateUnreadable:
+        if ids:
+            with open(side_claims_file(), 'a', encoding='utf-8') as file:
+                file.write(json.dumps(dict(claim, key=uuid4().hex)) + '\n')
+                file.flush()
+                os.fsync(file.fileno())
+        raise
+    taken = changed = take_side_claims(state)
+    if not state.get('gate_list_cleared') and glob.glob(glob.escape(os.path.splitext(STATE_FILE)[0]) + '.before-reset-*'):
+        # The first list after "Start over" was earned with the team before. Any reply clears it in the game.
+        state['gate_list_cleared'] = changed = True
+        if ids:
+            claim['ids'] = [{'id': number, 'status': 'earlier team'} for number in ids.split(',')]
+    claims = state.get('client_mission_claims', [])
+    if ids:
         claims = state.setdefault('client_mission_claims', [])
-        claims.append({'time': int(time.time()), 'request': name, 'client_mission_ids': ids[:4000],
-                       'campaign_event': CAMPAIGN_EVENT.get()})
+        claims.append(claim)
         del claims[:-500]
-        save_state(state)
+        changed = True
+    if any('ids' not in old for old in claims) and gate_missions() and active_title_content().team_affinity:
+        trial = copy.deepcopy(state)
+        try:
+            settle_gate_claims(trial, say)
+            state = trial
+        except Exception as error:      # The claim must be on disk before the reply, also if it can't be paid now.
+            say(f'March to October: the Reward Gate is written down but could not be paid yet: {error!r}')
+        changed = True
+    if changed and save_state(state) and taken:
+        os.remove(side_claims_file())
     return ids
 
 
@@ -16442,7 +16628,7 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 stat_diagnostics = []
                 diagnostic_token = GAME_STAT_DIAGNOSTICS.set(stat_diagnostics)
                 try:
-                    note_client_missions(req['name'], req['params'])
+                    note_client_missions(req['name'], req['params'], log)
                     friend_reply = None
                     if (not game_control[0] and req['name'] in ('player.get_friend_list', 'player.mlbts_get_friend_list')
                             and (h2h := head_to_head()) is not None):
@@ -16624,6 +16810,10 @@ async def handle(reader, writer, log, opts, counter=[0]):
             else:
                 if name == 'olUniversalProfileMarchToOctoberEvent':
                     CAMPAIGN_EVENT.set(body[:4096].hex())
+                    try:
+                        note_campaigns(log)
+                    except Exception as error:      # it has no answer, and it must not end the connection
+                        log(f'[c{cid}] the list of March to October campaigns was not used: {error!r}')
                 log(f'[c{cid}] <- {name} (no answer known): '
                     + hexdump(body, len(body) if H2H_RECON_FULL_BODIES else 256))
     except asyncio.IncompleteReadError as e:
@@ -17135,6 +17325,9 @@ def start_over_command(state_file, wait=10):
         before = files()
         for attempt in range(10):       # A virus scanner can have a file open for a moment.
             try:
+                claims = os.path.join(folder, 'mission-claims.jsonl')   # first: they belong to the team that goes
+                if os.path.exists(claims):
+                    os.rename(claims, f'{claims}.before-reset-{int(time.time())}')
                 progress_file.start_over(state_file)
                 break
             except OSError as error:
