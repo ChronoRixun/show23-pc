@@ -46,6 +46,12 @@ enum {
 int bbgpu_save_list_begin(const BbGpuSaveRow *rows, uint32_t count, uint32_t selected, int replace);
 int bbgpu_save_list_poll(uint32_t pressed);
 void bbgpu_save_list_end(void);
+/* The message about a failed save or load (save_message.h). Only stored: it is drawn with the next picture and stays until
+ * the player presses OK. 0: not taken, another one is there or this one was just closed. */
+int bbgpu_save_message(const char *title, const char *text, uint32_t code, int load);
+/* At every read of the pad; pressed: Cross or Circle was just pressed in BB_PAD_FILE. 1: the message was closed since the
+ * last call, and the game must not see the button that did it. */
+int bbgpu_save_message_input(int pressed);
 /* 1 while the in-game settings menu is open: the game's pad input is held neutral. */
 int bbgpu_overlay_captures_input(void);
 /* Button prompts (button_prompts.cpp), the device used last: 0 keyboard or mouse (pictures of the

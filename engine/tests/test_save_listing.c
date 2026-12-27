@@ -16,6 +16,7 @@ void runtime_change_begin(void) {}
 void runtime_change_end(void) {}
 int runtime_file_unmount(const char *guest) { (void)guest; return 0; }
 int runtime_file_gap(const char *guest) { (void)guest; return 0; }
+void runtime_savedata_lost(const char *title, const char *text) { (void)title; (void)text; abort(); } /* nothing fails at closing here */
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *name) {
     for (size_t i = 0; i < count; ++i)
         if (!strcmp(table[i].name, name)) return (uintptr_t)table[i].function;
@@ -99,6 +100,9 @@ int main(int argc, char **argv) {
     fault_after = 1;
     CHECK(search("%") == ERR_INTERNAL && result.hits == 0 && result.set_count == 0);
     CHECK(captured("could NOT be read"));
+    const char *said, *text;
+    int *once;
+    CHECK(runtime_savedata_failure(0, &said, &text, &once) && !once && !strcmp(said, "A save couldn't be read"));
 
     /* The listing breaks off after some entries: an error, never a shortened list. */
     for (int after = 2; after < 9; ++after) {

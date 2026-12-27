@@ -19,6 +19,7 @@ void runtime_change_end(void) { --changes; }
 int runtime_file_unmount(const char *guest) { (void)guest; return 0; }
 static int file_gap;
 int runtime_file_gap(const char *guest) { (void)guest; return file_gap; }
+void runtime_savedata_lost(const char *title, const char *text) { (void)title; (void)text; abort(); } /* nothing fails at closing here */
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *name) {
     for (size_t i = 0; i < count; ++i)
         if (!strcmp(table[i].name, name)) return (uintptr_t)table[i].function;
@@ -59,7 +60,20 @@ static int32_t mount_save(const char *name, uint32_t mode, MountResult *result) 
 
 #ifdef _WIN32
 /* The game is started again: closed saves are open, and it has not seen any. */
-static void restart(void) { known_count = 0; search_failed = 0; }
+static void restart(void) { known_count = 0; search_failed = 0; last_failure.what = 0; }
+static HANDLE hold(const char *name) {
+    char path[940], file[64];
+    snprintf(file, sizeof(file), "%s/SAVE_000.dat", name); at(path, sizeof(path), file);
+    HANDLE held = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(held != INVALID_HANDLE_VALUE);
+    return held;
+}
+/* What is handed out for the game's error message. */
+static int failure_is(const char *title, const char *part) {
+    const char *is, *text;
+    int *once;
+    return runtime_savedata_failure(0, &is, &text, &once) >= 0 && !strcmp(is, title) && strstr(text, part);
+}
 /* What the file layer asks or reports for a file in the open save. */
 static int told(const MountResult *mounted, int what) {
     char guest[64];
@@ -306,6 +320,76 @@ int main(int argc, char **argv) {
             CHECK(game_reads(later[i].name) == (later[i].open || how == 1));
         }
     }
+
+    /* What the player is told when the game asks. Nothing is kept while all is well, nor after a short lock. */
+    const char *title, *text;
+    int *once;
+    CHECK(!_putenv("BB_LANGUAGE=1"));
+    restart();
+    CHECK(game_reads("SETT02") && game_reads("CARR31") && mount_save("SETT02", 2, &mounted) == 0 && !save_umount(&mounted.point));
+    pthread_t soon = 0;
+    held = hold("SETT02");
+    CHECK(!pthread_create(&soon, NULL, release_soon, held) && game_reads("SETT02") && !pthread_join(soon, NULL) && !last_failure.what);
+    /* Loading the settings: handed out once, and it is enough to show it once per start. Not so when saving them. */
+    held = hold("SETT02");
+    CHECK(!game_reads("SETT02") && runtime_savedata_failure(0, &title, &text, &once) && once && !strcmp(title, "Your settings couldn't be read"));
+    CHECK(runtime_savedata_failure(0, &title, &text, &once) == -1); /* nothing is left to tell */
+    CloseHandle(held);
+    CHECK(mount_save("SETT02", 2, &mounted) == ERR_INTERNAL && !runtime_savedata_failure(0, &title, &text, &once) && !once);
+    CHECK(!strcmp(title, "Your settings were NOT saved") && strstr(text, "your settings are still there"));
+    /* "No space" is about a save, whatever failed before: its kind only if that was a save, too. */
+    CHECK(!game_reads("SETT02") && !runtime_savedata_failure(1, &title, &text, &once) && !once);
+    CHECK(!strcmp(title, "A save couldn't be written") && strstr(text, "isn't full"));
+    CHECK(mount_save("SETT02", 2, &mounted) == ERR_INTERNAL && !runtime_savedata_failure(1, &title, &text, &once));
+    CHECK(!strcmp(title, "Your settings were NOT saved") && strstr(text, "isn't full"));
+    /* The last one counts. A career that was read before stays open; the player is told all the same. */
+    held = hold("CARR31");
+    CHECK(!game_reads("SETT02") && !game_reads("CARR31") && runtime_savedata_failure(0, &title, &text, &once) && !once);
+    CHECK(!strcmp(title, "Your career couldn't be read") && strstr(text, "Don't start a new one."));
+    CloseHandle(held);
+    /* Read before, and locked when the game saves: written beside it, nothing to tell. Without that the old save is whole. */
+    CHECK(game_reads("FRAN01"));
+    held = hold("FRAN01");
+    CHECK(mount_save("FRAN01", 2, &mounted) == 0 && !save_umount(&mounted.point) && !last_failure.what);
+    CHECK(!_putenv("BB_SAVE_REPLACE=0"));
+    CHECK(mount_save("FRAN01", 2, &mounted) == ERR_INTERNAL && failure_is("Your Franchise was NOT saved", "your last save is still there"));
+    CHECK(!_putenv("BB_SAVE_REPLACE="));
+    CloseHandle(held);
+    /* In an open save: the file is held, or the write fails. It stays open, and closing the window waits for it: the game may try again. */
+    for (int what = SAVE_FILE_HELD; what <= SAVE_FILE_NOT_WRITTEN; ++what) {
+        const int before = changes;
+        CHECK(mount_save("MTO01", 2, &mounted) == 0 && changes == before + 1 && !told(&mounted, what) && changes == before + 1);
+        CHECK(failure_is("Your March to October was NOT saved", what == SAVE_FILE_HELD ? "your last save is still there" : "goes on without it"));
+        CHECK(!told(&mounted, SAVE_FILE_ASK) && !save_umount(&mounted.point) && changes == before);
+    }
+    /* The drive is full, and nothing is known about the save. */
+    CHECK(!runtime_savedata_failure(1, &title, &text, &once) && !strcmp(title, "A save couldn't be written") && strstr(text, "isn't full"));
+    /* A new save whose folder can't be created. */
+    CHECK(!run("icacls \"%s\" /deny *S-1-1-0:(AD) >nul", saves, ""));
+    CHECK(mount_save("CARRNEW", MODE_CREATE2, &mounted) == ERR_INTERNAL && failure_is("Your career was NOT saved", "goes on without it"));
+    CHECK(!run("icacls \"%s\" /remove:d *S-1-1-0 >nul", saves, ""));
+    /* A Franchise that could not be read, and the game saves another one over it: what is being played is in no file yet.
+     * Another save's failed load, not asked for by the game, does not hide that. */
+    restart();
+    held = hold("FRAN01");
+    CHECK(!game_reads("FRAN01") && failure_is("Your Franchise couldn't be read", "Don't start a new one."));
+    CloseHandle(held);
+    CHECK(mount_save("FRAN01", 2, &mounted) == ERR_INTERNAL && failure_is("Your Franchise was NOT saved", "save as a new one"));
+    CHECK(mount_save("SETT01", 2, &mounted) == 0 && !told(&mounted, SAVE_FILE_NOT_READ));
+    note_failure("CARR31", FAILED_LOAD);
+    CHECK(told(&mounted, SAVE_FILE_ASK) == 1 && failure_is("Your settings were NOT saved", "your settings are still there") && !save_umount(&mounted.point));
+    restart();
+    /* A read fails in an open save, and the file is opened again: it is still a failed load. */
+    CHECK(mount_save("SETT01", 2, &mounted) == 0 && !told(&mounted, SAVE_FILE_NOT_READ) && told(&mounted, SAVE_FILE_ASK) == 1);
+    CHECK(failure_is("Your settings couldn't be read", "your settings are still there"));
+    CHECK(told(&mounted, SAVE_FILE_ASK) == 1 && failure_is("Your settings were NOT saved", "your settings are still there"));
+    CHECK(!save_umount(&mounted.point));
+    /* The folder could not be listed: the save is closed without a try. In Spanish, too. */
+    restart();
+    search_failed = 1;
+    CHECK(!_putenv("BB_LANGUAGE=20"));
+    CHECK(!game_reads("CBP01") && failure_is("No se pudo leer tu jugador", "es posible que veas a otro"));
+    CHECK(!_putenv("BB_LANGUAGE=1"));
 
     /* Two saves with similar names don't close each other, and the player can delete a closed one and use its name. */
     restart();

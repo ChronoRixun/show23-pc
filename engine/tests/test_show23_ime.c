@@ -65,6 +65,13 @@ int bbgpu_save_list_begin(const BbGpuSaveRow *rows, uint32_t count, uint32_t sel
 }
 int bbgpu_save_list_poll(uint32_t pressed) { (void)pressed; abort(); }
 void bbgpu_save_list_end(void) { abort(); }
+int bbgpu_save_message(const char *title, const char *text, uint32_t code, int load) {
+    (void)title; (void)text; (void)code; (void)load; abort();
+}
+int bbgpu_save_message_input(int pressed) { (void)pressed; return 0; }
+int runtime_savedata_failure(int no_space, const char **title, const char **text, int **once) {
+    (void)no_space; (void)title; (void)text; (void)once; abort();
+}
 const char *runtime_symbol(const char *name) { return name; }
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *name) {
     for (size_t i = 0; i < count; ++i)

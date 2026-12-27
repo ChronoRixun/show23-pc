@@ -150,6 +150,7 @@ int main(int argc, char **argv) {
     /* It can be read, only not written: no miss. */
     held = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     CHECK(held != INVALID_HANDLE_VALUE && do_open("/savedata0/SAVE_000.dat", 2, 0) < 0 && heard[SAVE_FILE_NOT_READ] == 2);
+    CHECK(heard[SAVE_FILE_HELD] == 1);
     CloseHandle(held);
     /* The same for a moment only, and the game saves: it opens the file for writing and empties it. Nothing gets lost. */
     const int ways[] = {1 | 0x200 | 0x400, 2};
@@ -173,12 +174,14 @@ int main(int argc, char **argv) {
         runtime_file_close((int)file);
         CHECK((content = fopen(path, "rb")) && fread(bytes, 1, 8, content) == 4 && !memcmp(bytes, "good", 4) && !fclose(content));
     }
+    CHECK(heard[SAVE_FILE_HELD] == 1); /* a short lock is no news */
     /* A write that fails: only "disk full" makes the game give up; after any other error it tries again without end. */
     OVERLAPPED part = {0};
     held = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     CHECK(held != INVALID_HANDLE_VALUE && LockFileEx(held, LOCKFILE_EXCLUSIVE_LOCK, 0, 100, 0, &part));
     CHECK((file = do_open("/savedata0/SAVE_000.dat", 1, 0)) >= 0);
-    CHECK(do_write((int)file, "good", 4) == -ENOSPC && do_pwrite((int)file, "good", 4, 0) == -ENOSPC);
+    CHECK(heard[SAVE_FILE_NOT_WRITTEN] == 2 && heard[SAVE_FILE_FAILED] == 2); /* the two that were refused: the game got an error */
+    CHECK(do_write((int)file, "good", 4) == -ENOSPC && do_pwrite((int)file, "good", 4, 0) == -ENOSPC && heard[SAVE_FILE_NOT_WRITTEN] == 4);
     CloseHandle(held);
     CHECK(do_write((int)file, "good", 4) == 4);
     runtime_file_close((int)file);

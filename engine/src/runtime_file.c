@@ -1324,7 +1324,7 @@ static int64_t open_guarded(const char *guest,int flags,int mode) {
         if (readable>=0) { files[readable].not_read=1; do_close((int)readable); }
         const int missed=readable<0 && (flags&3)!=1; /* otherwise it can be read, only not written */
         if (!missed && (fd!=-EACCES || plain_file(guest))) break; /* the game may write a plain file while it draws: no wait */
-        if (host_give_up(began,tries,HOST_TRIES)) { if (missed) save_event(guest,SAVE_FILE_NOT_READ); break; }
+        if (host_give_up(began,tries,HOST_TRIES)) { save_event(guest,missed ? SAVE_FILE_NOT_READ : SAVE_FILE_HELD); break; }
         fd=open_seen(guest,flags,mode);
     }
     return fd;
@@ -1334,7 +1334,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     if (!(flags&(3|0x200|0x400))) return open_guarded(guest,flags,mode);
     runtime_change_begin(); /* before it is opened: that empties it already */
     const int64_t fd=open_guarded(guest,flags,mode);
-    if (fd<0 && save_replaces(guest,flags)) save_event(guest,SAVE_FILE_FAILED);
+    if (fd<0 && save_replaces(guest,flags)) { save_event(guest,SAVE_FILE_NOT_WRITTEN); save_event(guest,SAVE_FILE_FAILED); }
     runtime_change_end();
     return fd;
 }
@@ -1381,6 +1381,7 @@ static int64_t write_all(int fd,int h,const void *buffer,uint64_t size,int64_t o
         error=errno;
     }
     if (error!=ENOSPC) printf("Runtime: a save can NOT be written (error %d); the game is told that the disk is full\n",error);
+    save_event(files[fd].path,SAVE_FILE_NOT_WRITTEN);
     return save_written(fd,-ENOSPC,size);
 }
 static int64_t write_now(int fd,const void *buffer,uint64_t size) {

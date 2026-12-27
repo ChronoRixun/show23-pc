@@ -63,8 +63,10 @@ int runtime_file_unmount(const char *guest); /* how many files it had left open 
 int runtime_file_gap(const char *guest); /* only when the game leaves this save: a file of it is open, and a failed read is still missing. They are
                                           * marked then, so that the next save in this place has nothing to do with them. */
 /* The save data library is asked before a file in a mounted save is opened, written or deleted (1 refuses), and hears
- * when one could not be read, could not be written to its end, or was, and when one was read from it to its end. */
-enum { SAVE_FILE_ASK, SAVE_FILE_NOT_READ, SAVE_FILE_FAILED, SAVE_FILE_SAVED, SAVE_FILE_READ };
+ * when one could not be read, not be opened for writing (HELD: its content is untouched) or not be written: in all three
+ * the game has got an error, and it asks for a message. And when one could not be written to its end (FAILED: also when
+ * that shows only at closing, and then the game does not know it), or was, and when one was read from it to its end. */
+enum { SAVE_FILE_ASK, SAVE_FILE_NOT_READ, SAVE_FILE_HELD, SAVE_FILE_NOT_WRITTEN, SAVE_FILE_FAILED, SAVE_FILE_SAVED, SAVE_FILE_READ };
 typedef int (*RuntimeSaveWatch)(const char *guest, int what); /* 0: go on */
 void runtime_file_watch_saves(RuntimeSaveWatch watch);
 int runtime_file_translate(const char *guest, char *out, size_t size);
@@ -133,6 +135,12 @@ RuntimeSaveDataEntry *runtime_savedata_list(int32_t user, const char *title, con
                                            uint32_t count, uint32_t *found);
 /* Returns the primary line for a load row. The returned string belongs to the entry. */
 const char *runtime_savedata_load_label(int32_t user, const char *title, RuntimeSaveDataEntry *entry);
+/* What the player should read about the last failure, handed out once; no_space: the game says that the drive is full.
+ * 1: a failed load, 0: a failed save, -1: nothing has failed. once: where to note that it was shown if once per start is enough, otherwise NULL. */
+int runtime_savedata_failure(int no_space, const char **title, const char **text, int **once);
+/* In runtime_services.c: tells the player about a save that failed when the game closed it. The game asks for no message
+ * then. No lock may be held: the drawing side can be waited for. */
+void runtime_savedata_lost(const char *title, const char *text);
 void runtime_thread_attach_host(const char *name);
 uintptr_t runtime_fiber_resolve(const char *name);
 void runtime_fiber_report(void);

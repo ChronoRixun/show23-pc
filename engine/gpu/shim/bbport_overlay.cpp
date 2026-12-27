@@ -17,6 +17,7 @@
 
 #include <SDL3/SDL.h>
 #include "bbport_settings.h"
+#include "save_message.h"
 #include <miniz.h>
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -133,6 +134,13 @@ uint32_t SaveListButton(u8 button) {
     case SDL_GAMEPAD_BUTTON_SOUTH: return BBGPU_SAVE_CONFIRM;
     case SDL_GAMEPAD_BUTTON_EAST: return BBGPU_SAVE_CANCEL;
     default: return 0;
+    }
+}
+SaveMessage save_message; // guarded by imgui_mutex, apart from its flags
+void AnswerMessage(uint32_t pressed) {
+    if ((pressed & (BBGPU_SAVE_CONFIRM | BBGPU_SAVE_CANCEL)) &&
+        save_message.Press(std::chrono::steady_clock::now())) {
+        std::printf("Runtime: message for the player closed\n");
     }
 }
 float base_scale = 1.0f;
@@ -758,6 +766,33 @@ void SaveListBox() {
     ImGui::End();
 }
 
+void SaveMessageBox() {
+    if (save_message.Draw(std::chrono::steady_clock::now())) {
+        std::printf("Runtime: message for the player shown\n");
+    }
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(std::min(viewport->WorkSize.x * 0.86f, 760.0f * base_scale), 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.96f);
+    ImGui::Begin("##save_message", nullptr, ImGuiWindowFlags_NoDecoration |
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
+    ImGui::SetWindowFontScale(1.3f);
+    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", save_message.title.c_str());
+    ImGui::Separator();
+    ImGui::TextWrapped("%s", save_message.text.c_str());
+    ImGui::Separator();
+    if (ImGui::Button("OK")) {
+        AnswerMessage(BBGPU_SAVE_CONFIRM);
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("Enter / A");
+    ImGui::SetWindowFontScale(1.0f);
+    if (save_message.code) {
+        ImGui::TextDisabled("Code 0x%08X", save_message.code);
+    }
+    ImGui::End();
+}
+
 void FpsCounter() {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const float pad = 12.0f * base_scale;
@@ -1060,11 +1095,17 @@ bool HandleEvent(const SDL_Event& event) {
     }
     ImGuiIO& io = ImGui::GetIO();
     // The menu or the quit prompt takes the input (ImGui gets it, the game does not).
-    const bool is_open = menu_open || quit_prompt || save_list_active;
+    const bool is_open = menu_open || quit_prompt || save_list_active || save_message.on_screen;
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP: {
         const bool down = event.type == SDL_EVENT_KEY_DOWN;
+        if (save_message.on_screen) {
+            if (down && !event.key.repeat) {
+                AnswerMessage(SaveListKey(event.key.key));
+            }
+            return true;
+        }
         if (save_list_active) {
             const uint32_t action = SaveListKey(event.key.key);
             if (down && (!event.key.repeat || (action & (BBGPU_SAVE_UP | BBGPU_SAVE_DOWN)))) {
@@ -1104,6 +1145,12 @@ bool HandleEvent(const SDL_Event& event) {
     case SDL_EVENT_GAMEPAD_BUTTON_UP: {
         const bool down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
         const u8 button = event.gbutton.button;
+        if (save_message.on_screen) {
+            if (down) {
+                AnswerMessage(SaveListButton(button));
+            }
+            return true;
+        }
         if (save_list_active) {
             if (down) {
                 SaveListInput(SaveListButton(button));
@@ -1206,6 +1253,13 @@ extern "C" int bbgpu_save_list_poll(uint32_t pressed) {
     if (!save_list_active) {
         return BBGPU_SAVE_CANCELLED;
     }
+    // The message comes first, and the press that closes it must not choose a save as well.
+    if (save_message.waiting) {
+        AnswerMessage(pressed);
+        pressed = 0;
+    } else if (std::chrono::steady_clock::now() - save_message.closed < std::chrono::milliseconds(500)) {
+        pressed = 0;
+    }
     SaveListInput(pressed);
     return save_result;
 }
@@ -1216,10 +1270,27 @@ extern "C" void bbgpu_save_list_end(void) {
     save_rows.clear();
 }
 
+extern "C" int bbgpu_save_message(const char* title, const char* text, uint32_t code, int load) {
+    std::scoped_lock lock{imgui_mutex};
+    if (!save_message.Store(title, text, code, load != 0, std::chrono::steady_clock::now())) {
+        return 0;
+    }
+    std::printf("Runtime: message for the player: %s\n", title);
+    return 1;
+}
+
+extern "C" int bbgpu_save_message_input(int pressed) {
+    if (pressed && save_message.on_screen) {
+        std::scoped_lock lock{imgui_mutex};
+        AnswerMessage(BBGPU_SAVE_CONFIRM);
+    }
+    return save_message.let_go.exchange(false);
+}
+
 bool Visible() {
     return initialized &&
            (menu_open || quit_prompt || text_entry_active || save_list_active || BbSettings::Get().show_fps ||
-            toast_busy);
+            toast_busy || save_message.waiting);
 }
 
 void NotifyTrophy(int grade, std::string game, std::string name, std::vector<unsigned char> png) {
@@ -1231,7 +1302,7 @@ void NotifyTrophy(int grade, std::string game, std::string name, std::vector<uns
 }
 
 bool CapturesInput() {
-    return menu_open || quit_prompt || text_entry_active || save_list_active;
+    return menu_open || quit_prompt || text_entry_active || save_list_active || save_message.on_screen;
 }
 
 void SetTextEntry(bool active, const std::string& prompt, const std::string& text) {
@@ -1319,7 +1390,9 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     if (quit_prompt && !menu_open) {
         QuitPrompt();
     }
-    if (save_list_active) {
+    if (save_message.waiting) {
+        SaveMessageBox();
+    } else if (save_list_active) {
         SaveListBox();
     }
     TrophyToast();

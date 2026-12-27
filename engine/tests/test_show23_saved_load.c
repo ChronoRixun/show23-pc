@@ -8,6 +8,10 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <zlib.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 
 #define CHECK(condition) do { if (!(condition)) { \
     fprintf(stderr, "Saved load regression, line %d: %s\n", __LINE__, #condition); exit(1); \
@@ -30,6 +34,20 @@ int bbgpu_save_list_begin(const BbGpuSaveRow *rows, uint32_t count, uint32_t sel
     overlay_result = BBGPU_SAVE_PENDING;
     for (unsigned i = 0; i < count; ++i)
         snprintf(row_titles[i], sizeof(row_titles[i]), "%s", rows[i].title);
+    return 1;
+}
+static unsigned messages;
+static uint32_t message_code;
+static int message_load, message_refused;
+static char message_title[128], message_text[400];
+int bbgpu_save_message(const char *title, const char *text, uint32_t code, int load) {
+    CHECK(*text);
+    if (message_refused) return 0;
+    ++messages;
+    message_code = code;
+    message_load = load;
+    snprintf(message_title, sizeof(message_title), "%s", title);
+    snprintf(message_text, sizeof(message_text), "%s", text);
     return 1;
 }
 int bbgpu_save_list_poll(uint32_t pressed) {
@@ -65,11 +83,13 @@ int compat_remove_tree(const char *path) { (void)path; abort(); }
 int compat_errno_from_win32(unsigned long error) { (void)error; abort(); }
 _Thread_local int runtime_ndgi_open;
 int32_t *runtime_errno(void) { abort(); }
-int runtime_file_mount(const char *guest, const char *host) { (void)guest; (void)host; abort(); }
-void runtime_file_watch_saves(RuntimeSaveWatch watch) { (void)watch; }
-void runtime_change_begin(void) { abort(); }
-void runtime_change_end(void) { abort(); }
-int runtime_file_unmount(const char *guest) { (void)guest; abort(); }
+int runtime_file_mount(const char *guest, const char *host) { (void)guest; (void)host; return 0; }
+static RuntimeSaveWatch watch_saves; /* what the file layer would report is said by the test */
+void runtime_file_watch_saves(RuntimeSaveWatch watch) { watch_saves = watch; }
+void runtime_change_begin(void) {}
+void runtime_change_end(void) {}
+static int left_open; /* files still open when the game leaves a save, and not complete */
+int runtime_file_unmount(const char *guest) { (void)guest; return left_open; }
 int runtime_file_gap(const char *guest) { (void)guest; return 0; }
 int64_t runtime_file_close(int fd) { (void)fd; abort(); }
 int64_t runtime_file_open(const char *path, int flags, int mode) {
@@ -169,6 +189,62 @@ static void start(const Items *items, uint32_t type) {
     CHECK(init() == 0 && open_dialog(&dialog) == 0);
 }
 
+/* A message of the game: mode 3 with a type, mode 4 with an error code. Always answered OK/Yes at once, as before there
+ * was a box. Returns how many messages that gave the player. */
+static unsigned game_says(uint32_t mode, uint32_t value) {
+    static uint32_t message[8];
+    message[0] = value;
+    const unsigned before = messages;
+    Dialog dialog = {.size = sizeof(dialog), .mode = mode};
+    dialog.messages[mode == 4 ? 2 : 1] = message;
+    Result response = {0};
+    CHECK(init() == 0 && open_dialog(&dialog) == 0 && status() == FINISHED && result(&response) == 0);
+    CHECK(response.mode == mode && response.result == 0 && response.button == 1);
+    CHECK(term() == 0 && !active);
+    return messages - before;
+}
+/* The game opens a save that can't be read, for reading (1) or for writing (2). */
+static void fail(const char *name, uint32_t mode) {
+    static ABI int32_t (*mount)(const void *, void *);
+    if (!mount) {
+        ABI int32_t (*start_library)(const void *) = (void *)runtime_savedata_resolve("sceSaveDataInitialize");
+        CHECK(start_library(NULL) == 0);
+        mount = (void *)runtime_savedata_resolve("sceSaveDataMount2");
+    }
+    char dir[32] = {0}, path[1024];
+    unsigned char mounted[64];
+    snprintf(dir, sizeof(dir), "%s", name);
+    snprintf(path, sizeof(path), "%s/savedata/1/CUSA35521/%s/SAVE_000.dat", user_dir, name);
+    HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, 0, NULL);
+    CHECK(file != INVALID_HANDLE_VALUE);
+    struct { int32_t user, pad; const char *dir; uint64_t blocks; uint32_t mode; unsigned char reserved[36]; } request = {.user = 1, .dir = dir, .mode = mode};
+    CHECK(sizeof(request) == 64 && mount(&request, mounted) < 0);
+    CloseHandle(file);
+}
+/* The game saves: "events" is what the file layer reports, as in runtime_file.c. Then the game's ending, read in the
+ * program (0xff5ec0): title, picture, dialog; an error from one of them and it never leaves the save. Returns how many
+ * messages came from us, before the game asks for one. */
+static unsigned saves(const char *name, int existing, const int *events, int32_t answer) {
+    ABI int32_t (*mount)(const void *, void *) = (void *)runtime_savedata_resolve("sceSaveDataMount2");
+    ABI int32_t (*set_title)(const void *, uint32_t, const void *, uint64_t) = (void *)runtime_savedata_resolve("sceSaveDataSetParam");
+    ABI int32_t (*set_picture)(const void *, const void *) = (void *)runtime_savedata_resolve("sceSaveDataSaveIcon");
+    ABI int32_t (*leave)(const void *) = (void *)runtime_savedata_resolve("sceSaveDataUmount");
+    char dir[32] = {0}, guest[64];
+    unsigned char mounted[64], title[PARAM_SIZE] = "New title";
+    snprintf(dir, sizeof(dir), "%s", name);
+    struct { int32_t user, pad; const char *dir; uint64_t blocks; uint32_t mode; unsigned char reserved[36]; } request = {.user = 1, .dir = dir, .mode = existing ? 2 : 4};
+    struct { const void *buffer; uint64_t buffer_size, data_size; unsigned char reserved[32]; } picture = {.buffer = "picture", .buffer_size = 7, .data_size = 7};
+    CHECK(sizeof(request) == 64 && mount(&request, mounted) == 0);
+    snprintf(guest, sizeof(guest), "%.16s/SAVE_000.dat", (const char *)mounted);
+    const unsigned before = messages;
+    while (*events) watch_saves(guest, *events++);
+    CHECK(set_title(mounted, 0, title, sizeof(title)) == 0 && set_picture(mounted, &picture) == 0 && close_dialog(NULL) == 0);
+    CHECK(messages == before && leave(mounted) == answer);
+    left_open = 0;
+    CHECK(leave(mounted) < 0 && mount(&request, mounted) == (existing ? 0 : (int32_t)0x809F0007)); /* it is not left open */
+    if (existing) CHECK(leave(mounted) == 0);
+    return messages - before;
+}
 static void release_buttons(void) {
     held = 0;
     CHECK(status() == RUNNING);
@@ -302,6 +378,62 @@ int main(int argc, char **argv) {
     CHECK(!strcmp(row_titles[2], slots[3])); /* Missing payload follows the same fallback. */
     held = BBGPU_SAVE_CANCEL;
     expect_result(1, "untouched", "untouched");
+
+    /* After a failed load or save. */
+    CHECK(!_putenv("BB_LANGUAGE=1"));
+    CHECK(game_says(4, 0x809F000B) == 0); /* the game asks without a failure, too: the list of saves to delete was left */
+    fail(slots[2], 1);
+    CHECK(game_says(4, 0x809F000B) == 1 && message_code == 0x809F000B && message_load && !strcmp(message_title, "A save couldn't be read"));
+    fail(slots[2], 2);
+    CHECK(game_says(4, 0x809F000B) == 1 && !message_load && !strcmp(message_title, "A save couldn't be written"));
+    /* The settings once per start, counted only when the overlay took it. */
+    make_save("SETT1", "Settings");
+    message_refused = 1;
+    fail("SETT1", 1);
+    CHECK(game_says(4, 0x809F000B) == 0);
+    message_refused = 0;
+    for (int i = 0; i < 3; ++i) {
+        fail("SETT1", i < 2 ? 1 : 2); /* the last time for writing */
+        CHECK(game_says(4, 0x809F000B) == (unsigned)(i != 1) && !strcmp(message_title, i < 2 ? "Your settings couldn't be read" : "Your settings were NOT saved"));
+    }
+    CHECK(game_says(3, 8) == 1 && !message_code && !message_load && !strcmp(message_title, "A save couldn't be written"));
+    CHECK(game_says(3, 4) == 1);
+    CHECK(game_says(3, 3) == 0 && game_says(3, 6) == 0); /* replace this save? and damaged: as before */
+    /* "No data" and then an error: a new player, nothing has failed. A box only if something did. */
+    CHECK(game_says(3, 1) == 0 && game_says(4, 0x809F0008) == 0);
+    fail(slots[2], 2);
+    CHECK(game_says(3, 1) == 0 && game_says(4, 0x809F0008) == 1 && !strcmp(message_title, "A save couldn't be written"));
+
+    /* A failed save is told once: by us if the game does not know of it, otherwise when the game asks. */
+    static const int at_closing[] = {SAVE_FILE_FAILED, 0}, writing[] = {SAVE_FILE_NOT_WRITTEN, SAVE_FILE_FAILED, SAVE_FILE_FAILED, 0},
+        opening[] = {SAVE_FILE_HELD, SAVE_FILE_NOT_WRITTEN, SAVE_FILE_FAILED, 0}, good[] = {SAVE_FILE_SAVED, 0},
+        again[] = {SAVE_FILE_FAILED, SAVE_FILE_SAVED, 0}, nothing[] = {0};
+    const int32_t failed = (int32_t)0x809F000B;
+    make_save("CARR1", "Old title");
+    make_save("SETT2", "Settings");
+    CHECK(saves("CARR1", 1, at_closing, failed) == 1 && !message_load && !message_code && !strcmp(message_title, "Your career was NOT saved") && strstr(message_text, "wasn't finished"));
+    CHECK(!strstr(message_text, "still there") && !strstr(message_text, "drive")); /* nothing is promised, and no reason is guessed */
+    CHECK(game_says(4, 0) == 0); /* and nothing is owed */
+    CHECK(saves("CARR1", 1, writing, failed) == 0 && game_says(4, 0) == 1 && game_says(4, 0) == 0);
+    CHECK(!strcmp(message_title, "Your career was NOT saved") && strstr(message_text, "goes on without it"));
+    CHECK(saves("CARR1", 1, opening, failed) == 0 && game_says(4, 0) == 1 && strstr(message_text, "your last save is still there"));
+    CHECK(saves("CARR1", 1, good, 0) == 0 && saves("CARR1", 1, again, 0) == 0 && saves("CARR1", 1, nothing, 0) == 0);
+    CHECK(game_says(4, 0) == 0); /* good also stands for a new save that waits: it is complete */
+    left_open = 1;
+    CHECK(saves("SETT2", 1, nothing, failed) == 1 && !strcmp(message_title, "Your settings were NOT saved"));
+    left_open = 1;
+    CHECK(saves("SETT2", 1, writing, failed) == 0 && game_says(4, 0) == 1);
+    CHECK(saves("MTO1", 0, at_closing, failed) == 1 && !strcmp(message_title, "Your March to October was NOT saved")); /* a new one */
+    CHECK(!_putenv("BB_LANGUAGE=20") && saves("FRAN1", 0, at_closing, failed) == 1 && !strcmp(message_title, "Tu Franchise NO se guard\xC3\xB3"));
+    CHECK(!_putenv("BB_LANGUAGE=1"));
+    /* The list of saves to delete, left without deleting: the game asks, and nothing has failed. */
+    held = 0;
+    start(&items, 3);
+    expect_result(1, "untouched", "untouched");
+    CHECK(game_says(4, 0x809F0008) == 0);
+
+    CHECK(!_putenv("BB_SAVE_BOX=0"));
+    CHECK(game_says(4, 1) == 0 && saves("CARR1", 1, at_closing, failed) == 0);
 
     puts("Saved team labels passed: payload, UTF-8, named title, subtitle, detail, malformed and missing payloads");
     puts("Saved load passed: 3 entries, held input, focus, cancel, close, unavailable UI, single/empty loads and new saves");

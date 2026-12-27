@@ -64,7 +64,7 @@ _Static_assert(sizeof(SearchCond)==64 && sizeof(SearchResult)==56,"dir name sear
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static int initialized;
 static char title_id[16]="UNKNOWN";
-static struct { int used, writable, existing, whole; uint64_t failed[8]; char host[700], meta[700]; } slots[SLOTS]; /* failed: files that could not be written to their end */
+static struct { int used, writable, existing, whole, heard; uint64_t failed[8]; char host[700], meta[700]; } slots[SLOTS]; /* failed: files that could not be written to their end; heard: the game got an error while it wrote */
 static char memory_path[720];
 static uint64_t memory_size;
 static size_t mounts_done, memory_writes;
@@ -271,6 +271,87 @@ static int save_state(const char *host, int set) {
 /* Progress of this game: career, Franchise, March to October. Only kinds for which a run has shown that the game does not
  * write default values after a failed read in the middle of a session; not known yet for PLYF, the Postseason. */
 static const char *const progress_saves[]={"CARR","FRAN","MTO"};
+/* What the player reads when the game asks for an error message, English and Spanish. All that depends on the game is in
+ * this table: the first letters of a save's folder name say what it is, the last row is for every other save.
+ * once: the game reads it again and again; that it can't be read is said once per start. */
+/* "Save your progress": a save can close hours after the start, and whoever just quits then loses those. */
+static const char *const advice_settings[]={
+    "Save your progress if you can, then close the game and start it again in a moment: your settings are still there. Another program is probably using them (a backup or virus scanner).",
+    "Guarda tu progreso si puedes; luego cierra el juego y vuelve a abrirlo en un momento: tus ajustes siguen ahí. Probablemente los está usando otro programa (copia de seguridad o antivirus)."};
+static const char *const advice_save[]={
+    "Save your progress if you can, then close the game and start it again in a moment: your save is still there. Another program is probably using it (a backup or virus scanner).",
+    "Guarda tu progreso si puedes; luego cierra el juego y vuelve a abrirlo en un momento: tu partida sigue ahí. Probablemente la está usando otro programa (copia de seguridad o antivirus)."};
+static const char *const advice_player[]={
+    "Save your progress if you can, then close the game and start it again in a moment: your ballplayer is still there. Until then you may see a different one.",
+    "Guarda tu progreso si puedes; luego cierra el juego y vuelve a abrirlo en un momento: tu jugador sigue ahí. Hasta entonces es posible que veas a otro."};
+static const char *const advice_progress[]={
+    "Don't start a new one. Save your progress if you can, then close the game and start it again in a moment: your save is still there.",
+    "No crees una partida nueva. Guarda tu progreso si puedes; luego cierra el juego y vuelve a abrirlo en un momento: tu partida sigue ahí."};
+static const struct { const char *prefix, *unread[2], *unsaved[2]; const char *const *advice; int once; } notices[]={
+    {"SETT",{"Your settings couldn't be read","No se pudieron leer tus ajustes"},
+            {"Your settings were NOT saved","Tus ajustes NO se guardaron"},advice_settings,1},
+    {"CBP", {"Your ballplayer couldn't be read","No se pudo leer tu jugador"},
+            {"Your ballplayer was NOT saved","Tu jugador NO se guardó"},advice_player,0},
+    {"CARR",{"Your career couldn't be read","No se pudo leer tu carrera"},
+            {"Your career was NOT saved","Tu carrera NO se guardó"},advice_progress,0},
+    {"FRAN",{"Your Franchise couldn't be read","No se pudo leer tu Franchise"},
+            {"Your Franchise was NOT saved","Tu Franchise NO se guardó"},advice_progress,0},
+    {"MTO", {"Your March to October couldn't be read","No se pudo leer tu March to October"},
+            {"Your March to October was NOT saved","Tu March to October NO se guardó"},advice_progress,0},
+    {"AUDIO",{"Your sound settings couldn't be read","No se pudieron leer tus ajustes de sonido"},
+            {"Your sound settings were NOT saved","Tus ajustes de sonido NO se guardaron"},advice_settings,1},
+    {"",    {"A save couldn't be read","No se pudo leer una partida"},
+            {"A save couldn't be written","No se pudo guardar una partida"},advice_save,0},
+};
+static const char *const advice_held[]={
+    "Save again in a moment: your last save is still there. Another program is probably using it (a backup or virus scanner).",
+    "Vuelve a guardar en un momento: lo último que guardaste sigue ahí. Probablemente lo está usando otro programa (copia de seguridad o antivirus)."};
+/* The game is told that the drive is full, and goes on. No promise about the old save: without safe saving it is emptied. */
+static const char *const advice_full[]={
+    "This save wasn't written, and the game goes on without it. Check that your drive isn't full, then save again. Don't close the game until a save has worked.",
+    "No se pudo guardar y el juego sigue sin guardar. Comprueba que el disco no esté lleno y vuelve a guardar. No cierres el juego hasta que se haya guardado."};
+/* It failed only when it was closed (save_umount). The reason is not known here: held, taken away, or a failing drive. */
+static const char *const advice_lost[]={
+    "This save wasn't finished. Save again in a moment, and don't close the game until a save has worked.",
+    "No se completó el guardado. Vuelve a guardar en un momento y no cierres el juego hasta que se haya guardado."};
+/* The game writes over progress that could not be read earlier: what is being played now is in no file yet. */
+static const char *const advice_over[]={
+    "Your older save is still there. If you can, save as a new one before you close the game.",
+    "Tu partida anterior sigue ahí. Si puedes, guarda como partida nueva antes de cerrar el juego."};
+enum { FAILED_LOAD=1, FAILED_CLOSED, FAILED_HELD, FAILED_WRITE }; /* CLOSED: the game wants to write to a closed save */
+static struct { size_t kind; int what; } last_failure;
+static size_t kind_of(const char *name) {
+    size_t kind=0;
+    while (strncmp(name,notices[kind].prefix,strlen(notices[kind].prefix))) ++kind; /* ends at "" */
+    return kind;
+}
+static void note_failure(const char *name, int what) {
+    const size_t kind=kind_of(name);
+    pthread_mutex_lock(&given_up_lock);
+    last_failure.kind=kind; last_failure.what=what;
+    pthread_mutex_unlock(&given_up_lock);
+}
+static int spanish(void) {
+    const char *v=getenv("BB_LANGUAGE");
+    return v && (!strcmp(v,"3") || !strcmp(v,"20"));
+}
+int runtime_savedata_failure(int no_space, const char **title, const char **text, int **once) {
+    static int shown[sizeof(notices)/sizeof(*notices)];
+    pthread_mutex_lock(&given_up_lock);
+    size_t kind=last_failure.kind; int what=last_failure.what;
+    last_failure.what=0;
+    pthread_mutex_unlock(&given_up_lock);
+    if (no_space) { /* a failed load is not what the game means */
+        if (what<FAILED_CLOSED) kind=sizeof(notices)/sizeof(*notices)-1;
+        what=FAILED_WRITE;
+    }
+    if (!what) return -1;
+    *title=(what==FAILED_LOAD ? notices[kind].unread : notices[kind].unsaved)[spanish()];
+    *text=(what==FAILED_WRITE ? advice_full : what==FAILED_HELD ? advice_held :
+           what==FAILED_CLOSED && notices[kind].advice==advice_progress ? advice_over : notices[kind].advice)[spanish()];
+    *once=what==FAILED_LOAD && notices[kind].once ? &shown[kind] : NULL;
+    return what==FAILED_LOAD;
+}
 /* One that was fine earlier in this session: progress the game has loaded stays open, or it could not be saved any more.
  * Everything else closes: the game reads it again and again and has default values. */
 static int32_t save_not_read(const char *host, int reading) {
@@ -278,8 +359,13 @@ static int32_t save_not_read(const char *host, int reading) {
     int progress=0;
     for (size_t i=0;i<sizeof(progress_saves)/sizeof(*progress_saves);++i) progress|=!strncmp(name,progress_saves[i],strlen(progress_saves[i]));
     const int state=save_state(host,-1);
-    if ((state==SAVE_GOOD || state==SAVE_MISSED) && (progress || !reading)) { save_state(host,SAVE_MISSED); return ERR_INTERNAL; }
+    if ((state==SAVE_GOOD || state==SAVE_MISSED) && (progress || !reading)) {
+        save_state(host,SAVE_MISSED);
+        note_failure(name,reading ? FAILED_LOAD : FAILED_HELD);
+        return ERR_INTERNAL;
+    }
     if (save_state(host,SAVE_CLOSED)!=SAVE_CLOSED) printf("Runtime: save data '%s' stays closed until the next start\n",name);
+    note_failure(name,reading ? FAILED_LOAD : FAILED_CLOSED);
     return ERR_INTERNAL;
 }
 static int32_t mount_now(int32_t user, const char *title, const DirName *dir, uint32_t mode, MountResult *result) {
@@ -302,6 +388,7 @@ static int32_t mount_now(int32_t user, const char *title, const DirName *dir, ui
     if (!(mode & (MODE_CREATE|MODE_CREATE2)) && !exists) return ERR_NOT_FOUND;
     if (exists && save_state(host,-1)==SAVE_CLOSED) {
         printf("Runtime: save data '%s' could not be read before and stays closed until the next start\n",dir->data);
+        note_failure(dir->data,(mode & MODE_RDONLY) ? FAILED_LOAD : FAILED_CLOSED);
         return ERR_INTERNAL;
     }
     const int held=exists ? content_unreadable(host) : 0;
@@ -326,14 +413,16 @@ static int32_t mount_now(int32_t user, const char *title, const DirName *dir, ui
     /* The mount point must exist in the file layer before the game is told it is mounted. */
     if (runtime_file_mount(point,host)) { pthread_mutex_unlock(&lock); return ERR_MOUNT_FULL; }
     if (!exists && (make_dirs(host) || make_dirs(meta))) {
-        runtime_file_unmount(point); pthread_mutex_unlock(&lock); return ERR_INTERNAL;
+        runtime_file_unmount(point); pthread_mutex_unlock(&lock);
+        note_failure(dir->data,FAILED_WRITE);
+        return ERR_INTERNAL;
     }
     if (!exists) { Param empty={0}; write_param(meta,&empty); }
     else if (!(mode & MODE_RDONLY)) make_dirs(meta); /* copied by hand without its second folder: title and picture need it */
     slots[slot].used=1;
     slots[slot].writable=!(mode & MODE_RDONLY);
     slots[slot].existing=exists;
-    slots[slot].whole=0;
+    slots[slot].whole=slots[slot].heard=0;
     memset(slots[slot].failed,0,sizeof(slots[slot].failed));
     snprintf(slots[slot].host,sizeof(slots[slot].host),"%s",host);
     snprintf(slots[slot].meta,sizeof(slots[slot].meta),"%s",meta);
@@ -384,15 +473,29 @@ static int save_file_told(const char *guest, int what) {
     if (n>=sizeof(point)) return 0;
     memcpy(point,guest,n);
     pthread_mutex_lock(&lock);
-    int slot=slot_of((const MountPoint *)point);
+    int slot=slot_of((const MountPoint *)point), heard=0;
     if (slot>=0) snprintf(host,sizeof(host),"%s",slots[slot].host);
+    if (slot>=0 && (what==SAVE_FILE_HELD || what==SAVE_FILE_NOT_WRITTEN)) { heard=slots[slot].heard; slots[slot].heard=1; }
     if (slot>=0 && (what==SAVE_FILE_FAILED || what==SAVE_FILE_SAVED)) note_written(slots[slot].failed,guest,what==SAVE_FILE_FAILED);
     /* 1: the game has had a file of it from beginning to end, or has written one; -1: something failed, whatever else went
      * well. One file stands for the whole save: these games keep everything in SAVE_000.dat. */
-    if (slot>=0 && what!=SAVE_FILE_ASK) slots[slot].whole=what==SAVE_FILE_NOT_READ || what==SAVE_FILE_FAILED || slots[slot].whole<0 ? -1 : 1;
+    if (slot>=0 && what!=SAVE_FILE_ASK) slots[slot].whole=what<=SAVE_FILE_FAILED || slots[slot].whole<0 ? -1 : 1;
     pthread_mutex_unlock(&lock);
     if (slot<0 || what>=SAVE_FILE_FAILED) return 0;
-    if (what==SAVE_FILE_ASK) return save_state(host,-1)==SAVE_CLOSED;
+    const char *name=strrchr(host,'/')+1;
+    if (what==SAVE_FILE_ASK) {
+        const int closed=save_state(host,-1)==SAVE_CLOSED;
+        pthread_mutex_lock(&given_up_lock);
+        const int known=last_failure.what==FAILED_LOAD && last_failure.kind==kind_of(name); /* it may only want to read the file again */
+        pthread_mutex_unlock(&given_up_lock);
+        if (closed && !known) note_failure(name,FAILED_CLOSED);
+        return closed;
+    }
+    if (what==SAVE_FILE_HELD) { note_failure(name,FAILED_HELD); return 0; }
+    if (what==SAVE_FILE_NOT_WRITTEN) { /* unless the reason has been noted already: held, or closed */
+        if (!heard && save_state(host,-1)!=SAVE_CLOSED) note_failure(name,FAILED_WRITE);
+        return 0;
+    }
     printf("Runtime: %s could NOT be read\n",guest);
     save_not_read(host,1);
     return 0;
@@ -400,23 +503,29 @@ static int save_file_told(const char *guest, int what) {
 static ABI int32_t save_umount(const MountPoint *point) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     pthread_mutex_lock(&lock);
-    int slot=slot_of(point), failed=0;
+    int slot=slot_of(point), failed=0, lost=0;
+    size_t kind=0;
     if (slot>=0) {
         if (slots[slot].writable) runtime_change_end();
         if (runtime_file_gap(point->data)) { save_not_read(slots[slot].host,1); slots[slot].whole=-1; }
         failed=runtime_file_unmount(point->data); slots[slot].used=slots[slot].writable=0;
         for (int i=0;i<8;++i) failed|=slots[slot].failed[i]!=0;
+        lost=failed && !slots[slot].heard; /* after an error while it writes the game asks for a message itself (show_message) */
+        kind=kind_of(strrchr(slots[slot].host,'/')+1);
         if (save_state(slots[slot].host,-1)==SAVE_NEW) save_state(slots[slot].host,SAVE_GOOD); /* opened and closed without a failed read */
         /* Missed once, but whole again since: what the game writes now is the player's own again. */
         if (save_state(slots[slot].host,-1)==SAVE_MISSED && slots[slot].whole>0) save_state(slots[slot].host,SAVE_GOOD);
     }
     pthread_mutex_unlock(&lock);
-    /* A file that failed when it was closed, or that was never closed. True, but it helps nobody yet: Show 23 looks neither
+    /* A file that failed when it was closed, or that was never closed. True, but it helps nobody: Show 23 looks neither
      * at what close() says nor at this (0xff54b9: "done" is written right behind the call). Only a message of our own can
      * tell the player. Nothing is mounted any more all the same. */
+    if (lost) runtime_savedata_lost(notices[kind].unsaved[spanish()],advice_lost[spanish()]);
     return slot<0 ? ERR_NOT_FOUND : failed ? ERR_INTERNAL : 0;
 }
-/* The game gives a failed save its new title and picture all the same: old content would look like the newest save. */
+/* The game gives a failed save its new title and picture all the same: old content would look like the newest save. Both
+ * answer 0 then: after an error from either (0xff5fd5, 0xff5fe9), or from closing the dialog (0xff6008), the game never
+ * leaves the save, and every later one of this name fails. */
 static int keeps_title(int slot) {
     uint64_t any=0;
     for (int i=0;i<8;++i) any|=slots[slot].failed[i];
@@ -684,6 +793,7 @@ static ABI int32_t save_search(const SearchCond *cond, SearchResult *result) {
         pthread_mutex_lock(&given_up_lock);
         search_failed=1;
         pthread_mutex_unlock(&given_up_lock);
+        note_failure("",FAILED_LOAD); /* one message for all: it is not known which saves the player has */
         return ERR_INTERNAL;
     }
     Entry *entries=found.entries; size_t count=found.count;

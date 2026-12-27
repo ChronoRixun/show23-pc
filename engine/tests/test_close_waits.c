@@ -8,6 +8,7 @@
     fprintf(stderr, "Closing regression, line %d: %s\n", __LINE__, #condition); exit(1); \
 } } while (0)
 
+void runtime_savedata_lost(const char *title, const char *text) { (void)title; (void)text; abort(); } /* nothing fails at closing here */
 int32_t *runtime_errno(void) { static int32_t error; return &error; }
 int32_t runtime_guest_errno(int error) { return error; }
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *name) {

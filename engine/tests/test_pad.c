@@ -7,6 +7,12 @@ static int capture;
 static int rumble_calls;
 static uint16_t rumble_low, rumble_high;
 int bbgpu_overlay_captures_input(void) { return capture; }
+static int message; /* a message about a save is on the screen: it captures the input, and a press closes it */
+int bbgpu_save_message_input(int pressed) {
+    if (!message || !pressed) return 0;
+    message=capture=0;
+    return 1;
+}
 void bbgpu_mouse_configure(int look) { (void)look; }
 int bbgpu_mouse_sample(float *dx, float *dy, uint32_t *buttons, int *wheel) {
     *dx=*dy=0; *buttons=0; *wheel=0;
@@ -72,6 +78,23 @@ int main(void) {
     assert(pad_read_state(1,&data)==0 && data.touch_count==1 && data.touches[0].x==1440);
     inject(path,"");
     assert(pad_read_state(1,&data)==0 && data.buttons==0 && data.touch_count==0);
+
+    /* A message comes up while Cross is held: that press does not close it. The next one does, and the game gets neither. */
+    inject(path,"cross");
+    assert(pad_read_state(1,&data)==0 && data.buttons==BTN_CROSS);
+    message=capture=1;
+    assert(pad_read_state(1,&data)==0 && data.buttons==0 && message);
+    inject(path,"");
+    assert(pad_read_state(1,&data)==0 && data.buttons==0 && message);
+    inject(path,"cross lx=0");
+    assert(pad_read_state(1,&data)==0 && data.buttons==0 && !message);
+    assert(pad_read_state(1,&data)==0 && data.buttons==0);
+    inject(path,"");
+    assert(pad_read_state(1,&data)==0 && data.buttons==0);
+    inject(path,"circle");
+    assert(pad_read_state(1,&data)==0 && data.buttons==BTN_CIRCLE); /* let go in between: the game's again */
+    inject(path,"");
+    assert(pad_read_state(1,&data)==0 && data.buttons==0);
 
     SDL_VirtualJoystickTouchpadDesc touch={.nfingers=2};
     SDL_VirtualJoystickDesc desc;

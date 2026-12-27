@@ -123,6 +123,19 @@ static int bad, damage, old_way;
     fprintf(stderr, "Save replacement test can't run, line %d: %s\n", __LINE__, #condition); exit(2); \
 } } while (0)
 
+/* The message the engine raises itself. No lock may be held then: the drawing side could need it. */
+static int boxes;
+void runtime_savedata_lost(const char *title, const char *text) {
+    pthread_mutex_t *const locks[] = {&save_lock, &given_up_lock, &lock};
+    for (int i = 0; i < 3; ++i) {
+        const int busy = pthread_mutex_trylock(locks[i]);
+        CHECK(!busy);
+        if (!busy) pthread_mutex_unlock(locks[i]);
+    }
+    CHECK(*title && *text);
+    ++boxes;
+}
+
 enum { PART = 1000, PARTS = 4 };
 static const char *const FIRST_FILE = "SAVE_000.dat";
 static const char *program, *folder;
@@ -231,12 +244,16 @@ static void game_ends(const MountResult *mounted, const char *title) {
 /* 0 if the game was told that everything went well. */
 static int64_t game_saves(const char *save, char letter, const char *title) {
     MountResult mounted;
+    const int before = boxes;
     const int32_t error = mount_save(save, MODE_CREATE2, &mounted);
     if (error) return error;
     const int64_t fd = game_opens(&mounted, FIRST_FILE), result = fd < 0 ? fd : game_writes(fd, letter, PARTS);
     if (fd >= 0) runtime_file_close((int)fd);
     game_ends(&mounted, title);
     CHECK((save_told != 0) == (result != 0 || fails_at_end)); /* what the unmount answers, never more and never less */
+    /* One box if the save failed and the game got no error, none otherwise: then it asks itself. A write that took only a
+     * part (result > 0) is no error for the game. */
+    CHECK(boxes - before == (save_told && result >= 0));
     return result;
 }
 static int opens_for_reading(const char *save) {
@@ -363,12 +380,14 @@ static void left_open(void) {
         MountResult mounted;
         NEED(!mount_save(save, 2, &mounted));
         const int64_t fd = game_opens(&mounted, FIRST_FILE);
+        const int told_before = boxes;
         if (failing) set_fault(EACCES, 0, 1, 1000000);
         CHECK(game_writes(fd, 'b', 2) == (failing ? -ENOSPC : 0));
         set_fault(0, 0, 0, 0);
         if (failing) game_ends(&mounted, "second");
         else save_told = save_umount(&mounted.point);
         CHECK(save_told == ERR_INTERNAL); /* what is still open is not whole: the old one stays */
+        CHECK(boxes - told_before == !failing); /* after the failed write the game asks itself */
         WHOLE(is(save, 'a', "first"));
         CHECK(!left(save, ".new"));
         CHECK(runtime_file_lseek((int)fd, 0, 0) == -EBADF && runtime_file_write((int)fd, "x", 1) == -EBADF);
@@ -832,8 +851,9 @@ static void new_one_held(void) {
         CHECK(holds("CPLY01", FIRST_FILE, old_free ? 'd' : 'c'));
         let_go(held);
         CHECK(old_free || holds("CPLY01", NEW_FILE, 'd')); /* a finished save is never thrown away */
+        const int told_before = boxes;
         game_ends(&mounted, old_free ? "fourth" : "lost");
-        CHECK(save_told == (old_free ? 0 : ERR_INTERNAL));
+        CHECK(save_told == (old_free ? 0 : ERR_INTERNAL) && boxes - told_before == !old_free);
         CHECK(is("CPLY01", old_free ? 'd' : 'c', old_free ? "fourth" : "third") && !left("CPLY01", ".ready"));
     }
 }

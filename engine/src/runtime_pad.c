@@ -1127,9 +1127,14 @@ uint32_t runtime_pad_savedata_buttons(void) {
 
 static void sample(PadData *d) {
     sample_host(d);
+    /* Scripted presses answer the message about a save like a controller's, and the game does not get them either. */
+    read_inject();
+    static uint32_t script_down;
+    const uint32_t down=injected.buttons & (BTN_CROSS|BTN_CIRCLE), pressed=down & ~script_down;
+    script_down=down;
+    if (bbgpu_save_message_input(pressed!=0)) hold_after_capture=1;
     if (bbgpu_overlay_captures_input()) { hold_after_capture=1; return; }
     record_sample(d);
-    read_inject();
     /* scripted mouse motion (mx= my=) goes where the player's mouse would */
     static uint64_t mouse_inject_us;
     const uint64_t inject_now=now_us();

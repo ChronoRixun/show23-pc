@@ -256,7 +256,7 @@ static ABI int32_t profile_open_a(const void *p) { (void)p; return dialog_open(3
  * userMsgParam, sysMsgParam, errorCodeParam, progressBarParam, userData, optionParam. */
 enum { SAVE_LIST=1, SAVE_USER_MSG=2, SAVE_SYSTEM_MSG=3, SAVE_ERROR_CODE=4, SAVE_PROGRESS_BAR=5 };
 static struct {
-    uint32_t mode;
+    uint32_t mode, kind;
     int waits, pick;
     void *user_data;
     char dir[32];
@@ -354,6 +354,34 @@ static void save_list(const unsigned char *param) {
            save_dialog.pick<0 ? "nothing to choose, cancelled" : save_dialog.pick ? "chose " : "new save data",
            save_dialog.pick>0 ? save_dialog.dir : "");
 }
+/* once: where to note that it was shown, if once per start is enough. BB_SAVE_BOX=0 (test runs): only in the log. */
+static void tell_player(const char *title, const char *text, uint32_t code, int load, int *once) {
+    const char *box=getenv("BB_SAVE_BOX"), *why=NULL;
+    if (box && !strcmp(box,"0")) why="BB_SAVE_BOX=0";
+    else if ((once && *once) || !bbgpu_save_message(title,text,code,load)) why="there already, or shown before";
+    else if (once) *once=1;
+    if (why) printf("Runtime: message for the player: %s (%s)\n",title,why);
+}
+/* After every failed load or save the game asks for an error message (mode 4), or says that there is no space (mode 3). It
+ * gets its answer at once: while it waits it often draws nothing, so nobody would see a message it waits for.
+ * It asks for it without a failure, too: when there is no save yet, and when the player leaves the list of saves to delete.
+ * So the player hears only of a failure that was noticed here. */
+static void show_message(uint32_t mode, uint32_t code) {
+    const char *title, *text;
+    int *once;
+    const int load=runtime_savedata_failure(mode==SAVE_SYSTEM_MSG,&title,&text,&once);
+    if (load<0) {
+        printf("Runtime: SaveDataDialog mode %u, error 0x%08x: no failure noticed, answered OK\n",mode,code);
+        return;
+    }
+    printf("Runtime: SaveDataDialog mode %u, error 0x%08x: answered OK/Yes\n",mode,code);
+    tell_player(title,text,code,load>0,once);
+}
+/* The one failure it does not ask about: a save that fails when it is closed. */
+void runtime_savedata_lost(const char *title, const char *text) {
+    puts("Runtime: a save failed when the game closed it, and the game does not know");
+    tell_player(title,text,0,0,NULL);
+}
 static ABI int32_t save_init(void) { return dialog_init(2); }
 static ABI int32_t save_term(void) {
     close_load_list();
@@ -370,10 +398,15 @@ static ABI int32_t save_open(const unsigned char *param) {
     if (mode==SAVE_USER_MSG && user_msg) memcpy(&buttons,user_msg,4);   /* OK, YESNO, NONE, OKCANCEL */
     if (mode==SAVE_SYSTEM_MSG && sys_msg) memcpy(&kind,sys_msg,4);      /* NODATA, CONFIRM, OVERWRITE, ... PROGRESS=5 */
     close_load_list();
-    save_dialog.mode=mode; save_dialog.user_data=user_data;
+    save_dialog.mode=mode; save_dialog.kind=kind; save_dialog.user_data=user_data;
     save_dialog.waits=mode==SAVE_PROGRESS_BAR || (mode==SAVE_USER_MSG && buttons==2) || (mode==SAVE_SYSTEM_MSG && kind==5);
     if (mode==SAVE_LIST) save_list(param);
-    else printf("Runtime: SaveDataDialog mode %u (message type %u)%s\n",mode,mode==SAVE_SYSTEM_MSG ? kind : buttons,
+    else if (mode==SAVE_ERROR_CODE || (mode==SAVE_SYSTEM_MSG && (kind==4 || kind==8))) { /* 4 no space, 8 no space, continue? */
+        const unsigned char *error; uint32_t code=0;
+        memcpy(&error,param+96,8);
+        if (mode==SAVE_ERROR_CODE && error) memcpy(&code,error,4);
+        show_message(mode,code);
+    } else printf("Runtime: SaveDataDialog mode %u (message type %u)%s\n",mode,mode==SAVE_SYSTEM_MSG ? kind : buttons,
            save_dialog.waits ? ": shown until the game closes it" : ": answered OK/Yes");
     dialogs[2].status=2; /* RUNNING */
     return 0;
