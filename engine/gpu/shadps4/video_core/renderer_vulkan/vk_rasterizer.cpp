@@ -7,8 +7,10 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include "core/libraries/videoout/driver.h"
 #include <xxhash.h>
+#include "video_core/renderer_vulkan/bb_mapped_window.h"
 #include "video_core/renderer_vulkan/ui_composition.h"
 #include "bbport_toggles.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
@@ -4185,6 +4187,7 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
             const bool table_ok =
                 vsharp.base_address != 0 && memory->IsValidGpuMapping(table, stride * held);
             u32 bound = 0;
+            MappedWindow mapped;
             for (u32 entry = 0; entry < count; ++entry) {
                 AmdGpu::Image entry_sharp{};
                 bool valid = false;
@@ -4210,9 +4213,17 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
                 }
                 // The whole texture must be mapped and of a plausible size: a stale entry can
                 // look valid and span unmapped memory (an upload from it lost the device).
+                // IsValidGpuMapping only looks at the 40 bits of an address: entries at 0x100 or
+                // 0x3f80000000 (a float 1.0) passed it and became images nothing is behind.
                 auto& desc = image_desc_storage.emplace_back(entry_sharp, image_desc);
-                if (!desc.info.Plausible() ||
-                    !memory->IsValidGpuMapping(desc.info.guest_address, desc.info.guest_size)) {
+                const bool plausible = desc.info.Plausible();
+                const bool in_memory =
+                    plausible && mapped.Holds(desc.info.guest_address, desc.info.guest_size,
+                                              [this](VAddr address) { return MappedAround(address); });
+                if (plausible && !in_memory) {
+                    ReportUnmappedEntry(desc.info);
+                }
+                if (!in_memory) {
                     image_bindings.emplace_back(VideoCore::ImageId{}, &desc);
                     image_binding_entries.push_back(nullptr);
                     binding_proxy_ok.push_back(false);
@@ -4259,18 +4270,23 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
             // bbport diagnosis (BB_WARN_NULL_TEXTURE=1): which shader binds a null texture.
             static const bool warn_null = std::getenv("BB_WARN_NULL_TEXTURE") != nullptr;
             if (warn_null) {
-                static std::atomic<u32> reports{0};
-                if (reports.fetch_add(1, std::memory_order_relaxed) < 200) {
+                static std::atomic<u32> reports{0}, written_reports{0};
+                if (image_desc.is_written
+                        ? written_reports.fetch_add(1, std::memory_order_relaxed) < 40
+                        : reports.fetch_add(1, std::memory_order_relaxed) < 200) {
                     u32 raw[8];
                     std::memcpy(raw, &tsharp, sizeof(raw));
                     LOG_WARNING(Render_Vulkan,
-                                "Null texture: shader {:016x} image {} sharp {:08x} {:08x} {:08x} "
+                                "Null texture{}: shader {:016x} image {} sharp {:08x} {:08x} {:08x} "
                                 "{:08x} {:08x} {:08x} {:08x} {:08x}",
+                                image_desc.is_written ? " (the shader writes to it)" : "",
                                 stage.pgm_hash, image_index, raw[0], raw[1], raw[2], raw[3],
                                 raw[4], raw[5], raw[6], raw[7]);
                 }
             }
-            image_bindings.emplace_back(VideoCore::ImageId{}, &image_desc_storage.emplace_back());
+            image_bindings.emplace_back(
+                VideoCore::ImageId{},
+                &image_desc_storage.emplace_back(VideoCore::TextureCache::ImageDesc::Empty(image_desc)));
             image_binding_entries.push_back(nullptr);
             binding_proxy_ok.push_back(false);
             image_descriptor_array_sizes.push_back(1);
@@ -4284,7 +4300,9 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
                         "data_format={}, num_format={}",
                         tsharp.Address(), tsharp.pitch, tsharp.width, static_cast<u32>(data_fmt),
                         static_cast<u32>(num_fmt));
-            image_bindings.emplace_back(VideoCore::ImageId{}, &image_desc_storage.emplace_back());
+            image_bindings.emplace_back(
+                VideoCore::ImageId{},
+                &image_desc_storage.emplace_back(VideoCore::TextureCache::ImageDesc::Empty(image_desc)));
             image_binding_entries.push_back(nullptr);
             binding_proxy_ok.push_back(false);
             image_descriptor_array_sizes.push_back(1);
@@ -4310,7 +4328,9 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
         // where the image is looked up.
         if (desc_entry.implausible) {
             RejectTexture(tsharp.Address(), desc_entry.desc.info, "implausible size");
-            image_bindings.emplace_back(VideoCore::ImageId{}, &image_desc_storage.emplace_back());
+            image_bindings.emplace_back(
+                VideoCore::ImageId{},
+                &image_desc_storage.emplace_back(VideoCore::TextureCache::ImageDesc::Empty(image_desc)));
             image_binding_entries.push_back(nullptr);
             binding_proxy_ok.push_back(false);
             image_descriptor_array_sizes.push_back(1);
@@ -5285,10 +5305,37 @@ bool Rasterizer::IsMapped(VAddr addr, u64 size) {
     return boost::icl::contains(mapped_ranges, range);
 }
 
+std::pair<VAddr, VAddr> Rasterizer::MappedAround(VAddr addr) {
+    Common::RecursiveSharedLock lock{mapped_ranges_mutex};
+    return RangeAround(mapped_ranges, addr);
+}
+
+void Rasterizer::ReportUnmappedEntry(const VideoCore::ImageInfo& info) {
+    static std::mutex mutex;
+    static std::set<std::pair<VAddr, u32>> seen;
+    std::scoped_lock lk{mutex};
+    if (seen.size() >= 64 || !seen.emplace(info.guest_address, info.guest_size).second) {
+        return;
+    }
+    const VAddr high = MappedAround(info.guest_address).second;
+    bool before;
+    {
+        Common::RecursiveSharedLock lock{mapped_ranges_mutex};
+        before = boost::icl::contains(ever_mapped_ranges,
+                                      decltype(mapped_ranges)::interval_type::right_open(
+                                          info.guest_address, info.guest_address + info.guest_size));
+    }
+    std::printf("Texture table: %ux%u with %u layers at 0x%llx (%u bytes) left out, its memory is %s\n",
+                info.size.width, info.size.height, info.resources.layers,
+                static_cast<unsigned long long>(info.guest_address), info.guest_size,
+                before ? "no longer mapped" : high != 0 ? "only partly mapped" : "not mapped");
+}
+
 void Rasterizer::MapMemory(VAddr addr, u64 size) {
     {
         std::scoped_lock lock{mapped_ranges_mutex};
         mapped_ranges += decltype(mapped_ranges)::interval_type::right_open(addr, addr + size);
+        ever_mapped_ranges += decltype(mapped_ranges)::interval_type::right_open(addr, addr + size);
     }
 }
 
