@@ -534,7 +534,17 @@ void red_zone_fault_handled(uint64_t rip) {
     }
     if (low==unprotected_count || offset<unprotected[low].start) return;
     const uint64_t n=__atomic_add_fetch(&unprotected_faults,1,__ATOMIC_RELAXED);
-    if (n<=50 || n==100 || n==1000 || n==10000)
+    /* Each place once, however late it comes: one that comes often must not hide another. Two
+     * threads at once may print a place twice. */
+    static uint64_t places[64];
+    size_t i=0;
+    while (i<64) {
+        uint64_t known=0;
+        if (__atomic_compare_exchange_n(&places[i],&known,offset+1,0,__ATOMIC_RELAXED,__ATOMIC_RELAXED)) break;
+        if (known==offset+1) { i=65; break; }
+        ++i;
+    }
+    if (i<64 || n==100 || n==1000 || n==10000)
         printf("Red zone: guest page fault %" PRIu64 " at guest offset %#" PRIx64 ", in a function that keeps data "
                "below rsp, at %s (not rewritten): its data may be lost\n",n,offset,unprotected[low].why);
 }
