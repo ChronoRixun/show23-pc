@@ -12453,10 +12453,13 @@ def shop_shelf(product_id=0):
     return ET.tostring(response, encoding='unicode')
 
 
+PACK_CONTENT_ROWS = 80      # in one answer: the largest one the game is known to take has 148 KB, a card has 1.6
+
+
 def shop_owned_packs(shop):
     response = ET.Element('response')
     items = ET.SubElement(response, 'items')
-    descriptions = {}
+    descriptions, contents, room = {}, {}, PACK_CONTENT_ROWS
     choices = choice_pack_products()
     for item_id, product_id in shop.get('owned_packs', {}).items():
         choice = choices.get(product_id)
@@ -12464,12 +12467,21 @@ def shop_owned_packs(shop):
             texture = choice['texture'] if choice['texture'] in shop_pack_art(UPDATE_DIR)['names'] else 'PACK_THESHOW'
             if product_id not in descriptions:
                 descriptions[product_id] = reward_choice_description(choice)
+                rows = [affinity_inventory_face(card) if card.get('inventory_kind') else program_card_item(card, 1)
+                        for card in program_choice_preview(product_id)]
+                contents[product_id] = [row for row in rows if row is not None]
             item = mini_node(items, 'item', id=item_id, item_id=item_id, type_id=6, quantity=1,
                              rarity_id=RARITY_ID['Diamond'], anim_index=0, item_draft_pack_id=item_id,
                              name=choice['name'], texture_name=texture, description=descriptions[product_id],
                              odds_valid=0, no_sell=1, quantity_tab_index=0, is_live_set=0, captain=0,
                              captained=0, has_rank_change=0, in_squad=0, set_name='')
-            ET.SubElement(item, 'item_exclusives')
+            # "Choice Pack Contents" (Triangle on the pack) lists these; the page asks for nothing else.
+            exclusives = ET.SubElement(item, 'item_exclusives')
+            if len(contents[product_id]) <= room:       # otherwise this pack lists nothing, as all did before
+                room -= len(contents[product_id])
+                for row in contents[product_id]:
+                    row.tag = 'item_exclusive'
+                    exclusives.append(row)
             continue
         pack = SHOP_PACKS.get(product_id)
         if pack is None:
