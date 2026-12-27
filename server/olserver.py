@@ -4129,6 +4129,21 @@ def apply_casual_xp(state, receipt, amount, *, mission_xp=0):
         grant_program_tiers(state, tickets, effective_season_path())
 
 
+def note_client_missions(name, params):
+    """What the game has earned at a Reward Gate of March to October, as mission ids. It names them with several requests
+    (0xec90f0, 0xbfbd30, 0xb33d70) and drops them after any reply, so they are written down before the reply is made.
+    Not paid yet: what an id is worth is not known."""
+    query = params_of(params) if 'client_mission_ids' in str(params) else None
+    ids = str(query.get('client_mission_ids') or '').strip() if isinstance(query, dict) else ''
+    if ids:
+        state = load_state()
+        claims = state.setdefault('client_mission_claims', [])
+        claims.append({'time': int(time.time()), 'request': name, 'client_mission_ids': ids[:4000]})
+        del claims[:-500]
+        save_state(state)
+    return ids
+
+
 def view_post_game(params, *, event_match_id=None):
     # 0xbfbd30 reads generic rewards separately from the dedicated XP tier widgets.
     state = load_state()
@@ -16423,6 +16438,7 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 stat_diagnostics = []
                 diagnostic_token = GAME_STAT_DIAGNOSTICS.set(stat_diagnostics)
                 try:
+                    note_client_missions(req['name'], req['params'])
                     friend_reply = None
                     if (not game_control[0] and req['name'] in ('player.get_friend_list', 'player.mlbts_get_friend_list')
                             and (h2h := head_to_head()) is not None):
