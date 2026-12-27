@@ -25,7 +25,7 @@ class GateClaimTests(unittest.TestCase):
     def test_written_with_the_name_of_the_request(self):
         self.assertEqual(server.note_client_missions('mlb_game.view_post_game2', '{"client_mission_ids":"4101,4102"}'), '4101,4102')
         server.note_client_missions('inventory.check_for_rewards', '{"client_mission_ids":4103}')
-        self.assertEqual([(c['request'], c['ids']) for c in self.claims()],
+        self.assertEqual([(c['request'], c['client_mission_ids']) for c in self.claims()],
                          [('mlb_game.view_post_game2', '4101,4102'), ('inventory.check_for_rewards', '4103')])
 
     def test_nothing_earned_changes_nothing(self):
@@ -37,7 +37,7 @@ class GateClaimTests(unittest.TestCase):
     def test_the_list_does_not_grow_for_ever(self):
         for n in range(505):
             server.note_client_missions('x', json.dumps({'client_mission_ids': str(n)}))
-        self.assertEqual((len(self.claims()), self.claims()[-1]['ids']), (500, '504'))
+        self.assertEqual((len(self.claims()), self.claims()[-1]['client_mission_ids']), (500, '504'))
 
     def test_over_the_wire_before_the_reply(self):
         """The request goes through the server's own connection; when the reply is there, the claim is on disk."""
@@ -53,7 +53,7 @@ class GateClaimTests(unittest.TestCase):
                         writer.write(server.chunk(server.frame('olServiceRequest', body)))
                         await writer.drain()
                         await asyncio.wait_for(server.read_chunk(reader), 5)
-                        self.assertEqual(self.claims()[-1]['ids'], f'41{number}', name)
+                        self.assertEqual(self.claims()[-1]['client_mission_ids'], f'41{number}', name)
                         self.assertEqual(len(self.claims()), number)
                 finally:
                     writer.close()

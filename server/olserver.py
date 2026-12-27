@@ -4138,7 +4138,7 @@ def note_client_missions(name, params):
     if ids:
         state = load_state()
         claims = state.setdefault('client_mission_claims', [])
-        claims.append({'time': int(time.time()), 'request': name, 'ids': ids[:4000]})
+        claims.append({'time': int(time.time()), 'request': name, 'client_mission_ids': ids[:4000]})
         del claims[:-500]
         save_state(state)
     return ids
