@@ -4,7 +4,7 @@ MLB The Show 23 on PC, with a local stand-in for the online card mode.
 
 This project runs your own copy of the PlayStation 4 game *MLB The Show 23* (`CUSA35521`) on a Windows PC through a native game engine based on [mlb_pc](https://github.com/victorgbd/mlb_pc), whose source is in [`engine/`](engine/README.md). It also includes a small server that runs on your own machine and answers the game where the publisher's servers used to, so that Diamond Dynasty and its single-player modes keep working now those servers are gone.
 
-**Status: 0.2.17 (Stable), 0.3.0-beta.7 (Beta) with [head-to-head play over the internet](#head-to-head-beta).** The recommended way to play is the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher) (1.5.0 or later; use the latest), one launcher with a tile per game. Download its Windows native portable ZIP from its [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases) and follow its [player guide](https://github.com/ChronoRixun/show-pc-launcher#for-players). It bundles this repository's server and the native game engine built from [`engine/`](engine/README.md), and takes newer engine and server sets from this repository's `set-v` releases: **Check for updates**, then **Download** and **Update engine and server** under Settings > Updates install the newest set. The older [show23-pc launcher](https://github.com/ChronoRixun/show23-pc-launcher/releases) stays at 0.2.8 (Stable) and 0.3.0-beta.2 (Beta) and doesn't receive these updates; its Beta channel offers the move to the show-pc launcher. This repository holds the native game engine's source, the server, the developer tools and the design notes. See [docs/status.md](docs/status.md) for what has been seen working in the game and [docs/roadmap.md](docs/roadmap.md) for what comes next.
+**Status: 0.2.17 (Stable), 0.3.0-beta.7 (Beta) with [head-to-head play over the internet](#head-to-head-beta).** The recommended way to play is the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher) (1.5.0 or later; use the latest), one launcher with a tile per game. Download its Windows native portable ZIP from its [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases) and follow its [player guide](https://github.com/ChronoRixun/show-pc-launcher#for-players). It bundles this repository's server and the native game engine built from [`engine/`](engine/README.md), and takes newer engine and server sets from this repository's `set-v` releases: To get the newest set, choose **Check for updates** on the game's page, then press **Play** and choose **Update and play**. The older [show23-pc launcher](https://github.com/ChronoRixun/show23-pc-launcher/releases) stays at 0.2.8 (Stable) and 0.3.0-beta.2 (Beta) and doesn't receive these updates; its Beta channel offers the move to the show-pc launcher. This repository holds the native game engine's source, the server, the developer tools and the design notes. See [docs/status.md](docs/status.md) for what has been seen working in the game and [docs/roadmap.md](docs/roadmap.md) for what comes next.
 
 **Community:** join [The Show PC Community on Discord](https://discord.gg/uJ729Q9TYJ) for help and news. Its #find-a-match channel, shared by Show 23 and Show 24 players, is the place to find opponents for the head-to-head beta.
 
@@ -42,16 +42,16 @@ More detail is in [docs/architecture.md](docs/architecture.md). Updates, the Sta
 ## Set up and play
 
 1. Extract the entire `show-pc-*-win64-native-portable.zip` into a new folder and run `show-pc.exe`.
-2. On the MLB The Show 23 tile, choose **Set up**, select your game files and pick a fresh install folder. You can reuse your unpacked game files. Already using show23-pc? Use **Settings > Import from show23-pc** instead.
+2. On the MLB The Show 23 tile, choose **Set up**, select your game files and pick a fresh install folder. You can reuse your unpacked game files. Already using show23-pc? Use **Settings > Advanced > Import from show23-pc** instead.
 3. Press **Play**. The first launch prepares game files and can take a few minutes. Later launches are quicker. Closing the game also stops the local server.
 
 With the older show23-pc-launcher the steps are the same, with `show23-pc.exe` in place of `show-pc.exe`.
 
-From 0.2.0 on, new engine and server files arrive through the launcher's in-app update (**Update engine and server** on Home or in **Settings > Updates**), and saves, Diamond Dynasty progress, settings and imported cards stay where they are.
+From 0.2.0 on, new engine and server files arrive through the launcher's in-app update (**Update engine and server** on the game's page), and saves, Diamond Dynasty progress, settings and imported cards stay where they are.
 
 For players coming from 0.1.x: those launchers cannot update to 0.2.0 or later in place. 0.2.0 and later need a fresh download and a new install folder once; game saves and Diamond Dynasty progress start fresh, and the game shows its first-launch tutorial again. The 0.1.x releases used the [shadPS4 emulator build](https://github.com/ChronoRixun/show23-pc-emulator/tree/release) and remain available from the launcher Releases page.
 
-**Settings** lets you choose a local player name, a 720p or 1080p window (1080p by default), or fullscreen at your desktop size. Play always runs game version 1.00. The optional 1.21 update is used for card pictures.
+In the launcher you can choose a player name, a 720p or 1080p window (1080p by default), or fullscreen at your desktop size. Play always runs game version 1.00. The optional 1.21 update is used for card pictures.
 
 Games run at a higher frame rate than on the emulator build, and the distorted triangles seen on players in close-ups are fixed.
 
@@ -70,7 +70,7 @@ From 0.3.0-beta.1 you can play another person over the internet, started from th
 
 **How to play**
 
-1. Both players switch the launcher to the **Beta** channel (**Settings > Updates**), then **Check for updates**, **Download** and **Update engine and server** to the newest beta. Both players must be on the same version.
+1. Both players choose **Manage updates** on the MLB The Show 23 page and set the game to **Beta**. Then choose **Check for updates**, **Download** and **Update engine and server**. Both players must be on the same version.
 2. Press **Play**. For MLB teams, choose **Play Now > Online Rated**, pick your team and confirm. For Diamond Dynasty, choose **Diamond Dynasty > Play > Online Modes**, then select **Casual > 1 vs 1**, **Ranked > 1 vs 1 (Solo)**, **Events** or **Battle Royale**. To play someone you know, see [Play vs. Friends](#play-vs-friends).
 3. When another player searches in the same mode, the game pairs you, shows the lineups and starts the match.
 
