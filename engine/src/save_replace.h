@@ -1,0 +1,286 @@
+/* A file of a save is written beside the old one and takes its place only when it is complete. A power cut, a crash or a
+ * full drive in the middle leaves the old one as it was. Both kinds of file lie in the save's own folder:
+ *   NAME.new            being written, or left over from an end in the middle. Never read; the next save throws it away.
+ *   NAME.<mark>.ready   complete. Every new file gets this name first and then its place: drives without a journal (exFAT,
+ *                       FAT32) take the old name away before they give it again, and a power cut there leaves this one. It
+ *                       also waits here while another program does not let go of the old file. It is put in place when the
+ *                       save is opened again. Until that works the game reads this one, and its next save replaces it. The mark
+ *                       stands for the old file's size and time. If the old file is gone, this one is all there is.
+ *   NAME.<mark>.unused  was .ready, but the old file has changed since: the player has put back a backup. Never touched.
+ * BB_SAVE_REPLACE=0 empties the file and writes in place, as before; what is left over is still looked after. */
+#ifndef BB_SAVE_REPLACE_H
+#define BB_SAVE_REPLACE_H
+#include "runtime.h"
+#include "host_path.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+/* tests/test_save_replace.c ends the process here, and waits for a shorter time. */
+#ifndef SAVE_STEP
+#define SAVE_STEP(step) ((void)0)
+#endif
+#ifndef SAVE_READY_MS
+#define SAVE_READY_MS 7000
+#endif
+
+typedef struct { char target[1024], temp[1040]; } SaveReplace;
+
+static inline int save_replace_on(void) {
+    const char *setting = getenv("BB_SAVE_REPLACE");
+    return !setting || setting[0] != '0';
+}
+static inline int save_ends(const char *name, const char *end) {
+    const size_t n = strlen(name), m = strlen(end);
+    return n > m && !strcmp(name + n - m, end);
+}
+static inline int save_left_over(const char *name) {
+    return save_ends(name, ".new") || save_ends(name, ".ready") || save_ends(name, ".unused");
+}
+
+/* Time (in 100 ns) and size of a file as they stand in a name; zeros for one that is not there. 0: nobody can tell. */
+enum { SAVE_MARK = 26 };
+static inline int save_mark(const char *path, char mark[SAVE_MARK + 1]) {
+    uint64_t size = 0, time = 0;
+    mark[0] = 0;
+#ifdef _WIN32
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    if (GetFileAttributesExA(path, GetFileExInfoStandard, &data)) {
+        size = (uint64_t)data.nFileSizeHigh << 32 | data.nFileSizeLow;
+        time = (uint64_t)data.ftLastWriteTime.dwHighDateTime << 32 | data.ftLastWriteTime.dwLowDateTime;
+    } else if (host_presence(path)) return 0;
+#else
+    struct stat info;
+    if (!stat(path, &info)) {
+        size = (uint64_t)info.st_size;
+        time = (uint64_t)info.st_mtim.tv_sec * 10000000 + (uint64_t)info.st_mtim.tv_nsec / 100;
+    } else if (host_presence(path)) return 0;
+#endif
+    snprintf(mark, SAVE_MARK + 1, "%016llx%010llx", (unsigned long long)time, (unsigned long long)(size & UINT64_C(0xffffffffff)));
+    return 1;
+}
+/* The same file, by its marks: a ZIP file, a USB stick or a sync service keeps its time only to a second or two. Such a time
+ * shows it, it ends on whole hundredths; a file that was really written anew does not. */
+static inline int save_same(const char *a, const char *b) {
+    if (strncmp(a + 16, b + 16, SAVE_MARK - 16)) return 0;
+    char first[17], second[17];
+    snprintf(first, sizeof(first), "%.16s", a); snprintf(second, sizeof(second), "%.16s", b);
+    const uint64_t x = strtoull(first, NULL, 16), y = strtoull(second, NULL, 16);
+    return x == y || ((x > y ? x - y : y - x) <= 20000000 && (!(x % 100000) || !(y % 100000)));
+}
+
+/* 1: a newer content of this file waits beside it. */
+static inline int save_waits(const char *path, char *ready, size_t size) {
+    char mark[SAVE_MARK + 1];
+    return save_mark(path, mark) && (size_t)snprintf(ready, size, "%s.%s.ready", path, mark) < size && host_presence(ready) > 0;
+}
+enum { SAVE_WAITS = -1 }; /* no errno value */
+/* The first versions wrote eight digits instead, made from the same size and time: a save of theirs may still be waiting. */
+static inline uint32_t save_mark_short(const char *mark) {
+    char time[17];
+    snprintf(time, sizeof(time), "%.16s", mark);
+    const uint64_t about[2] = {strtoull(mark + 16, NULL, 16), strtoull(time, NULL, 16)};
+    uint64_t key = UINT64_C(14695981039346656037);
+    for (int i = 0; i < 16; ++i) key = (key ^ (about[i / 8] >> (i % 8 * 8) & 255)) * UINT64_C(1099511628211);
+    return (uint32_t)(key >> 32) | 1;
+}
+/* Something that is left over in the folder of a save. A complete one is put in place. 0: nothing is in the way.
+ * SAVE_WAITS: the old file still can't be replaced, save_waits() finds the new one. EACCES: it would not. */
+static inline int save_ready_finish(const char *folder, const char *name) {
+    const size_t n = strlen(name), full = 1 + SAVE_MARK + sizeof(".ready") - 1, eight = sizeof(".12345678.ready") - 1;
+    const int is_full = n > full && name[n - full] == '.';
+    const size_t tail = is_full ? full : eight;
+    if (n <= tail || !save_ends(name, ".ready") || name[n - tail] != '.') return 0;
+    char ready[1400], target[1400];
+    if ((size_t)snprintf(ready, sizeof(ready), "%s/%s", folder, name) >= sizeof(ready)) return 0;
+    snprintf(target, sizeof(target), "%s/%.*s", folder, (int)(n - tail), name);
+    const int there = host_presence(target);
+    char mark[SAVE_MARK + 1];
+    if (there < 0 || !save_mark(target, mark)) return EACCES;
+    const char *slash = strrchr(folder, '/'), *save = slash ? slash + 1 : folder;
+    const char *was = name + n - tail + 1;
+    const int same = is_full ? save_same(was, mark) : (uint32_t)strtoul(was, NULL, 16) == save_mark_short(mark);
+    if (there && !same) {
+        char unused[1410];
+        snprintf(unused, sizeof(unused), "%.*s.unused", (int)(strlen(ready) - strlen(".ready")), ready);
+        if (!host_rename(ready, unused, 1))
+            printf("Runtime: %s/%s is left from an earlier save, but the save has changed since; it is kept as .unused\n", save, name);
+        return 0;
+    }
+    /* Not there any more: put in place by another thread just now. */
+    if (host_rename(ready, target, 1) && host_presence(ready)) {
+        if (!same) return EACCES;
+        if (is_full && !strncmp(was, mark, SAVE_MARK)) return SAVE_WAITS;
+        /* Still waiting, and the old file's time has been rounded or the name is a short one: save_waits() looks for the time it has now. */
+        char now[1400];
+        snprintf(now, sizeof(now), "%s.%s.ready", target, mark);
+        return host_rename(ready, now, 1) ? EACCES : SAVE_WAITS;
+    }
+    printf("Runtime: save data '%s': the content that was waiting is in place now (%.*s)\n", save, (int)(n - tail), name);
+    return 0;
+}
+/* For dir_list(), when a save is opened for writing. */
+static inline int save_new_remove(void *folder, const char *name, unsigned char type) {
+    (void)type;
+    char path[1400], target[1400];
+    if (!save_ends(name, ".new") || (size_t)snprintf(path, sizeof(path), "%s/%s", (const char *)folder, name) >= sizeof(path)) return 0;
+    snprintf(target, sizeof(target), "%.*s", (int)(strlen(path) - strlen(".new")), path);
+    size_t n = strlen(target);
+    if (n > 2 && target[n - 2] == '.' && target[n - 1] >= '1' && target[n - 1] <= '9') target[n - 2] = 0; /* NAME.1.new */
+    if (host_presence(target) > 0) remove(path); /* without the file itself this may be all there is */
+    return 0;
+}
+
+/* The game wants to empty this file: finds the name for the new one beside it. 0, or an errno value as open() would
+ * give it for the file itself. flags are the game's. */
+static inline int save_replace_begin(const char *path, int flags, SaveReplace **out) {
+    struct stat info = {0};
+    const int there = !stat(path, &info) ? 1 : host_presence(path);
+    if (S_ISDIR(info.st_mode)) return EISDIR;
+    if (there > 0 && access(path, 2)) return EACCES; /* write-protected: the game hears it now, as ever */
+    if (there && (flags & 0x800)) return EEXIST;
+    if (!there && !(flags & 0x200)) return ENOENT;
+    SaveReplace *r = malloc(sizeof(*r));
+    if (!r) return ENOMEM;
+    snprintf(r->target, sizeof(r->target), "%s", path);
+    for (int n = 0; n < 10; ++n) { /* what is left over can be held by another program, too */
+        if (n) snprintf(r->temp, sizeof(r->temp), "%s.%d.new", path, n);
+        else snprintf(r->temp, sizeof(r->temp), "%s.new", path);
+        if (there > 0) remove(r->temp);
+        if (!host_presence(r->temp)) break;
+    }
+    *out = r;
+    return 0;
+}
+/* 0: on the drive, or the drive can't tell (some network and virtual ones don't know the request). -1: it failed.
+ * Not by _commit(): that one does not pass on why. */
+static inline int save_flush(int h) {
+#ifdef _WIN32
+    if (FlushFileBuffers((HANDLE)_get_osfhandle(h))) return 0;
+    const int error = (int)GetLastError(), unknown = error == ERROR_INVALID_FUNCTION || error == ERROR_NOT_SUPPORTED;
+#else
+    if (!fsync(h)) return 0;
+    const int error = errno, unknown = error == EINVAL || error == ENOTSUP;
+#endif
+    static atomic_int told;
+    if (!unknown) printf("Runtime: a save could NOT be flushed to the drive (error %d)\n", error);
+    else if (!atomic_exchange(&told, 1)) printf("Runtime: the drive with the saves can't be told to flush (error %d); saving goes on without\n", error);
+    return unknown ? 0 : -1;
+}
+/* The new file is complete, but somebody holds it, most likely a virus scanner: this waits longer than for the old one,
+ * 8 seconds with the last round. With the second before and the title after it that is less than the 12 seconds closing
+ * waits, but not if writing had to be tried again for up to 10 seconds before: then the process can end first. The old
+ * save stays, the new one is lost. */
+static inline int save_keep(const char *temp, const char *ready) {
+#ifdef _WIN32
+    const long long began = host_clock_ms();
+    while (host_rename(temp, ready, HOST_TRIES)) {
+        const DWORD error = GetLastError();
+        if (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION) return -1;
+        if (host_clock_ms() - began >= SAVE_READY_MS) return -1;
+    }
+    return 0;
+#else
+    return host_rename(temp, ready, 1);
+#endif
+}
+/* The last way, when the new file can't be given another name at all: its content goes into the old one, as it always did.
+ * First the room for it, then the content, so that a full drive changes nothing. 0: done. 1: nothing was changed. -1: it broke
+ * off in the middle. If there was no old one, nothing empty or half is left in its place. */
+#ifdef save_resize
+#elif defined(_WIN32)
+#define save_resize(h, size) _chsize_s(h, size)
+#else
+#define save_resize(h, size) ftruncate(h, size)
+#endif
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+static inline int save_write_over(const char *temp, const char *target) {
+    struct stat now, before;
+    const int had = host_presence(target) != 0; /* can't tell: then it counts as there, and nothing is deleted */
+    const int from = open(temp, O_RDONLY | O_BINARY), to = from < 0 ? -1 : open(target, O_RDWR | O_CREAT | O_BINARY, 0666);
+    int result = 1;
+    if (to >= 0 && !fstat(from, &now) && !fstat(to, &before)) {
+        if (now.st_size > before.st_size && save_resize(to, now.st_size)) (void)!save_resize(to, before.st_size);
+        else {
+            static _Thread_local char part[65536];
+            long long left = now.st_size;
+            result = -1;
+            while (left > 0) {
+                const int n = (int)read(from, part, sizeof(part));
+                if (n <= 0 || write(to, part, (unsigned)n) != n) break;
+                left -= n;
+            }
+            if (!left && !save_resize(to, now.st_size) && !save_flush(to)) result = 0;
+        }
+    }
+    if (to >= 0 && close(to) && !result) result = -1;
+    if (from >= 0) close(from);
+    if (to >= 0 && result && !had) remove(target);
+    return result;
+}
+/* The saves that wait in this session. They are tried again whenever a save is left and when the engine ends, so that a file
+ * held for a moment only does not stay behind for a program that doesn't know these names. */
+static struct { char path[16][1080]; atomic_int count; atomic_flag busy; } save_waiting = {.busy = ATOMIC_FLAG_INIT};
+static inline void save_waiting_note(const char *ready) {
+    while (atomic_flag_test_and_set(&save_waiting.busy)) ;
+    const int n = atomic_load(&save_waiting.count);
+    int i = 0;
+    while (i < n && strcmp(save_waiting.path[i], ready)) ++i;
+    if (i == n && n < 16) { /* more than that are put in place when they are opened, as ever */
+        snprintf(save_waiting.path[n], sizeof(save_waiting.path[n]), "%s", ready);
+        atomic_store(&save_waiting.count, n + 1);
+    }
+    atomic_flag_clear(&save_waiting.busy);
+}
+static inline void save_waiting_finish(void) {
+    if (!atomic_load(&save_waiting.count) || atomic_flag_test_and_set(&save_waiting.busy)) return;
+    int kept = 0;
+    for (int i = 0; i < atomic_load(&save_waiting.count); ++i) {
+        char *path = save_waiting.path[i], *slash = strrchr(path, '/');
+        if (!slash || host_presence(path) <= 0) continue;
+        *slash = 0;
+        const int waits = save_ready_finish(path, slash + 1);
+        *slash = '/';
+        if (waits && kept++ != i) memmove(save_waiting.path[kept - 1], path, sizeof(save_waiting.path[0]));
+    }
+    atomic_store(&save_waiting.count, kept);
+    atomic_flag_clear(&save_waiting.busy);
+}
+/* Closes h and frees r. No lock may be held: this waits up to a second for the old file, and longer for the new one.
+ * 0: the new file is in place. 1: it is complete and waits. -1: the old one stays, the new one is gone. */
+static inline int save_replace_end(SaveReplace *r, int h, int failed) {
+    if (!failed && save_flush(h)) failed = 1;
+    if (close(h)) failed = 1;
+    SAVE_STEP("flushed");
+    char ready[1080], mark[SAVE_MARK + 1];
+    const int named = !failed && save_mark(r->target, mark);
+    if (named) snprintf(ready, sizeof(ready), "%s.%s.ready", r->target, mark);
+    int result = -1;
+    if (named && !save_keep(r->temp, ready)) { /* an earlier one that waited for the same old file goes with that */
+        SAVE_STEP("ready");
+        result = host_rename(ready, r->target, HOST_TRIES) ? 1 : 0;
+        if (result) save_waiting_note(ready);
+    } else if (!failed && !host_rename(r->temp, r->target, HOST_TRIES)) result = 0; /* the path is too long for that name */
+    else {
+        const int over = failed ? 1 : save_write_over(r->temp, r->target);
+        if (failed || !over) remove(r->temp);
+        else printf("Runtime: a finished save could not be put in place; it stays beside the old one (%s)\n", r->temp);
+        if (!over) {
+            if (named) remove(ready);
+            printf("Runtime: the new file is held by another program; its content was written over the old one\n");
+            result = 0;
+        }
+    }
+    if (!result) SAVE_STEP("renamed");
+    free(r);
+    return result;
+}
+#endif
