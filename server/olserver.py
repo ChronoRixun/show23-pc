@@ -4138,7 +4138,8 @@ def note_client_missions(name, params):
     if ids:
         state = load_state()
         claims = state.setdefault('client_mission_claims', [])
-        claims.append({'time': int(time.time()), 'request': name, 'client_mission_ids': ids[:4000]})
+        claims.append({'time': int(time.time()), 'request': name, 'client_mission_ids': ids[:4000],
+                       'campaign_event': CAMPAIGN_EVENT.get()})
         del claims[:-500]
         save_state(state)
     return ids
@@ -5386,6 +5387,9 @@ SHOWDOWN_BLUE_FINAL = SHOWDOWN_MOMENTS[-1]._replace(
 # Local XML name with the exact hash the native Rewards reader compares
 # at 0xa60952. The client sums it for completed moments at 0xa65faf.
 SHOWDOWN_RUNS_ATTR = 'boss_runs3_mdORt'
+# The game's last campaign message on this connection: which campaigns there are, and the last gate of each. Never answered,
+# because the answer would write over the player's own record.
+CAMPAIGN_EVENT = ContextVar('campaign_event', default='')
 # The native situation request has no team or mission identifiers. The
 # asyncio service connection scopes it to the current Showdown screen flow.
 SHOWDOWN_SITUATION_RUN = ContextVar('showdown_situation_run', default=None)
@@ -16618,6 +16622,8 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 log(f'[c{cid}] <- {name} ({len(body)} bytes, test answer): {hexdump(body, len(body))}')
                 await send(frame('olChallengeMatchingStatus', bytes(12)), 'olChallengeMatchingStatus (test, zeros)')
             else:
+                if name == 'olUniversalProfileMarchToOctoberEvent':
+                    CAMPAIGN_EVENT.set(body[:4096].hex())
                 log(f'[c{cid}] <- {name} (no answer known): '
                     + hexdump(body, len(body) if H2H_RECON_FULL_BODIES else 256))
     except asyncio.IncompleteReadError as e:

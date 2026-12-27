@@ -48,6 +48,8 @@ class GateClaimTests(unittest.TestCase):
             async with host:
                 reader, writer = await asyncio.open_connection('127.0.0.1', host.sockets[0].getsockname()[1])
                 try:
+                    event = bytes.fromhex('5a5f2e6b00000000' '00000000' '01000000' '0000' '01') + b'made up'
+                    writer.write(server.chunk(server.frame('olUniversalProfileMarchToOctoberEvent', event)))
                     for number, name in enumerate(('mlb_game.view_post_game2', 'mlb_game.view_post_game', 'inventory.check_for_rewards'), 1):
                         body = server.Writer().u32(number).string(name).string(json.dumps({'client_mission_ids': f'41{number}'})).u32(0)
                         writer.write(server.chunk(server.frame('olServiceRequest', body)))
@@ -55,6 +57,7 @@ class GateClaimTests(unittest.TestCase):
                         await asyncio.wait_for(server.read_chunk(reader), 5)
                         self.assertEqual(self.claims()[-1]['client_mission_ids'], f'41{number}', name)
                         self.assertEqual(len(self.claims()), number)
+                        self.assertEqual(self.claims()[-1]['campaign_event'], event.hex())   # and it was not answered: the next chunk was the reply
                 finally:
                     writer.close()
         asyncio.run(play())
