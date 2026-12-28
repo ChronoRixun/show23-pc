@@ -95,6 +95,9 @@ struct Values {
     /// Live resolution and preset changes (run.sh): 0 off by default (startup patch, fastest
     /// on the Steam Deck and older GPUs), -1 auto (strong discrete GPUs), 1 on. On restart.
     std::atomic<int> live_resolution{0};
+    /// Set by the renderer. Whether this game and start give the upscaler and frame generation what they need,
+    /// and whether the last frame really went through the upscaler: the settings alone say neither.
+    std::atomic<bool> upscaler_usable{false}, upscaler_running{false}, frame_gen_usable{false};
     /// Why FSR 4 cannot run (assets, device features), or null. Set by the renderer.
     std::atomic<const char*> fsr4_problem{nullptr};
     std::atomic<bool> fsr4_supported{false}, fsr411_supported{false};
