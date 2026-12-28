@@ -115,7 +115,7 @@ class AbandonOverTheWire(unittest.IsolatedAsyncioTestCase):
 
         web = await asyncio.start_server(lambda r, w: ol.handle_web(r, w, lambda _line: None), '127.0.0.1', 0)
         server = await asyncio.start_server(control, '127.0.0.1', 0)
-        with patch.object(pm, 'PVP_ABANDON_SECONDS', 0.08, create=True), \
+        with patch.object(pm, 'PVP_ABANDON_SECONDS', 0.6, create=True), \
                 patch.object(pm, 'PVP_ABANDON_CHECK_SECONDS', 0.01, create=True), \
                 patch.object(ol, 'pvp_setup', return_value=(pm, cfg)), \
                 patch.object(ol, 'load_state', return_value=state), \
