@@ -1,6 +1,7 @@
 """The Rewards page after a game: the level bar shows the level the player has now, and how far it is to the next."""
 
 import copy
+import sys
 import unittest
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
@@ -10,15 +11,20 @@ import olserver as server
 SEASON = server.SeasonPath('', server.LEGACY_PATH_TIERS, ())     # level 1 at 0, a level every 2,500, level 40 at 97,500
 
 
-def page(tickets, pending):
+def answer(tickets, pending):
     """The answer after a game, and the state that was saved."""
     state = {'profile': {'program_tickets': tickets, 'pending_xp': pending, 'program_tier_claims': []}}
     saved = []
     with patch.object(server, 'load_state', return_value=state), \
             patch.object(server, 'save_state', side_effect=lambda s: saved.append(copy.deepcopy(s)) or True), \
             patch.object(server, 'effective_season_path', return_value=SEASON):
-        program = ET.fromstring(server.view_post_game('{}')).find('post_game/program')
-    return program, saved[-1]['profile']
+        post = ET.fromstring(server.view_post_game('{}')).find('post_game')
+    return post, saved[-1]
+
+
+def page(tickets, pending):
+    post, state = answer(tickets, pending)
+    return post.find('program'), state['profile']
 
 
 def bar(tickets, pending):
@@ -63,6 +69,32 @@ class LevelBar(unittest.TestCase):
         self.assertEqual(profile['stubs'], sum(tier.stubs for tier in SEASON.tiers[:5]))
         _, again = page(11000, 0)
         self.assertEqual(again['program_tickets'], 11000)
+
+
+class RewardsJustReached(unittest.TestCase):
+    """The Rewards window names the cards and packs of the levels this game reached: xp_reward lists only what is to come."""
+
+    def test_a_pack_just_reached_is_named_once(self):
+        post, state = answer(9500, 600)      # level 5 at 10,000 is a pack
+        (row,) = post.findall('rewards/reward')
+        self.assertEqual((row.get('name'), row.get('source_name')), (server.program_pack_fields(510001)['name'], server.PROGRAM_NAME))
+        self.assertEqual(list(state['pack_shop']['owned_packs'].values()), [510001])     # and it is really there
+        self.assertEqual(answer(10100, 0)[0].findall('rewards/reward'), [])              # the next game says nothing of it
+
+    def test_a_card_just_reached_is_named(self):
+        card = {'item_id': 7, 'name': 'Somebody', 'uuid': 'c' * 32, 'display_position': 'CF'}
+        row = lambda card, quantity, *, tag: ET.Element(tag, uuid=card['uuid'], name=card['name'], quantity=str(quantity))
+        tiers = tuple(t._replace(card=card, stubs=0) if t.level == 3 else t for t in SEASON.tiers)
+        with patch.object(sys.modules[__name__], 'SEASON', SEASON._replace(tiers=tiers)), \
+                patch.object(server, 'program_card_item', side_effect=row):      # what a card's row holds is tested elsewhere
+            (row,) = answer(4900, 200)[0].findall('rewards/reward')
+        self.assertEqual((row.get('uuid'), row.get('name'), row.get('quantity')), (card['uuid'], card['name'], '1'))
+
+    def test_stubs_and_no_new_level_name_nothing(self):
+        for tickets, pending in ((2000, 1000), (3000, 500), (97500, 5000)):      # level 2 pays Stubs
+            with self.subTest(tickets=tickets):
+                self.assertEqual(answer(tickets, pending)[0].findall('rewards/reward'), [])
+
 
 
 if __name__ == '__main__':

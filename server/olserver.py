@@ -4347,6 +4347,10 @@ def view_post_game(params, *, event_match_id=None):
     rewards = ET.SubElement(post, 'rewards')
     if event_match_id is not None:
         append_event_post_game_rewards(rewards, state, event_match_id)
+    # The levels just reached: their cards and packs. The Stubs are in the page's own number.
+    for tier in [tier for tier in season.tiers if before < tier.threshold <= after][-8:]:
+        if tier.card is not None or tier.pack_id:
+            post_game_reward(rewards, PROGRAM_NAME, card=tier.card, pack=tier.pack_id)
     program = mini_node(post, 'program', ticket_earned=min(after, PATH_TOTAL), total_tickets=PATH_TOTAL,
                         **program_fields(p))
     # 0xbf8890 finds where a level starts by row number, so row 0 has to be level 0.
@@ -15962,20 +15966,23 @@ def append_event_post_game_rewards(parent, state, match_id):
     source = event.title if event else 'Events'
     # These are display rows from the saved receipt. Settlement already granted the items.
     for award in receipt.get('event_rewards', ()):
-        quantity = award.get('quantity', 1)
-        if 'pack' in award:
-            fields = program_pack_fields(award['pack'])
-            fields.update(quantity=quantity, position=0, role=0)
-            reward = mini_node(parent, 'reward', **fields)
-        else:
-            card = card_by_id(award['card'])
-            if card is None:
-                continue
-            reward = program_card_item(card, quantity, tag='reward')
-            reward.set('role', str({'SP': 0, 'RP': 1, 'CP': 2}.get(card['display_position'], 7)))
-            parent.append(reward)
-        reward.attrib.update(source_name=source, qaction_eligible='0',
-                             market_best_buy_price='0', quick_sell_value='0')
+        card = None if 'pack' in award else card_by_id(award['card'])
+        if card is not None or 'pack' in award:
+            post_game_reward(parent, source, card=card, pack=award.get('pack'), quantity=award.get('quantity', 1))
+
+
+def post_game_reward(parent, source, *, card=None, pack=None, quantity=1):
+    """One card or pack in the Rewards window after a game. Only shown: it has been granted before."""
+    if card is None:
+        fields = program_pack_fields(pack)
+        fields.update(quantity=quantity, position=0, role=0)
+        reward = mini_node(parent, 'reward', **fields)
+    else:
+        reward = program_card_item(card, quantity, tag='reward')
+        reward.set('role', str({'SP': 0, 'RP': 1, 'CP': 2}.get(card['display_position'], 7)))
+        parent.append(reward)
+    reward.attrib.update(source_name=source, qaction_eligible='0',
+                         market_best_buy_price='0', quick_sell_value='0')
 
 
 # ---------------------------------------------------------------- Diamond Dynasty 1v1 Ranked Seasons
