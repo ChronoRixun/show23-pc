@@ -4332,7 +4332,8 @@ def note_client_missions(name, params, say=lambda text: None):
 
 
 def view_post_game(params, *, event_match_id=None):
-    # 0xbfbd30 reads generic rewards separately from the dedicated XP tier widgets.
+    # 0xbfbd30 reads generic rewards separately from the dedicated XP tier widgets. Of those the first xp_reward row is
+    # the NEXT level and one less the current one: without a row the level bar stays empty.
     state = load_state()
     p = state.setdefault('profile', {})
     earned = max(0, p.get('pending_xp', 0))
@@ -4348,10 +4349,13 @@ def view_post_game(params, *, event_match_id=None):
         append_event_post_game_rewards(rewards, state, event_match_id)
     program = mini_node(post, 'program', ticket_earned=min(after, PATH_TOTAL), total_tickets=PATH_TOTAL,
                         **program_fields(p))
+    # 0xbf8890 finds where a level starts by row number, so row 0 has to be level 0.
+    if season.tiers and season.tiers[0].level == 1:
+        mini_node(program, 'reward_data', level=0, tickets_required=0)
     for tier in season.tiers:
         mini_node(program, 'reward_data', level=tier.level, tickets_required=tier.threshold)
-    crossed = [tier for tier in season.tiers if before < tier.threshold <= after]
-    for tier in crossed[:8]:  # 0xbfcfff and 0xbfd238 populate only eight per-row display selectors.
+    upcoming = [tier for tier in season.tiers if tier.threshold > after]
+    for tier in upcoming[:8]:  # 0xbfcfff and 0xbfd238 populate only eight per-row display selectors.
         row = mini_node(program, 'xp_reward', level=tier.level, tickets_required=tier.threshold)
         extras = ET.SubElement(row, 'extra_reward')
         if tier.pack_id or tier.card is not None:
