@@ -4350,7 +4350,7 @@ def view_post_game(params, *, event_match_id=None):
     # The levels just reached: their cards and packs. The Stubs are in the page's own number.
     for tier in [tier for tier in season.tiers if before < tier.threshold <= after][-8:]:
         if tier.card is not None or tier.pack_id:
-            post_game_reward(rewards, PROGRAM_NAME, card=tier.card, pack=tier.pack_id)
+            post_game_reward(rewards, f'Level {tier.level}', card=tier.card, pack=tier.pack_id)
     program = mini_node(post, 'program', ticket_earned=min(after, PATH_TOTAL), total_tickets=PATH_TOTAL,
                         **program_fields(p))
     # 0xbf8890 finds where a level starts by row number, so row 0 has to be level 0.

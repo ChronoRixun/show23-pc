@@ -77,7 +77,7 @@ class RewardsJustReached(unittest.TestCase):
     def test_a_pack_just_reached_is_named_once(self):
         post, state = answer(9500, 600)      # level 5 at 10,000 is a pack
         (row,) = post.findall('rewards/reward')
-        self.assertEqual((row.get('name'), row.get('source_name')), (server.program_pack_fields(510001)['name'], server.PROGRAM_NAME))
+        self.assertEqual((row.get('name'), row.get('source_name')), (server.program_pack_fields(510001)['name'], 'Level 5'))
         self.assertEqual(list(state['pack_shop']['owned_packs'].values()), [510001])     # and it is really there
         self.assertEqual(answer(10100, 0)[0].findall('rewards/reward'), [])              # the next game says nothing of it
 
