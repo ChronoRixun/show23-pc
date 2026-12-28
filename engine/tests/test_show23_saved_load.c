@@ -89,6 +89,8 @@ void runtime_file_watch_saves(RuntimeSaveWatch watch) { watch_saves = watch; }
 void runtime_change_begin(void) {}
 void runtime_change_end(void) {}
 static int left_open; /* files still open when the game leaves a save, and not complete */
+void runtime_file_saves_finish(void) {}
+int runtime_file_save_waits(const char *path) { (void)path; return 0; }
 int runtime_file_unmount(const char *guest) { (void)guest; return left_open; }
 int runtime_file_gap(const char *guest) { (void)guest; return 0; }
 int64_t runtime_file_close(int fd) { (void)fd; abort(); }

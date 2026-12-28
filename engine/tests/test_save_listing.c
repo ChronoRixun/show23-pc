@@ -14,6 +14,8 @@ int runtime_file_mount(const char *guest, const char *host) { (void)guest; (void
 void runtime_file_watch_saves(RuntimeSaveWatch watch) { (void)watch; }
 void runtime_change_begin(void) {}
 void runtime_change_end(void) {}
+void runtime_file_saves_finish(void) {}
+int runtime_file_save_waits(const char *path) { (void)path; return 0; }
 int runtime_file_unmount(const char *guest) { (void)guest; return 0; }
 int runtime_file_gap(const char *guest) { (void)guest; return 0; }
 void runtime_savedata_lost(const char *title, const char *text) { (void)title; (void)text; abort(); } /* nothing fails at closing here */
