@@ -10047,7 +10047,9 @@ def team_reply(squad, team, captains=None, *, parallels=None, equipment=None, al
     names = RATING_NAMES
     return ('<response><arena_team id="%d" name="%s" location="%s" abbreviation="%s" mini_cpu="%d" tier="" trophy_data="" is_logo_approved="true" '
             'draft_state="0" has_dh="1" wins="%d" losses="%d" rating="%d" rating_coop="0" logo_version="0" br_wins="0" br_losses="0" '
-            'capt_pit="%d" capt_pos="%d" onramp_step="0" home_uniform_team_id="%d" away_uniform_team_id="%d" %s/>'
+            # onramp_step is the tutorial's step again, as in starter_missions: below the five tasks Open Packs
+            # goes the tutorial's way after a game, and that way is not made for choice packs.
+            'capt_pit="%d" capt_pos="%d" onramp_step="5" home_uniform_team_id="%d" away_uniform_team_id="%d" %s/>'
             # arena_players is a SIBLING of arena_team (0x9d3fa0 looks both up under <response>);
             # nested inside the team it was ignored and the game's roster stayed empty.
             '<arena_players total="%d" appearance_names="%s" attribute_names="%s" stat_names="ENERGY">%s</arena_players>'
