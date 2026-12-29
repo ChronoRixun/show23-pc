@@ -1,0 +1,83 @@
+#include "game_log.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { loop = 0x32b7f0, phase = 0x341510, image_size = 0x342000 };
+static const unsigned char original_loop[] = {
+    0xc7, 0x45, 0xa0, 0x00, 0x00, 0x00, 0x00, 0x83, 0x7d, 0xc0, 0x00, 0x75,
+    0x10, 0x48, 0x8b, 0x7d, 0x90, 0xbe, 0x01, 0x00, 0x00, 0x00, 0xe8, 0x05,
+    0x5d, 0x01, 0x00, 0xeb, 0x0e, 0x48, 0x8b, 0x7d, 0x90, 0xbe, 0x02, 0x00,
+    0x00, 0x00, 0xe8, 0xf5, 0x5c, 0x01, 0x00, 0x83, 0x7d, 0x84, 0x00, 0x0f,
+    0x8c, 0xb2, 0x00, 0x00, 0x00, 0xc7, 0x45, 0xac, 0x00, 0x00, 0x00, 0x00,
+};
+static const unsigned char fixed_loop[] = {
+    0x31, 0xc0, 0x89, 0x45, 0xa0, 0x89, 0x45, 0xac, 0x89, 0x45, 0x80, 0x48,
+    0x8b, 0x7d, 0x90, 0x8b, 0x75, 0xc0, 0xff, 0xc6, 0xe8, 0x07, 0x5d, 0x01,
+    0x00, 0x81, 0xbd, 0x74, 0xff, 0xff, 0xff, 0xc2, 0x00, 0x00, 0x00, 0x75,
+    0x17, 0x48, 0x8b, 0x0d, 0x2c, 0xd5, 0xc6, 0x02, 0xe3, 0x0e, 0x80, 0x79,
+    0x51, 0x04, 0x75, 0x08, 0xff, 0x4d, 0x84, 0xff, 0x45, 0x80, 0x90, 0x90,
+};
+static const unsigned char original_phase[] = {
+    0x48, 0x89, 0x7c, 0x24, 0xf8, 0x89, 0x74, 0x24, 0xf4, 0x48, 0x8b, 0x44,
+    0x24, 0xf8, 0x8b, 0x4c, 0x24, 0xf4, 0x89, 0x88, 0xec, 0xb8, 0x07, 0x00,
+    0xc3,
+};
+static const unsigned char fixed_phase[] = {
+    0x89, 0xb7, 0xec, 0xb8, 0x07, 0x00, 0x85, 0xf6, 0x75, 0x0e, 0x83, 0x7d,
+    0x80, 0x00, 0x74, 0x08, 0xe9, 0xf2, 0xed, 0x80, 0x00, 0x90, 0x90, 0x90,
+    0xc3,
+};
+
+static void setting(const char *value) {
+#ifdef _WIN32
+    assert(!_putenv_s("BB_GAME_LOG", value));
+#else
+    assert(!setenv("BB_GAME_LOG", value, 1));
+#endif
+}
+
+int main(void) {
+    unsigned char *image = malloc(image_size), *expected = malloc(image_size);
+    assert(image && expected);
+    memset(expected, 0xa5, image_size);
+    memcpy(expected + loop, original_loop, sizeof(original_loop));
+    memcpy(expected + phase, original_phase, sizeof(original_phase));
+    memcpy(image, expected, image_size);
+
+    setting("");
+    assert(game_log_patch(image, image_size, "CUSA35521", "01.00") == 2);
+    memcpy(expected + loop, fixed_loop, sizeof(fixed_loop));
+    memcpy(expected + phase, fixed_phase, sizeof(fixed_phase));
+    assert(!memcmp(image, expected, image_size));
+    assert(game_log_patch(image, image_size, "CUSA35521", "01.00") == -1);
+    assert(!memcmp(image, expected, image_size));
+
+    memcpy(expected + loop, original_loop, sizeof(original_loop));
+    memcpy(expected + phase, original_phase, sizeof(original_phase));
+    memcpy(image, expected, image_size);
+    setting("0");
+    assert(!game_log_patch(image, image_size, "CUSA35521", "01.00"));
+    setting("");
+    assert(!game_log_patch(image, image_size, "CUSA00000", "01.00"));
+    assert(!game_log_patch(image, image_size, "CUSA35521", "01.21"));
+    assert(!game_log_patch(image, image_size, NULL, NULL));
+    assert(!memcmp(image, expected, image_size));
+
+    const unsigned last[] = {loop + sizeof(original_loop) - 1, phase + sizeof(original_phase) - 1};
+    for (size_t i = 0; i < 2; ++i) {
+        image[last[i]] ^= 1;
+        assert(game_log_patch(image, image_size, "CUSA35521", "01.00") == -1);
+        image[last[i]] ^= 1;
+        assert(!memcmp(image, expected, image_size));
+        assert(game_log_patch(image, last[i], "CUSA35521", "01.00") == -1);
+        assert(!memcmp(image, expected, image_size));
+    }
+
+    free(expected);
+    free(image);
+    puts("Game log test: both places or neither, the known game only");
+    return 0;
+}

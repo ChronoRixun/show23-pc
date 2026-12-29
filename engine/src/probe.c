@@ -11,6 +11,7 @@
 #include "runtime.h"
 #include "gpu/bbgpu.h"
 #include "save_requests.h"
+#include "game_log.h"
 #ifdef _WIN32
 #include "red_zone.h"
 #endif
@@ -1805,6 +1806,7 @@ int main(int argc, char **argv) {
         runtime_display_patch(image, image_end);
         patch_u2_convoy_sink(image_end);
         save_requests_patch(image, image_end, title_serial, title_version);
+        game_log_patch(image, image_end, title_serial, title_version);
     }
 #ifdef _WIN32
     printf("Guest TCB loads redirected to the TEB TLS slot: %" PRIu64 "\n", patch_tcb_loads(segments, ns));

@@ -123,4 +123,6 @@ if [[ ${1:-} == --test ]]; then
     out/cpu-patch-test
     "$CC" -std=gnu11 -O2 -g -Wall -Wextra -Werror -Isrc tests/test_save_requests.c src/runtime_save_requests.c -o out/save-requests-test
     out/save-requests-test
+    "$CC" -std=gnu11 -O2 -g -Wall -Wextra -Werror -Isrc tests/test_game_log.c src/runtime_game_log.c -o out/game-log-test
+    out/game-log-test
 fi
