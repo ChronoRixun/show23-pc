@@ -201,7 +201,9 @@ def take_upload(state, day, batter, params):
         what = 'going on' if current else 'started'
     weeks = weeks_of(state)
     weeks[str(number)] = week
-    for old in sorted(key for key in weeks if len(key) == 6 and key.isdecimal())[:-KEPT_WEEKS]:
+    # The local clock can move back before every saved week.
+    older = sorted(key for key in weeks if len(key) == 6 and key.isdecimal() and key != str(week_number(day)))
+    for old in older[:max(0, len(weeks) - KEPT_WEEKS)]:
         del weeks[old]
     return what
 

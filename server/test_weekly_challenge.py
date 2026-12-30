@@ -158,6 +158,18 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(self.current().find('leaderboard_top_ten/challenger').get('points'), '3000')
 
+    def test_clock_rollback(self):
+        weeks = {str(202701 + i): {} for i in range(52)}
+        weeks.update({str(202801 + i): {} for i in range(8)})
+        server.save_state({'weekly_challenge': {'weeks': weeks}})
+        self.post(upload(), upload(3, 8, 300))
+        server.progress_file.forget()
+        self.assertEqual(self.current().find('in_progress').get('points'), '300')
+        self.post(upload(9, 17, 500, True))
+        kept = server.load_state(migrate_team=False)['weekly_challenge']['weeks']
+        self.assertEqual(len(kept), 60)
+        self.assertEqual(kept['202653']['best']['points'], 500)
+
     def test_old_week_requires_original_batter(self):
         self.post(upload(), upload(2, 4, 150))
         with patch.object(server, 'weekly_today', return_value=DAY + datetime.timedelta(days=5)):
