@@ -1,29 +1,24 @@
 # show23-pc
 
-MLB The Show 23 on PC, with a local stand-in for the online card mode.
+**Play MLB The Show 23 on Windows.** Get [The Show PC Launcher](https://github.com/ChronoRixun/show-pc-launcher/releases/latest) and use your own PS4 copy. It sets up the game and keeps it up to date.
 
-This project runs your own copy of the PlayStation 4 game *MLB The Show 23* (`CUSA35521`) on a Windows PC through a native game engine based on [mlb_pc](https://github.com/victorgbd/mlb_pc), whose source is in [`engine/`](engine/README.md). It also includes a small server that runs on your own machine and answers the game where the publisher's servers used to, so that Diamond Dynasty and its single-player modes keep working now those servers are gone.
+Play Diamond Dynasty solo on **Stable** or **Beta**. Choose **Beta** for [head-to-head games online](#head-to-head-beta). See [Releases](https://github.com/ChronoRixun/show23-pc/releases) for the latest version of each and the changes in each update.
 
-**Status: 0.2.17 (Stable), 0.3.0-beta.7 (Beta) with [head-to-head play over the internet](#head-to-head-beta).** The recommended way to play is the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher) (1.5.0 or later; use the latest), one launcher with a tile per game. Download its Windows native portable ZIP from its [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases) and follow its [player guide](https://github.com/ChronoRixun/show-pc-launcher#for-players). It bundles this repository's server and the native game engine built from [`engine/`](engine/README.md), and takes newer engine and server sets from this repository's `set-v` releases: To get the newest set, choose **Check for updates** on the game's page, then press **Play** and choose **Update and play**. The older [show23-pc launcher](https://github.com/ChronoRixun/show23-pc-launcher/releases) stays at 0.2.8 (Stable) and 0.3.0-beta.2 (Beta) and doesn't receive these updates; its Beta channel offers the move to the show-pc launcher. This repository holds the native game engine's source, the server, the developer tools and the design notes. See [docs/status.md](docs/status.md) for what has been seen working in the game and [docs/roadmap.md](docs/roadmap.md) for what comes next.
-
-**Community:** join [The Show PC Community on Discord](https://discord.gg/uJ729Q9TYJ) for help and news. Its #find-a-match channel, shared by Show 23 and Show 24 players, is the place to find opponents for the head-to-head beta.
+For help or a match, join [The Show PC Community](https://discord.gg/uJ729Q9TYJ) on Discord. Show 23 and Show 24 players share **#find-a-match**.
 
 ## What you will need
 
-- Windows 10 or 11, 64-bit, and a graphics card with Vulkan support and current drivers.
-- Your own, legally obtained copy of MLB The Show 23 for PS4 (`CUSA35521`), version 1.00. The optional 1.21 update supplies most special-card pictures.
-- If you're setting up from a package file, your own unpacker (`orbis-unpkg.exe` or `ps4-pkg-tool.exe`) and about 60 GB of free disk space for the unpacked copy. An unpacked game folder is used in place.
+- Windows 10 or 11, 64-bit, and a graphics card with Vulkan 1.3 and current drivers.
+- Your own, legally obtained copy of MLB The Show 23 for PS4 (`CUSA35521`), version 1.00. The optional 1.21 update adds Storylines and special-card pictures. Beta also uses it for the original Showdown pictures.
+- If you're setting up from a package file, your own unpacker (`orbis-unpkg.exe` or `ps4-pkg-tool.exe`) and enough free disk space for the unpacked copy. An unpacked game folder is used in place.
 
 This repository contains **no game files**: no executables, art, audio, rosters, card data, keys or certificates. Everything the game needs is read from the copy you supply, on your machine. The release download contains no game files and no card art either.
 
 ## How it fits together
 
-| Part | Where | Licence |
-|---|---|---|
-| Launcher: checks your game, sets up the install, prepares game files and starts the engine and server | separate repositories: [`show-pc-launcher`](https://github.com/ChronoRixun/show-pc-launcher) (one launcher with a tile per game) and the older [`show23-pc-launcher`](https://github.com/ChronoRixun/show23-pc-launcher) | GPL-3.0 |
-| Local server: plays the part of the game's online service on `127.0.0.1` | [`server/`](server/README.md) | MIT |
-| Developer tools: read-only utilities for packages and rosters | [`tools/`](tools/README.md) | MIT |
-| Native game engine and preparation scripts: runs the game's own code on Windows with a Vulkan renderer | [`engine/`](engine/README.md) | GPL-2.0-or-later |
+The [engine](engine/README.md) runs the game on Windows. The [local server](server/README.md) keeps your Diamond Dynasty progress on your PC. The [launcher](https://github.com/ChronoRixun/show-pc-launcher) is a separate GPL-3.0 project.
+
+For [contributions](CONTRIBUTING.md), use `stable-0.3` for Stable fixes and `main` for Beta. These branches are for development. For the exact source of a release, use the version tag named in its [release notes](https://github.com/ChronoRixun/show23-pc/releases).
 
 ### Folders and licences
 
@@ -37,23 +32,19 @@ This repository contains **no game files**: no executables, art, audio, rosters,
 
 The top-level [`LICENSE`](LICENSE) covers everything outside `engine/` and `pvp-service/`, which carry their own.
 
-More detail is in [docs/architecture.md](docs/architecture.md). Updates, the Stable and Beta channels and mods are described in [docs/launcher.md](docs/launcher.md).
+See the [architecture notes](docs/architecture.md) for more detail.
 
 ## Set up and play
 
-1. Extract the entire `show-pc-*-win64-native-portable.zip` into a new folder and run `show-pc.exe`.
+1. Extract the entire Windows portable ZIP into a new folder and run `show-pc.exe`.
 2. On the MLB The Show 23 tile, choose **Set up**, select your game files and pick a fresh install folder. You can reuse your unpacked game files. Already using show23-pc? Use **Settings > Advanced > Import from show23-pc** instead.
-3. Press **Play**. The first launch prepares game files and can take a few minutes. Later launches are quicker. Closing the game also stops the local server.
+3. Press **Play**. The first launch prepares game files and can take a few minutes. Closing the game also stops the local server.
 
-With the older show23-pc-launcher the steps are the same, with `show23-pc.exe` in place of `show-pc.exe`.
+To update, open **Settings > Updates** for MLB The Show 23. Choose **Check for updates**, then **Download** and **Update engine and server**. Updates keep your saves, Diamond Dynasty progress, settings and imported cards.
 
-From 0.2.0 on, new engine and server files arrive through the launcher's in-app update (**Update engine and server** on the game's page), and saves, Diamond Dynasty progress, settings and imported cards stay where they are.
+To add the optional 1.21 update later, run **Set up** again and choose your update. Play uses game version 1.00. For display options, press **Insert** or **L3 + R3** in the game and open **Display**.
 
-For players coming from 0.1.x: those launchers cannot update to 0.2.0 or later in place. 0.2.0 and later need a fresh download and a new install folder once; game saves and Diamond Dynasty progress start fresh, and the game shows its first-launch tutorial again. The 0.1.x releases used the [shadPS4 emulator build](https://github.com/ChronoRixun/show23-pc-emulator/tree/release) and remain available from the launcher Releases page.
-
-In the launcher you can choose a player name, a 720p or 1080p window (1080p by default), or fullscreen at your desktop size. Play always runs game version 1.00. The optional 1.21 update is used for card pictures.
-
-Games run at a higher frame rate than on the emulator build, and the distorted triangles seen on players in close-ups are fixed.
+The older show23-pc launcher no longer gets these updates. If you still use a 0.1.x emulator release, start with a fresh install folder. Your saves and Diamond Dynasty progress start over.
 
 ## Diamond Dynasty
 
@@ -62,19 +53,29 @@ Games run at a higher frame rate than on the emulator build, and the distorted t
 - **Authored content:** missions, programs, Moments, Conquest maps and Showdowns are data files in `server/content/CUSA35521/<revision>/`, checked when the server starts; the server refuses to start with a clear message if a file is invalid.
 - **Optional special-card import:** the launcher can fetch the card list and missing pictures from the publisher's public website on request.
 
-If an existing progress file cannot be read, the server leaves it intact. Storylines is unavailable on the local server and now shows a message instead of crashing. The Community Market and buying Stubs remain switched off. The server runs on your own PC. You can play Diamond Dynasty solo or join the [head-to-head beta](#head-to-head-beta).
+Storylines needs the optional 1.21 update. You can watch all eight Negro Leagues stories. The episodes aren't playable yet. The Community Market and buying Stubs are unavailable.
+
+## What Beta adds
+
+- **Saves.** The game writes the new save beside the old one and replaces the old one when the new one is complete. If it can't read or write a save, it shows a message.
+- **Road to the Show.** When you pitch, the game now avoids counting a batter twice after **Show Sim Screen** or **Next Appearance**. This fixes the game log and pitch count for new games.
+- **March to October.** Reward Gates pay into your team's Season 5 Team Affinity program. We've seen the first gate pay in the game.
+- **Diamond Dynasty.** Press **Triangle** on a choice pack you own to see its downloaded cards. After an offline game, the Rewards page shows new XP Reward Path rewards and names the cards and packs you earned from other programs. You can save up to four squads and switch between them.
+- **Starting over.** With launcher 1.9.16-beta.8 or later, the game's tile menu offers **Start over in Diamond Dynasty**. This resets cards, Stubs, squads, programs, profile level and online records. It keeps your old progress separately and leaves careers, Franchise saves and settings in place.
 
 ## Head-to-head (beta)
 
-From 0.3.0-beta.1 you can play another person over the internet, started from the game's own menus. MLB The Show 24 has its own head-to-head beta: see [show24-pc](https://github.com/ChronoRixun/show24-pc).
+Online matches require Beta. Both players need the same game update.
 
 **How to play**
 
-1. Both players choose **Manage updates** on the MLB The Show 23 page and set the game to **Beta**. Then choose **Check for updates**, **Download** and **Update engine and server**. Both players must be on the same version.
+1. Both players choose **Beta** under **Settings > Updates** for MLB The Show 23. Then choose **Check for updates**, **Download** and **Update engine and server**.
 2. Press **Play**. For MLB teams, choose **Play Now > Online Rated**, pick your team and confirm. For Diamond Dynasty, choose **Diamond Dynasty > Play > Online Modes**, then select **Casual > 1 vs 1**, **Ranked > 1 vs 1 (Solo)**, **Events** or **Battle Royale**. To play someone you know, see [Play vs. Friends](#play-vs-friends).
 3. When another player searches in the same mode, the game pairs you, shows the lineups and starts the match.
 
-**How it works.** Your game still talks only to the local server on your PC. For a head-to-head match, that server asks a small public pairing service, `showpc.aethyrion.org`, to pair you with another player searching at the same time, and the game's traffic for the match then goes through that service's relay. For Diamond Dynasty, the pairing service also exchanges both players' lineups and team details so each game can load the opponent's team. You do not need to open or forward any ports, and your opponent does not see your IP address. The service runs on a fan's home server. There are no accounts, your player name is just a label, game traffic passes through without being stored or inspected, and its logs hold no player addresses. The local server connects to the pairing service over HTTPS and checks it against a certificate fingerprint that ships with the server files. The service's source is in [`pvp-service/`](pvp-service/README.md).
+**How it works.** A [pairing service](pvp-service/README.md) finds an opponent and relays match traffic. For Diamond Dynasty it also exchanges team details. You can play without forwarding ports.
+
+The examples below describe earlier tests. See the release notes for testing on your version.
 
 **Online Rated (1 vs 1, MLB teams) — Tested**
 
@@ -110,7 +111,7 @@ From 0.3.0-beta.1 you can play another person over the internet, started from th
 
 ### Play vs. Friends
 
-From [0.3.1-beta.2](https://github.com/ChronoRixun/show23-pc/releases/tag/set-v0.3.1-beta.2) you can challenge a friend in Diamond Dynasty. It needs launcher 1.9.11 or newer, with **Play online** switched on for MLB The Show 23. The switch is on by default.
+Switch on **Play online** for MLB The Show 23 in the launcher.
 
 1. Both players are online in the launcher on the **Beta** channel. Your friend shows up in **Diamond Dynasty > Play > Online Modes > Play vs. Friends**.
 2. Send your friend a challenge. They accept it from **My Profile > Game Challenges**.
@@ -120,16 +121,7 @@ From [0.3.1-beta.2](https://github.com/ChronoRixun/show23-pc/releases/tag/set-v0
 - The player who accepts sees a blank postgame summary after a quit. The result is saved correctly.
 - Diamond Dynasty challenges have no **Decline** button. Back out with **Circle** to leave it.
 
-Custom crests show blank.
-
-**What this beta is for.** The Online Rated, Casual, Ranked, Events and Battle Royale tests all used two PCs on the same home network. Play vs. Friends was tested once across two different networks (home Wi-Fi and a phone hotspot), but not with a full game, and **play between separate homes and over real distances has not been tested yet**: this beta is that first test. Settlement at the final out between two PCs also still needs a live test, because our test matches ended early. Your reports will show how it holds up.
-
-**Not available in this beta**
-
-- Co-op of any kind, including 2 vs 2 and 3 vs 3.
-- Text or voice chat.
-- Lag depends on the distance between both players and the service, which is hosted in the United States. Tell us how it plays where you are.
-- The service runs on one home server and may be offline for maintenance at times.
+**Limits.** The Beta supports one-on-one matches. Co-op and chat are unavailable. Distance can affect lag, and maintenance can interrupt play.
 
 Please report how your matches go with the **Head-to-head (beta)** issue form, including when it worked. To find an opponent, post in **#find-a-match** on [Discord](https://discord.gg/uJ729Q9TYJ).
 
@@ -148,16 +140,12 @@ Back up `data/profiles/` and `manifests/` to keep your progress and runtime reco
 
 From the freshly extracted portable release, follow `manual/README.txt`. Run `manual\setup.cmd <install> <base> [update]` with unpacked game folders, then `manual\play.cmd <install> [--fullscreen]` to start the native engine and local server. You can select the same install in the launcher later. The Linux command-line wrappers are retired for this release.
 
-## Known limits
+## Known issues
 
-- Testing so far covers one PC with an NVIDIA graphics card.
-- Shaders compile on first use, so the first few minutes of play can stutter.
-- A full CPU game has not yet been played from start to finish in the release build.
-- Trophies are unsupported in this release.
-- In-game videos have yet to be retested on the native engine.
-- A first special-card import without the 1.21 update downloads thousands of pictures and can take about an hour.
-
-The card import is optional and uses the publisher's public website from the player's own PC. Players should be aware of that site's terms before using it.
+- **Saves:** keep a backup and quit from the game menu. If a save is missing, close any program using it and restart the game. Avoid **Start New** while the save is missing. If March to October offers **Delete Files**, close the other program and retry **Save Progress & Exit**.
+- **March to October:** if you started campaigns with different **Play online** settings, use each campaign's original setting for Bonus XP. Stable still lacks Reward Gate payouts.
+- **Graphics:** the first few minutes can stutter while shaders compile. In Beta, the game draws at 1920 × 1080. Upscaling and frame generation are unavailable.
+- Trophies are unsupported. See the [release notes](https://github.com/ChronoRixun/show23-pc/releases) for other issues specific to your update.
 
 ## Reporting problems
 
@@ -167,17 +155,17 @@ Use the [issue forms here](https://github.com/ChronoRixun/show23-pc/issues/new/c
 - **Head-to-head (beta):** how a match went, good or bad.
 - **Wrong reward or content:** a program, mission, pack or reward that differs from the real game.
 
-Problems with setup, **Play** itself or the card import belong to the launcher you use: the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher/issues) or [show23-pc-launcher](https://github.com/ChronoRixun/show23-pc-launcher/issues).
+Report setup, launch and card import problems to the [launcher project](https://github.com/ChronoRixun/show-pc-launcher/issues).
 
-Attach the newest `server-*.log` and `engine-*.log` from the install's `data/logs/` folder. Logs hold no game files or keys. Please check them for your Windows user name before posting.
+Check the newest `server-*.log` and `engine-*.log` from the install's `data/logs/` folder. Share only relevant lines and remove personal details before posting.
 
 ## Credits
 
-- [mlb_pc](https://github.com/victorgbd/mlb_pc) by victorgbd and its contributors is the basis of the native game engine in [`engine/`](engine/README.md), which lists the changes for Show 23 and the projects mlb_pc builds on. Releases up to 0.2.8 name the earlier home of that source, the `show23` branch and tags of the fork [ChronoRixun/show24-pc](https://github.com/ChronoRixun/show24-pc) (formerly `ChronoRixun/mlb_pc`).
+- [mlb_pc](https://github.com/victorgbd/mlb_pc) by victorgbd and its contributors is the basis of the native game engine in [`engine/`](engine/README.md), which lists the changes for Show 23 and the projects mlb_pc builds on. The earlier home of that source was the `show23` branch and tags of the fork ChronoRixun/show24-pc (formerly `ChronoRixun/mlb_pc`).
 - [shadPS4](https://github.com/shadps4-emu/shadPS4) and its contributors: the native engine's renderer and shader recompiler are built on shadPS4 (through mlb_pc), and the 0.1.x releases ran the game on a shadPS4 build.
-- The launcher is adapted from [Ultimate Legends](https://github.com/ChronoRixun/ultimate-legends), which descends from the [CB Servers Launcher](https://github.com/CBServers/cb-launcher) and the [XLabs Launcher](https://github.com/XLabsProject/launcher).
-- [showdd.io](https://www.showdd.io/), a community card database, was a reference during research for which cards past Chase Packs and Diamond Duos featured. The server does not use it.
-- The package carries third-party notices, including for its LGPL-2.1-or-later build of FFmpeg. The portable version folder contains `LICENSES/engine/SOURCE.txt` for the corresponding engine source. Python and Pillow carry their notices with the server files. See the [bundled software list](https://github.com/ChronoRixun/show23-pc-launcher#bundled-software).
+- The launcher is adapted from Ultimate Legends, which descends from the CB Servers Launcher and the XLabs Launcher.
+- showdd.io, a community card database, was a reference during research for which cards past Chase Packs and Diamond Duos featured. The server does not use it.
+- The package carries third-party notices, including for its LGPL-2.1-or-later build of FFmpeg. The portable version folder contains `LICENSES/engine/SOURCE.txt` for the corresponding engine source. Python and Pillow carry their notices with the server files.
 
 ## Legal
 
