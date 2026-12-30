@@ -699,6 +699,7 @@ STATE_READ_PAUSE = 0.05
 
 # Reloaded reply code uses the running server's module, because that one may hold an unsaved change.
 progress_file = globals().get('_INHERITED_PROGRESS') or load_adjacent('progress_file')
+weekly_challenge = load_adjacent('weekly_challenge')
 StateUnreadable = progress_file.StateUnreadable
 UNSAVED_RETRY = 5.0         # seconds between tries to write a change that could not be saved
 UNSAVED_LAST_WAIT = 3.0     # the same when the server ends; stop_service has this much time left
@@ -9886,6 +9887,98 @@ def moment_backgrounds(content, registered=()):
         and not Path(LAYOUT.base, 'CROSS', 'LIVE', name + '.WEBP').is_file()))
 
 
+WEEKLY_CONTENT = MISSION_CONTENT_DIR.parent / 'weekly' / 'challenges.json'
+WEEKLY_NAMES = ('challenge.current', 'challenge.post_stats', 'challenge.view_leaderboard', 'leaderboard.view_challenge')
+
+
+def weekly_today():
+    return datetime.date.today()
+
+
+@lru_cache(maxsize=2)
+def weekly_entries(path, stamp):
+    return weekly_challenge.read_content(path)
+
+
+@lru_cache(maxsize=2)
+def weekly_players(path, stamp, art_path, art_stamp):
+    with open(art_path, encoding='utf-8') as file:
+        pictures = json.load(file)
+    with open(path, encoding='utf-8') as file:
+        return {card['roster_player_id']: card for card in json.load(file)
+                if str(card['roster_player_id']) in pictures and card['series'] == 'Live'}
+
+
+def weekly_matchup(day):
+    entries = weekly_entries(WEEKLY_CONTENT, os.stat(WEEKLY_CONTENT).st_mtime_ns)
+    prepare_disc_roster()
+    path = derived_roster_path('disc-cards.json')
+    art = derived_roster_path('disc-art.json')
+    players = weekly_players(path, os.stat(path).st_mtime_ns, art, os.stat(art).st_mtime_ns)
+    return weekly_challenge.matchup(entries, day, players)
+
+
+@lru_cache(maxsize=8)
+def weekly_art(folders, requests):
+    registry = {'entries': [], 'files': {}, 'names': set()}
+    source = next((path for path in (Path(folder, 'CROSS', 'LIVE', 'PROFILEBANNER_COTW.WEBP') for folder in folders)
+                   if path.is_file()), None)
+    for index, (name, *texts) in enumerate(requests if source else ()):
+        data = weekly_challenge.render_matchup(source, *texts)
+        if data and register_picture(registry, name, 521900 + index, name, data):
+            registry['names'].add(name)
+    return registry
+
+
+def active_weekly_art():
+    # The client takes the manifest at sign-in, so include the next week as well.
+    requests = []
+    today = weekly_today()
+    try:
+        for day in (today, today + datetime.timedelta(days=7)):
+            chosen = weekly_matchup(day)
+            if chosen:
+                entry, batter, pitcher = chosen
+                requests.append((weekly_challenge.picture_name(day), weekly_challenge.last_name(pitcher),
+                                 weekly_challenge.last_name(batter), tuple((b['name'], b['points']) for b in entry['bonuses'])))
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        print(f'weekly challenge: no pictures ({type(error).__name__})', file=sys.stderr)
+    return weekly_art(tuple(folder for folder in (UPDATE_DIR, LAYOUT.base) if folder), tuple(requests))
+
+
+def weekly_reply(name, params):
+    day = weekly_today()
+    try:
+        chosen = weekly_matchup(day)
+        if chosen is None:
+            return EMPTY_XML, 'weekly challenge: no matchup'
+        state = load_state(migrate_team=False)
+        if name == 'challenge.post_stats':
+            what = weekly_challenge.take_upload(state, day, chosen[1]['roster_player_id'],
+                                                weekly_challenge.parse_upload(params))
+            if what is None:
+                return EMPTY_XML, 'weekly challenge: ignored'
+            if what != 'the same end again' and not save_state(state):
+                return EMPTY_XML, 'weekly challenge: save pending'
+            return EMPTY_XML, f'weekly challenge: {what}'
+        user = os.environ.get('BB_USER_NAME', '').strip()
+        if USER_NAME != 'ScoutLocal' or not user.isprintable() or not 0 < len(user) <= 32:
+            user = USER_NAME
+        if name == 'challenge.current':
+            picture = weekly_challenge.picture_name(day)
+            if picture not in active_weekly_art()['names']:
+                picture = ''
+            answer = weekly_challenge.current(state, day, chosen, user, picture)
+        elif name == 'challenge.view_leaderboard':
+            answer = weekly_challenge.board(state, day, user)
+        else:
+            answer = weekly_challenge.page(state, day, user, ACCOUNT_ID)
+        return envelope(answer), 'weekly challenge'
+    except (OSError, ValueError, TypeError, KeyError, StateUnreadable) as error:
+        print(f'weekly challenge {name} failed ({type(error).__name__})', file=sys.stderr)
+        return EMPTY_XML, 'weekly challenge: unavailable'
+
+
 def card_art():
     """Combined registry used by post_update and the HTTP handler, including after hot reload."""
     players = player_art()
@@ -9914,12 +10007,13 @@ def card_art():
                                    limit=MOMENT_BACKGROUND_LIMIT)
     stories = authored_preview_art(UPDATE_DIR, story_textures(), 'storyline', 521800, limit=MOMENT_BACKGROUND_LIMIT)
     gear = equipment_faces()
+    weekly = active_weekly_art()
     return {'entries': (players['entries'] + packs['entries'] + affinity['entries'] + conquest['entries']
                         + showdown['entries'] + gear['entries'] + program['entries'] + collections['entries']
-                        + events['entries'] + moments['entries'] + stories['entries']),
+                        + events['entries'] + moments['entries'] + stories['entries'] + weekly['entries']),
             'files': ChainMap(players['files'], packs['files'], affinity['files'], conquest['files'],
                               showdown['files'], gear['files'], program['files'], collections['files'],
-                              events['files'], moments['files'], stories['files']),
+                              events['files'], moments['files'], stories['files'], weekly['files']),
             'override': players['override']}
 
 
@@ -14610,6 +14704,8 @@ def reply_body(name, mode, params='', game_data=None):
     live = live_module()
     if live is not None:
         return live.reply_body(name, mode, params, game_data)
+    if name in WEEKLY_NAMES:
+        return weekly_reply(name, params)
     if name == 'mlb_game.create' and game_data is not None:
         try:
             if mini_game_mode(game_data) in DD_PAIRED_SUBMODES:
