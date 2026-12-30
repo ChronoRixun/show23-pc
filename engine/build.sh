@@ -27,7 +27,7 @@ MINGW*|MSYS*)
         -DBB_LTO="${BB_LTO:-OFF}" -DBB_GAME="${BB_GAME:-show23}" -DBB_PREFIX_MAP="${BB_PREFIX_MAP:-ON}" \
         -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ >/dev/null
     echo "GPU library and loader: LTO ${BB_LTO:-OFF}, relative source paths ${BB_PREFIX_MAP:-ON}"
-    if ! ninja -C out/gpu bb-probe bb-gpu-capabilities bb-play > out/gpu-build.log 2>&1; then
+    if ! ninja ${BB_JOBS:+-j"$BB_JOBS"} -C out/gpu bb-probe bb-gpu-capabilities bb-play > out/gpu-build.log 2>&1; then
         grep -v '^\[' out/gpu-build.log | tail -40 >&2
         echo 'Build failed (full log: out/gpu-build.log)' >&2; exit 1
     fi
@@ -121,4 +121,6 @@ if [[ ${1:-} == --test ]]; then
     out/content-test
     "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -Isrc tests/test_cpu_patch.c src/cpu_patch.c -lZydis -o out/cpu-patch-test
     out/cpu-patch-test
+    "$CC" -std=gnu11 -O2 -g -Wall -Wextra -Werror -Isrc tests/test_save_requests.c src/runtime_save_requests.c -o out/save-requests-test
+    out/save-requests-test
 fi

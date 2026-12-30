@@ -251,7 +251,7 @@ static ABI int32_t commerce_result(void *result) {
 }
 static ABI int32_t profile_open_a(const void *p) { (void)p; return dialog_open(3); }
 /* SaveDataDialog. Progress stays running until closed. Loads with multiple existing
- * files go through the window's chooser; other dialogs use their existing defaults.
+ * files, and saves without a free slot, go through the window's chooser; other dialogs use their existing defaults.
  * OrbisSaveDataDialogParam: BaseParam(48), size, mode, dispType, pad, animParam, items,
  * userMsgParam, sysMsgParam, errorCodeParam, progressBarParam, userData, optionParam. */
 enum { SAVE_LIST=1, SAVE_USER_MSG=2, SAVE_SYSTEM_MSG=3, SAVE_ERROR_CODE=4, SAVE_PROGRESS_BAR=5 };
@@ -299,7 +299,7 @@ static void save_list_choose(const RuntimeSaveDataEntry *entry) {
 }
 
 static int open_load_list(int32_t user, const char *title, RuntimeSaveDataEntry *entries,
-                          uint32_t count, uint32_t selected) {
+                          uint32_t count, uint32_t selected, int replace) {
     BbGpuSaveRow *rows=calloc(count,sizeof(*rows));
     if (!rows) return 0;
     for (uint32_t i=0;i<count;++i) {
@@ -307,7 +307,7 @@ static int open_load_list(int32_t user, const char *title, RuntimeSaveDataEntry 
         rows[i].modified=entries[i].param.mtime;
     }
     save_dialog.buttons=runtime_pad_savedata_buttons();
-    int opened=bbgpu_save_list_begin(rows,count,selected);
+    int opened=bbgpu_save_list_begin(rows,count,selected,replace);
     free(rows);
     if (opened) {
         save_dialog.entries=entries;
@@ -337,12 +337,14 @@ static void save_list(const unsigned char *param) {
         uint32_t found;
         RuntimeSaveDataEntry *entries=runtime_savedata_list(user,title,names,count,&found);
         int selected=save_list_focus(entries,found,focus_pos,focus);
-        if (type==2 && found>1) {
-            if (open_load_list(user,title,entries,found,selected<0 ? 0 : (uint32_t)selected)) {
-                printf("Runtime: SaveDataDialog list (load, %u slots, focus %u): awaiting selection\n",found,focus_pos);
+        /* Saving without a new save on offer: all places are taken. The player chooses which one goes, not we. */
+        if (found>1 && (type==2 || (type==1 && !offer_new))) {
+            if (open_load_list(user,title,entries,found,selected<0 ? 0 : (uint32_t)selected,type==1)) {
+                printf("Runtime: SaveDataDialog list (%s, %u slots, focus %u): awaiting selection\n",
+                       type==1 ? "save, no free slot" : "load",found,focus_pos);
                 return;
             }
-            puts("Runtime: SaveDataDialog load chooser unavailable; cancelled");
+            puts("Runtime: SaveDataDialog chooser unavailable; cancelled");
         } else if (selected>=0) {
             save_list_choose(&entries[selected]);
         } else if (offer_new) {
@@ -465,7 +467,8 @@ static void utf8_to_utf16(const char *in, uint16_t *out, uint32_t max) {
 static void ime_complete(int end_status, const char *text) {
     if (!end_status && ime.buffer && ime.max_length) utf8_to_utf16(text,ime.buffer,ime.max_length);
     ime.end_status=end_status; ime.finished=1; ime.running=0;
-    printf("Runtime: ImeDialog %s%s%s\n",end_status ? "cancelled" : "text: ",end_status ? "" : text,"");
+    if (end_status) puts("Runtime: ImeDialog cancelled");
+    else printf("Runtime: ImeDialog text entered (%zu UTF-8 bytes)\n",strlen(text));
 }
 static ABI int32_t ime_init(const ImeParam *param, const void *extended) {
     (void)extended;

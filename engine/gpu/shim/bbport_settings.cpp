@@ -2,9 +2,12 @@
 #include "bbport_settings.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 
@@ -12,9 +15,96 @@ namespace BbSettings {
 
 namespace {
 
+constexpr struct {
+    PresentMode mode;
+    const char* key;
+    const char* env;
+} PresentModes[] = {
+    {PresentMailbox, "mailbox", "Mailbox"},
+    {PresentFifo, "fifo", "Fifo"},
+    {PresentFifoRelaxed, "fifo_relaxed", "FifoRelaxed"},
+    {PresentImmediate, nullptr, "Immediate"},
+};
+
+int saved_upscaler = UpscalerFsr3;
+bool upscaler_override = false;
+bool fsr4_guard_applied = false;
+std::atomic<bool> fsr4_guard_warning{false};
+std::atomic<bool> fsr4_guard_notice{false};
+
 const char* Path() {
     const char* env = std::getenv("BB_CONFIG");
     return env && env[0] ? env : "bbport.ini";
+}
+
+bool WriteFsr4Fallback() {
+    // Preserve other settings, including keys that this engine does not recognize.
+    const std::filesystem::path path = Path();
+    std::ifstream input{path, std::ios::binary};
+    if (!input) {
+        return false;
+    }
+    std::string contents;
+    std::string line;
+    std::string_view newline = "\n";
+    while (std::getline(input, line)) {
+        const bool crlf = line.ends_with('\r');
+        if (crlf) {
+            newline = "\r\n";
+        }
+        const auto key = std::string_view{line}.substr(0, line.find('='));
+        if (key != "upscaler" && key != "fsr4_guard_applied") {
+            contents += line;
+            contents += crlf || !input.eof() ? "\n" : newline;
+        }
+    }
+    const bool read_ok = input.eof() && !input.bad();
+    input.close();
+    if (!read_ok) {
+        return false;
+    }
+    contents += "upscaler=fsr3";
+    contents += newline;
+    contents += "fsr4_guard_applied=1";
+    contents += newline;
+
+    // Replace both keys together. A failed write leaves the original file in place.
+    auto temp = path;
+    temp += ".fsr4-guard-" + std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp";
+    std::ofstream output{temp, std::ios::binary};
+    output << contents;
+    output.close();
+    std::error_code error;
+    if (output) {
+        std::filesystem::rename(temp, path, error);
+        if (!error) {
+            return true;
+        }
+    }
+    std::filesystem::remove(temp, error);
+    return false;
+}
+
+bool NeedsFsr4Guard(unsigned vendor, std::string_view device_name, bool accelerated_int8,
+                    std::uint64_t device_local_bytes) {
+    // Cards sold as 8 GB report slightly under 8 GiB; only the 6 GB class and below are guarded.
+    constexpr std::uint64_t GuardBelow = 7680ULL << 20;
+    if (device_local_bytes && device_local_bytes < GuardBelow) {
+        return true;
+    }
+    constexpr unsigned Nvidia = 0x10de;
+    if (vendor == Nvidia) {
+        // GTX and GeForce GT can report accelerated DP4A without RTX matrix hardware.
+        if (device_name.find("GTX") != device_name.npos ||
+            device_name.find("GeForce GT ") != device_name.npos) {
+            return true;
+        }
+        if (device_name.find("RTX") != device_name.npos) {
+            return false;
+        }
+    }
+    return !accelerated_int8;
 }
 
 float Clamp(float v, float lo, float hi) {
@@ -60,6 +150,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.debug_view = std::clamp(i, 0, DebugViewCount - 1);
     } else if (key == "show_fps") {
         v.show_fps = i != 0;
+    } else if (key == "fsr4_guard_applied") {
+        fsr4_guard_applied = i != 0;
     } else if (key == "fsr4_auto_exposure") {
         v.fsr4_auto_exposure = i != 0;
     } else if (key == "fsr4_invert_jitter") {
@@ -68,6 +160,14 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.model_lod = std::clamp(i, -2, 2);
     } else if (key == "live_resolution") {
         v.live_resolution = value == "auto" ? -1 : std::clamp(i, 0, 1);
+    } else if (key == "present_mode") {
+        v.present_mode = PresentAuto;
+        for (const auto& mode : PresentModes) {
+            if (mode.key && value == mode.key) {
+                v.present_mode = mode.mode;
+                break;
+            }
+        }
     } else if (key == "output_res") {
         for (int r = 0; r < OutputCount; ++r) {
             if (value == std::to_string(OutputWidths[r]) + "x" + std::to_string(OutputHeights[r])) {
@@ -92,6 +192,12 @@ Values& Get() {
 
 void Load() {
     auto& v = Get();
+    v.upscaler = UpscalerFsr3;
+    v.present_mode = PresentAuto;
+    upscaler_override = false;
+    fsr4_guard_applied = false;
+    fsr4_guard_warning = false;
+    fsr4_guard_notice = false;
     for (int e = 0; e < EffectCount; ++e) {
         v.effects[e] = Effects[e].default_on;
     }
@@ -109,8 +215,10 @@ void Load() {
         std::fclose(file);
         std::printf("Settings: %s\n", Path());
     }
+    saved_upscaler = v.upscaler;
     // Environment overrides (scripts, A/B tests).
     if (const char* env = std::getenv("BB_UPSCALER")) {
+        upscaler_override = true;
         v.upscaler = UpscalerOff;
         for (int u = 0; u < UpscalerCount; ++u) {
             if (std::strcmp(env, UpscalerName(u)) == 0) v.upscaler = u;
@@ -136,7 +244,66 @@ void Load() {
     }
     v.startup_model_lod = v.model_lod;
     v.startup_output_res = v.output_res;
+    v.startup_present_mode = v.present_mode;
     v.startup_live_resolution = v.live_resolution;
+}
+
+PresentDecision ResolvePresentMode(std::string_view env, PresentMode ini, unsigned supported) {
+    PresentMode requested = ini == PresentAuto ? PresentMailbox : ini;
+    const char* source = ini == PresentAuto ? "default" : "bbport.ini";
+    for (const auto& mode : PresentModes) {
+        // The launcher always asks for Mailbox, so that value must not undo a choice from the menu.
+        if (env == mode.env && (ini == PresentAuto || mode.mode != PresentMailbox)) {
+            requested = mode.mode;
+            source = "BB_PRESENT_MODE";
+            break;
+        }
+    }
+    // An unavailable explicit request follows the automatic order. Vulkan guarantees FIFO.
+    for (auto mode : {requested, PresentMailbox, PresentFifoRelaxed}) {
+        if (supported & mode) {
+            return {requested, mode, source};
+        }
+    }
+    return {requested, PresentFifo, source};
+}
+
+void ConfigureFsr4Guard(unsigned vendor, std::string_view device_name, bool accelerated_int8,
+                        std::uint64_t device_local_bytes, bool fsr4_supported,
+                        bool fsr411_supported) {
+    const bool slow = NeedsFsr4Guard(vendor, device_name, accelerated_int8, device_local_bytes);
+    std::printf("Upscaler: FSR 4 guard %s (%.*s, %llu MiB device-local, fast INT8 %s)\n",
+                slow ? "on" : "off", static_cast<int>(device_name.size()), device_name.data(),
+                static_cast<unsigned long long>(device_local_bytes >> 20), accelerated_int8 ? "yes" : "no");
+    fsr4_guard_warning = slow && fsr4_supported;
+    const bool supported_choice =
+        fsr4_supported && (saved_upscaler == UpscalerFsr4 ||
+                           (saved_upscaler == UpscalerFsr411 && fsr411_supported));
+    if (!slow || !supported_choice || fsr4_guard_applied) {
+        return;
+    }
+    if (!upscaler_override) {
+        Get().upscaler = UpscalerFsr3;
+    }
+    fsr4_guard_applied = true;
+    fsr4_guard_notice = true;
+    if (WriteFsr4Fallback()) {
+        std::printf("Upscaler: %s\n", Fsr4GuardNotice());
+    } else {
+        std::printf("Upscaler: %s (could not save the change to %s)\n", Fsr4GuardNotice(), Path());
+    }
+}
+
+const char* Fsr4GuardWarning() {
+    return fsr4_guard_warning.load(std::memory_order_relaxed)
+               ? "FSR 4 is very heavy on this graphics card. FSR 3.1 or Off is recommended."
+               : nullptr;
+}
+
+const char* Fsr4GuardNotice() {
+    return fsr4_guard_notice.load(std::memory_order_relaxed)
+               ? "The saved FSR 4 preference changed to FSR 3.1. You can select FSR 4 again."
+               : nullptr;
 }
 
 void ConfigureUpscalerSupport(bool fsr4, bool fsr411) {
@@ -225,9 +392,21 @@ void Save() {
                  OutputWidths[v.output_res], OutputHeights[v.output_res]);
     std::fprintf(file, "frame_gen=%s\nframe_gen_multiplier=%d\n", FrameGenName(v.frame_gen),
                  v.frame_gen_multiplier.load());
+    if (fsr4_guard_applied) {
+        std::fputs("fsr4_guard_applied=1\n", file);
+    }
     // Read by run.sh at start.
     std::fprintf(file, "live_resolution=%s\n", v.live_resolution < 0 ? "auto"
                                                   : v.live_resolution ? "1" : "0");
+    const auto present = v.present_mode.load();
+    const char* present_key = "auto";
+    for (const auto& mode : PresentModes) {
+        if (mode.key && mode.mode == present) {
+            present_key = mode.key;
+            break;
+        }
+    }
+    std::fprintf(file, "present_mode=%s\n", present_key);
     std::fclose(file);
 }
 

@@ -58,7 +58,13 @@ class SquadExchangeTests(ServiceTestCase):
         self.assertError(self.api.request("GET", path, token=join), 404, "game_not_found")
 
     def test_show24_friend_squads_and_finished_result_are_guarded(self):
-        identity = self.identity(title="CUSA43942.dd_friend", version="01.00")
+        self.assert_friend_squads_and_finished_result("CUSA43942.dd_friend")
+
+    def test_show23_friend_squads_and_finished_result_are_guarded(self):
+        self.assert_friend_squads_and_finished_result("CUSA35521.dd_friend")
+
+    def assert_friend_squads_and_finished_result(self, title):
+        identity = self.identity(title=title, version="01.00")
         status, host = self.api.create_game(identity, "friend")
         self.assertEqual(status, 201, host)
         status, guest = self.api.join_game(identity, code=host["code"])

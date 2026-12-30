@@ -355,13 +355,18 @@ static int convertOrbisFlagsToPosix(int sock_type, int sce_flags) {
 
 // On Windows, MSG_DONTWAIT is not handled natively by recv/send.
 // This function uses select() with zero timeout to simulate non-blocking behavior.
-static int socket_is_ready(int sock, bool is_read = true) {
+static int socket_is_ready(net_socket sock, bool is_read = true) {
     fd_set fds{};
     FD_ZERO(&fds);
     FD_SET(sock, &fds);
     timeval timeout{0, 0};
-    int res =
-        select(sock + 1, is_read ? &fds : nullptr, is_read ? nullptr : &fds, nullptr, &timeout);
+    // A Windows SOCKET is pointer-sized and select() ignores nfds there.
+#ifdef _WIN32
+    const int nfds = 0;
+#else
+    const int nfds = sock + 1;
+#endif
+    int res = select(nfds, is_read ? &fds : nullptr, is_read ? nullptr : &fds, nullptr, &timeout);
     if (res == 0) {
         *Libraries::Kernel::__Error() = ORBIS_NET_EWOULDBLOCK;
         return -1;
@@ -545,19 +550,21 @@ int PosixSocket::SendMessage(const OrbisNetMsghdr* msg, int flags) {
                              &wsasendmsg, sizeof(wsasendmsg), &bytes, nullptr, nullptr) != 0) {
                     // fallback to send()
                     sent = ::send(sock, buf, remaining, 0);
+                    if (sent == SOCKET_ERROR)
+                        return ConvertReturnErrorCode(sent);
                 } else {
                     DWORD bytesSent = 0;
                     int res = wsasendmsg(
                         sock, reinterpret_cast<LPWSAMSG>(const_cast<OrbisNetMsghdr*>(msg)), 0,
                         &bytesSent, nullptr, nullptr);
                     if (res == SOCKET_ERROR)
-                        return ConvertReturnErrorCode(WSAGetLastError());
+                        return ConvertReturnErrorCode(res);
                     sent = bytesSent;
                 }
             } else {
                 sent = ::send(sock, buf, remaining, 0);
                 if (sent == SOCKET_ERROR)
-                    return ConvertReturnErrorCode(WSAGetLastError());
+                    return ConvertReturnErrorCode(sent);
             }
 
             totalSent += sent;
@@ -716,20 +723,20 @@ int PosixSocket::ReceiveMessage(OrbisNetMsghdr* msg, int flags) {
                     // fallback to recv()
                     received = ::recv(sock, buf, remaining, 0);
                     if (received == SOCKET_ERROR)
-                        return ConvertReturnErrorCode(WSAGetLastError());
+                        return ConvertReturnErrorCode(received);
                 } else {
                     DWORD bytesReceived = 0;
                     int res = wsarecvmsg(sock, reinterpret_cast<LPWSAMSG>(msg), &bytesReceived,
                                          nullptr, nullptr);
                     if (res == SOCKET_ERROR)
-                        return ConvertReturnErrorCode(WSAGetLastError());
+                        return ConvertReturnErrorCode(res);
                     received = bytesReceived;
                 }
             } else {
                 // fallback to recv() for UDP or single-buffer
                 received = ::recv(sock, buf, remaining, 0);
                 if (received == SOCKET_ERROR)
-                    return ConvertReturnErrorCode(WSAGetLastError());
+                    return ConvertReturnErrorCode(received);
             }
 
             totalReceived += received;

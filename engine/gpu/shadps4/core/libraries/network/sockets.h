@@ -46,6 +46,7 @@ typedef int net_socket;
 #endif
 #include <condition_variable>
 #include <deque>
+#include <atomic>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -89,6 +90,7 @@ struct Socket {
     virtual std::optional<net_socket> Native() = 0;
     std::mutex m_mutex;
     std::mutex receive_mutex;
+    std::atomic<bool> closed{false}; // set by sys_socketclose
     int socket_type;
 };
 

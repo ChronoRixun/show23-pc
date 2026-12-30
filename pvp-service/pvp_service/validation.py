@@ -43,7 +43,7 @@ _SETTINGS_MAX_KEY = 32
 _SETTINGS_MAX_STRING = 128
 _SAFE_INTEGER = 2**53
 DD_SQUAD_TITLE = "CUSA35521.dd_casual"
-DD_SQUAD_TITLES = frozenset((DD_SQUAD_TITLE, "CUSA35521.ranked_seasons", "CUSA35521.events",
+DD_SQUAD_TITLES = frozenset((DD_SQUAD_TITLE, "CUSA35521.dd_friend", "CUSA35521.ranked_seasons", "CUSA35521.events",
                             "CUSA35521.battle_royale", "CUSA43942.dd_casual", "CUSA43942.dd_friend",
                             "CUSA43942.ranked_seasons", "CUSA43942.events", "CUSA43942.battle_royale"))
 DD_SQUAD_MAX_BYTES = 4096

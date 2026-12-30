@@ -159,7 +159,8 @@ PORT = 10000
 # The loopback address both listeners use (run --bind=127.x.y.z). Two copies of the game on one PC
 # each get their own server: copy B (BB_SHOW23_BIND=127.0.0.2) talks to the server on 127.0.0.2.
 BIND = '127.0.0.1'
-ACCOUNT_ID = 0x0123456789abcdef  # the emulator's local account id (scout_online.h)
+LOCAL_SESSION_FLAGS = 0x0123456789abcdef
+ACCOUNT_ID = LOCAL_SESSION_FLAGS  # the shared local account before PvP configuration
 USER_NAME = 'ScoutLocal'
 
 NAMES = {}
@@ -346,8 +347,8 @@ def auth_ticket(w):
 
 
 def session_ticket(w):
-    # two 64-bit numbers, name, expiry, 16 bytes, two blocks
-    return (w.u64(ACCOUNT_ID).u64(ACCOUNT_ID).string(USER_NAME).string(expiry())
+    # Account, capabilities (including cross-platform play), name, expiry, and authentication fields.
+    return (w.u64(ACCOUNT_ID).u64(LOCAL_SESSION_FLAGS).string(USER_NAME).string(expiry())
             .raw(b'SCOUT-SESS-TKT01').blob(b'scout-session').blob(b'scout-signature'))
 
 
@@ -696,40 +697,46 @@ STATE_READ_TRIES = 5
 STATE_READ_PAUSE = 0.05
 
 
-class StateUnreadable(Exception):
-    """The progress file exists but could not be read; it has been left untouched."""
+# Reloaded reply code uses the running server's module, because that one may hold an unsaved change.
+progress_file = globals().get('_INHERITED_PROGRESS') or load_adjacent('progress_file')
+StateUnreadable = progress_file.StateUnreadable
+UNSAVED_RETRY = 5.0         # seconds between tries to write a change that could not be saved
+UNSAVED_LAST_WAIT = 3.0     # the same when the server ends; stop_service has this much time left
 
 
 def load_state(*, migrate_team=True):
-    failure = None
-    for attempt in range(STATE_READ_TRIES):
-        try:
-            with open(STATE_FILE, encoding='utf-8') as f:
-                state = json.load(f)
-        except FileNotFoundError:
-            return {}                   # a first run
-        except (OSError, ValueError, RecursionError) as error:
-            failure = error
-            if attempt + 1 < STATE_READ_TRIES:
-                time.sleep(STATE_READ_PAUSE)
-            continue
-        if isinstance(state, dict):
-            break
-        failure = ValueError('it does not hold a progress record')
-    else:
-        raise StateUnreadable(
-            'The progress file %s exists but cannot be read (%s). It was left untouched. Close other '
-            'programs that may be using it, or restore a backup, then start again.' % (STATE_FILE, failure))
+    state = progress_file.progress(STATE_FILE).read(STATE_READ_TRIES, STATE_READ_PAUSE)
     if migrate_team and migrate_local_team(state):
         save_state(state)
     return state
 
 
 def save_state(state):
-    os.makedirs(os.path.dirname(os.path.abspath(STATE_FILE)), exist_ok=True)
-    with open(STATE_FILE + '.part', 'w', encoding='utf-8') as f:
-        json.dump(state, f, indent=1)
-    os.replace(STATE_FILE + '.part', STATE_FILE)
+    """Never raises for a file problem: a change that cannot be written yet is kept and tried again.
+
+    False while the change is only in memory, for example on a full disk, or if another program changed the
+    file while an earlier save was waiting: then that file is used, and load_state() returns it."""
+    return progress_file.progress(STATE_FILE).write(state)
+
+
+def confirm_saved():
+    """Raises OSError while the newest change is only in memory and would be lost if the server ended."""
+    progress = progress_file.progress(STATE_FILE)
+    if not progress.kept():
+        progress.flush()
+    if not progress.kept():
+        raise OSError('the progress is only in memory')
+
+
+def refuse_start(log, error):
+    log(f'progress: the server does not start. {error}')    # Players send this file, not the console text.
+    sys.exit(str(error))
+
+
+async def retry_unsaved():
+    while True:
+        await asyncio.sleep(UNSAVED_RETRY)
+        progress_file.flush_all()
 
 
 # ---------------------------------------------------------------- profile XP and rewards
@@ -745,6 +752,9 @@ STUBS_PER_GAME = 200                      # invented flat amount until win/loss 
 STARTING_STUBS = 5000                     # a new install's opening balance, enough for a few packs
 PROGRAM_ID = 1                            # local reward path
 PROGRAM_NAME = 'Season 1 XP Reward Path'
+# Local programs never end, but the Programs menu writes "Ends In: EXPIRED" without a time. Every reply sends this
+# one, so it always reads "365 days 00 hours"; the half hour keeps it there while the menu is open.
+PERMANENT_PROGRAM_TIME = 365 * 86400 + 1800
 PROGRAM_DESCRIPTION = 'Earn XP by playing games.'
 STUBS_EXTRA_TYPE = 0                       # GUESS: currency icon index in the extra-reward widgets
 
@@ -1146,10 +1156,12 @@ MISSION_REROLL_FLAG = 'reward_flag_ab_dkxi'  # 0x35fa44, hash 0xbc667a79 gates G
 # Type-0 detail indexes the global slot vector. Keep one small ordered board.
 DAILY_SLOT_LIMIT = 10
 DD_CASUAL_SUBMODE = 1  # ARENA on both sides of the DD Casual game-control stream.
+DD_FRIEND_SUBMODE = 2
 DD_RANKED_SUBMODE = 0  # Arena Ranked, checked separately from the menu's matchmaking marker.
 DD_EVENT_SUBMODE = 9  # Native Events start at 0xb6c36e.
 DD_BR_SUBMODE = 7  # Native Gauntlet builder stores 7 at 0xb6b38e.
-DD_PAIRED_SUBMODES = (DD_RANKED_SUBMODE, DD_CASUAL_SUBMODE, DD_EVENT_SUBMODE, DD_BR_SUBMODE)
+DD_PAIRED_SUBMODES = (DD_RANKED_SUBMODE, DD_CASUAL_SUBMODE, DD_FRIEND_SUBMODE, DD_EVENT_SUBMODE, DD_BR_SUBMODE)
+FRIEND_MODE = 'dd_friend'
 RANKED_MODE = 'ranked_seasons'
 EVENT_MODE = 'events'
 BR_MODE = 'battle_royale'
@@ -3212,6 +3224,9 @@ def affinity_pay_tiers(state, track, tiers):
                 grant_owned_pack(shop, pack_id)
             if substitute:
                 grant_owned_pack(shop, AFFINITY_PACK_REWARDS['unlock'])
+        role = tier['reward']
+        if role in AFFINITY_ROLES and not choices.get(role):    # the division pack was paid instead
+            owed_rewards(state).append({'affinity': track.id, 'role': role})
         if item:
             grant_affinity_inventory(state, item, 1)
         if stubs or xp:
@@ -3241,13 +3256,8 @@ def seasonal_affinity_grant(state, track, saved):
     saved['paid'] = reached
 
 
-def seasonal_affinity_record_game(state, receipt, record, awards, *, card_ids=None):
-    tracks = active_title_content().team_affinity
-    affinity = state.setdefault('team_affinity', {})
-    receipts = affinity.setdefault('game_receipts', {})
-    if receipt in receipts:
-        return
-    migrate_seasonal_affinity(state, tracks)
+def seasonal_affinity_appearances(state, record, awards, *, card_ids=None):
+    """The player's cards in this game, with their stat lines and Parallel XP."""
     sides = [side for side in SUMMARY_SIDES if record['players'][side] == ACCOUNT_ID]
     stats = (record.get('stats') or {}).get(sides[0]) if len(sides) == 1 else None
     appearances = []
@@ -3266,6 +3276,21 @@ def seasonal_affinity_record_game(state, receipt, record, awards, *, card_ids=No
                 if not saves_valid and 'saves' in line.get('pitching', {}):
                     line = dict(line, pitching={k: v for k, v in line['pitching'].items() if k != 'saves'})
                 appearances.append((item, card, line, pxp_by_card.get(card.get('uuid'), 0)))
+    return appearances
+
+
+def seasonal_affinity_record_game(state, receipt, record, awards, *, card_ids=None):
+    seasonal_affinity_settle(state, receipt, record,
+                             seasonal_affinity_appearances(state, record, awards, card_ids=card_ids))
+
+
+def seasonal_affinity_settle(state, receipt, record, appearances):
+    tracks = active_title_content().team_affinity
+    affinity = state.setdefault('team_affinity', {})
+    receipts = affinity.setdefault('game_receipts', {})
+    if receipt in receipts:
+        return
+    migrate_seasonal_affinity(state, tracks)
     receipts[receipt] = affinity_card_clubs(card for _, card, _, _ in appearances
                                            if type(card.get('team_id')) is int)
     voucher = record['sub_mode'] == 6
@@ -3477,6 +3502,148 @@ def settle_daily_missions(profile, credits):
             paid_cycles[key] = cycles
 
 
+# REWARDS THAT ARE STILL OWED. A card or a choice pack that needs the card import pays Stubs while the import is
+# missing. The profile keeps a list of these, and a later start pays the real reward; the Stubs stay with the player.
+# The list is outside the program's own progress, because every new round clears that.
+OWED_KINDS = ('card', 'pack')
+# These paid another reward in 0.2.5 or 0.2.6, so an old save does not show whether today's reward is missing.
+OWED_UNCLEAR = {(program, threshold) for program in (735002, 735005, 735006, 736008) for threshold in (10, 20, 30)}
+
+
+def owed_rewards(state):
+    return state.setdefault('profile', {}).setdefault('owed_rewards', [])
+
+
+def note_owed_reward(state, reward, substituted, place):
+    if substituted and reward['kind'] in OWED_KINDS:
+        owed_rewards(state).append(place)
+
+
+def grant_reward_packs(state, products, quantity):
+    shop = state.setdefault('pack_shop', {})
+    for _ in range(quantity):
+        product = products[0] if len(products) == 1 else PACK_RANDOM.choice(products)
+        if product in SHOP_BUNDLES:
+            grant_shop_bundle(shop, SHOP_BUNDLES[product])
+        else:
+            grant_owned_pack(shop, product)
+
+
+def pay_owed_reward(state, place):
+    """Grant the card or pack of this place without its Stubs and XP, which were paid at the time."""
+    content = active_title_content()
+    if 'affinity' in place:
+        track, role = (content.team_affinity or {}).get(place['affinity']), place['role']
+        if track is None or role not in AFFINITY_ROLES or not affinity_available_choices(track, {role}).get(role):
+            return False
+        grant_owned_pack(state.setdefault('pack_shop', {}), track.choices[role])
+        return True
+    if 'collection' in place:
+        definition = ((content.collections or {}).get('collections') or {}).get(place['collection'])
+        if definition is None:
+            return False
+        count = sum(1 for _ in collection_members(definition['selector']))
+        reward = next((row for key, _, row in collection_tiers(definition, count) if key == place['tier']), None)
+        if reward is None or reward['kind'] not in OWED_KINDS:
+            return False
+        tier = collection_reward(reward)
+        if tier.kind == 'Player':
+            grant_card_copies(state, tier.row, 1)
+        elif tier.kind == 'pack':
+            grant_reward_packs(state, [tier.product], tier.quantity)
+        else:
+            return False
+        return True
+    program = content.programs.get(place['program'])
+    level, definition = next(((level, row) for level, row in enumerate(program['tiers'], 1)
+                              if row['threshold'] == place['threshold']), (0, None)) if program else (0, None)
+    if definition is None or definition['reward']['kind'] not in OWED_KINDS:
+        return False
+    reward = definition['reward']
+    products = authored_reward_products(reward) if reward['kind'] == 'pack' else None
+    tier = authored_reward_tier(level, definition, products=products)
+    if tier.card is not None:
+        grant_card_copies(state, tier.card, 1)
+    elif tier.pack_id:
+        # Only programs with parallel goals pay a quantity (grant_authored_tiers pays one pack).
+        grant_reward_packs(state, products, reward.get('quantity', 1) if program.get('parallel_goals') else 1)
+    else:
+        return False
+    return True
+
+
+def find_unpaid_rewards(state):
+    """Places in a save from before the list that are marked as paid although their card or pack never came in.
+
+    Gained cards are never taken off again (exchanges count apart), and an opened choice pack leaves its picks. A
+    reward that could have come in some other way counts as received."""
+    content = active_title_content()
+    profile, shop = state.get('profile', {}), state.get('pack_shop', {})
+    gained, owned, choices = shop.get('gained_cards', {}), shop.get('owned_packs', {}), choice_pack_products()
+    holds = Counter(owned.values())
+    opened = [{item for receipt in draft.get('receipts', ()) for item in receipt.get('selected', receipt['picks'])}
+              for pack, draft in shop.get('choice_drafts', {}).items() if pack not in owned]
+    found, packs = [], {}
+    for program in content.programs.values():
+        saved = authored_program_state(profile, program)
+        parallel = program.get('parallel_goals')
+        claimed = authored_claim_thresholds(program, saved) if parallel else set(saved.get('claimed_tiers', ()))
+        for level, tier in enumerate(program['tiers'], 1):
+            reward, place = tier['reward'], {'program': program['id'], 'threshold': tier['threshold']}
+            if ((tier['threshold'] if parallel else level) not in claimed
+                    or (program['id'], tier['threshold']) in OWED_UNCLEAR):
+                continue
+            if 'replaces' in reward and (saved.get('claimed_pack_rewards', {}).get(str(level))
+                                         != reward.get('product_id')):
+                continue        # still the older pack; the program itself pays the replacement
+            if reward['kind'] == 'card' and not gained.get(reward['uuid']):
+                found.append(place)
+            elif reward['kind'] == 'pack':
+                products = tuple(reward.get('products') or (reward['product_id'],))
+                if all(product in choices for product in products):
+                    packs.setdefault(products, []).append(place)
+    for products, places in packs.items():
+        cards_in = {item for product in products for row in choices[product].get('rounds', ()) for item in row['options']}
+        received = sum(holds[product] for product in products) + sum(bool(row) and row <= cards_in for row in opened)
+        found.extend(places[received:])
+    for number, definition in ((content.collections or {}).get('collections') or {}).items():
+        paid = state.get('collections', {}).get(str(number), {}).get('paid')
+        if paid:
+            count = sum(1 for _ in collection_members(definition['selector']))
+            found.extend({'collection': number, 'tier': key} for key, _, reward in collection_tiers(definition, count)
+                         if key in paid and reward['kind'] == 'card' and not gained.get(reward['uuid']))
+    return found
+
+
+def settle_owed_rewards(state):
+    """Once per start, because imported cards appear only then. Returns (paid, still owed, changed)."""
+    profile = state.setdefault('profile', {})
+    changed = not profile.get('owed_rewards_checked')
+    if changed:
+        known = list(owed_rewards(state))
+        owed_rewards(state).extend(place for place in find_unpaid_rewards(state) if place not in known)
+        profile['owed_rewards_checked'] = 1
+    owed = profile.get('owed_rewards', [])
+    waiting = [place for place in owed if not pay_owed_reward(state, place)]
+    paid = len(owed) - len(waiting)
+    if waiting:
+        profile['owed_rewards'] = waiting
+    else:
+        profile.pop('owed_rewards', None)
+    return paid, len(waiting), changed or paid > 0
+
+
+def pay_owed_rewards_at_start(log):
+    state = load_state()
+    paid, waiting, changed = settle_owed_rewards(state)
+    if changed:
+        save_state(state)       # the rewards and the shorter list go into the file together
+    if paid:
+        log(f'rewards: {paid} earned before the card import are paid now')
+    if waiting:
+        log(f'rewards: {waiting} wait for the card import')
+
+
 def grant_authored_tiers(state, program, saved, points, *, upgrades_only=False):
     if program.get('parallel_goals'):
         return grant_authored_thresholds(state, program, saved, points)
@@ -3493,7 +3660,12 @@ def grant_authored_tiers(state, program, saved, points, *, upgrades_only=False):
                 continue
         elif upgrades_only or points < tier['threshold']:
             continue
-        grant_path_reward(state, state.setdefault('profile', {}), authored_reward_tier(level, tier))
+        paid = authored_reward_tier(level, tier)
+        place = {'program': program['id'], 'threshold': tier['threshold']}
+        if earned and place in state.get('profile', {}).get('owed_rewards', ()):
+            owed_rewards(state).remove(place)       # the replacement is paid instead
+        grant_path_reward(state, state.setdefault('profile', {}), paid)
+        note_owed_reward(state, reward, paid.card is None and not paid.pack_id, place)
         if replacement:
             pack_claims[str(level)] = product_id
         claimed.add(level)
@@ -3522,13 +3694,9 @@ def grant_authored_thresholds(state, program, saved, points):
             gains = items.setdefault(reward['kind'], {})
             gains[reward['uuid']] = gains.get(reward['uuid'], 0) + 1
         elif tier.pack_id:
-            shop = state.setdefault('pack_shop', {})
-            for _ in range(reward.get('quantity', 1)):
-                product = products[0] if len(products) == 1 else PACK_RANDOM.choice(products)
-                if product in SHOP_BUNDLES:
-                    grant_shop_bundle(shop, SHOP_BUNDLES[product])
-                else:
-                    grant_owned_pack(shop, product)
+            grant_reward_packs(state, products, reward.get('quantity', 1))
+        note_owed_reward(state, reward, tier.card is None and not tier.pack_id,
+                         {'program': program['id'], 'threshold': threshold})
         if tier.stubs:
             profile['stubs'] = profile.get('stubs', 0) + tier.stubs
         if tier.xp:
@@ -3691,15 +3859,18 @@ def pitching_pxp(line, won):
     return thirds, ', '.join(labels)
 
 
-def measure_parallel_awards(state, record, won, *, card_ids=None):
+def measure_parallel_awards(state, record, won, *, card_ids=None, local_side=None):
     """Measure before the game or a staged Conquest battle consumes the match context."""
-    if (record['game_type'] != 'ARENA' or record['sub_mode'] not in (*MISSION_MODES, DD_RANKED_SUBMODE)
+    modes = (*MISSION_MODES, DD_RANKED_SUBMODE) if local_side is None else (DD_FRIEND_SUBMODE,)
+    if (record['game_type'] != 'ARENA' or record['sub_mode'] not in modes
             or record['outcome'] != 'FINISHED' or not record.get('stats')):
         return []
-    sides = [side for side in SUMMARY_SIDES if record['players'][side] == ACCOUNT_ID]
-    if len(sides) != 1:
-        return []
-    lines = record['stats'][sides[0]]['cards']
+    if local_side is None:
+        sides = [side for side in SUMMARY_SIDES if record['players'][side] == ACCOUNT_ID]
+        if len(sides) != 1:
+            return []
+        local_side, = sides
+    lines = record['stats'][local_side]['cards']
     appearances = [card['batting'].get('plate_appearances') for card in lines.values()]
     if not won and (any(type(pa) is not int or pa < 0 for pa in appearances) or sum(appearances) < 8):
         return []
@@ -3806,7 +3977,7 @@ def queue_profile_xp(profile, amount):
     profile['pending_xp'] = profile.get('pending_xp', 0) + amount
 
 
-def xp_grant_answer(body, *, casual_id=None):
+def xp_grant_answer(body, *, casual_id=None, record_grants=True):
     # 0x16c6ac0: count, 18 bytes per entry, and two u64s at the end (zero and send time).
     r = Reader(body)
     n = r.u32()
@@ -3837,7 +4008,7 @@ def xp_grant_answer(body, *, casual_id=None):
         if t == newest_t:
             newest_counts[identity] += 1
         if idx < len(XP_GRANT):
-            if not diagnostic:
+            if record_grants and not diagnostic:
                 added += XP_GRANT[idx]
         else:
             unknown += 1
@@ -3845,16 +4016,20 @@ def xp_grant_answer(body, *, casual_id=None):
 
     if n:
         p['grant_mark'] = {'time': newest_t, 'counts': dict(newest_counts)}
-    if casual_id is None:
-        queue_profile_xp(p, added)
-    elif added:
-        h2h = state.setdefault('h2h', {})
-        receipt = h2h.get('matches', {}).get(casual_id)
-        if receipt is None:
-            pending = h2h.setdefault('casual_pending_xp', {})
-            pending[casual_id] = pending.get(casual_id, 0) + added
-        elif receipt.get('casual_game_credit') or receipt.get('ranked_game_credit'):
-            apply_casual_xp(state, receipt, added)
+    if record_grants:
+        if casual_id is None:
+            queue_profile_xp(p, added)
+        elif added:
+            h2h = state.setdefault('h2h', {})
+            receipt = h2h.get('matches', {}).get(casual_id)
+            if receipt is None:
+                pending = h2h.setdefault('casual_pending_xp', {})
+                pending[casual_id] = pending.get(casual_id, 0) + added
+            elif (receipt.get('casual_game_credit') or receipt.get('ranked_game_credit')
+                  or receipt.get('friend_game_credit')):
+                apply_casual_xp(state, receipt, added)
+    elif casual_id is not None:
+        state.get('h2h', {}).get('casual_pending_xp', {}).pop(casual_id, None)
     p.setdefault('xp', 0)
     level, prog, into, need = up_levels(p['xp'])
     # Reader 0x16c72c0, consumer 0xb14ad0: accepted clears the queue, cap_seconds 0 means no cap.
@@ -3866,6 +4041,8 @@ def xp_grant_answer(body, *, casual_id=None):
     note += f'{n} grants, {counted} new, {added:+d} XP, total {p["xp"]}, level {level + 1}'
     if casual_id is not None:
         note += f', DD Casual {casual_id[:8]} (settlement gated)'
+    if not record_grants:
+        note += ', abandoned match'
     if diagnostic:
         note += ', Blue Test diagnostic'
     if unknown:
@@ -5431,12 +5608,24 @@ def showdown_catalogue(run=None, diagnostic=None, *, authored=None):
     return mini_xml(response)
 
 
+UNTITLED_SHOWDOWN_COVERS = {'PRO_FINEST'}       # a pattern without a title, also in the 1.21 update
+
+
+def showdown_page_text(definition):
+    """(cover, description). The game shows a Showdown's name only as part of its cover picture. Most covers came
+    with the 1.21 update; without them the same stand-in is on every tile, so the text starts with the name."""
+    cover, description = authored_texture(definition['cover']), definition['description']
+    if not cover or cover in UNTITLED_SHOWDOWN_COVERS:
+        description = f"{definition['name'].removesuffix(' Showdown')}: {description}"
+    return cover or 'BKG_SHOWDOWN_BOSS', description
+
+
 def showdown_catalogue_authored(available, in_progress, run, definition):
     resumable = showdown_ready(run)
     moments = tuple(ShowdownMoment(**node) for node in definition['moments'])
-    cover = authored_texture(definition['cover']) or 'BKG_SHOWDOWN_BOSS'
+    cover, description = showdown_page_text(definition)
     showdown_catalogue_raid(in_progress if resumable else available, run, definition['id'],
-                           definition['name'], definition['description'], moments,
+                           definition['name'], description, moments,
                            include_progress=resumable, cover=cover, definition=definition)
 
 
@@ -6077,7 +6266,7 @@ def program_moment_definition(parent, moment, situation, *, order=0):
               Name=moment['name'], Description=moment['description'], Large_Texture=authored_texture(moment['texture_name']),
               Order=order, StartDate=0, EndDate=0, Timed='false', TimeText='', Repeatable='true', NumGames=1,
               RewardsXp=0, RewardsStubs=moment['stubs'], RewardsItem=0,
-              UnlockCriteriaType=0, UnlockCriteriaDesc='', UnlockCriteriaDetail='{}',
+              UnlockCriteriaInitialState=2, UnlockCriteriaType=0, UnlockCriteriaDesc='', UnlockCriteriaDetail='{}',
               WinningCriteriaType=0, WinningCriteriaDetail=showdown_blue_criteria(field, target, mode=mode),
               LosingCriteriaType=0, LosingCriteriaDetail=losing,
               PerGameOptions=options, UserJerseyTeamId=user_club, OppJerseyTeamId=opponent,
@@ -6280,7 +6469,8 @@ def moment_browser_reply(method, query, content):
         for group in moment_browser_index(groups, query, 'group_ids'):
             texture = authored_texture(group['texture_name'])
             mini_node(container, 'Group', id=group['id'], name=group['name'], Description=group['description'],
-                      textureLarge=texture, textureSmall=texture, unlockCriteriaDesc='', unlockCriteriaDetail='{}',
+                      textureLarge=texture, textureSmall=texture, unlockCriteriaInitialState=2, unlockCriteriaType=0,
+                      unlockCriteriaDesc='', unlockCriteriaDetail='{}',
                       TimeText='', EndDate=0)
     elif method == 'view_sets':
         for group in moment_browser_index(groups, query, 'group_ids'):
@@ -6289,6 +6479,7 @@ def moment_browser_reply(method, query, content):
                 texture = authored_texture(row['texture_name'])
                 mini_node(container, 'Set', Id=row['id'], GroupId=group['id'], Name=row['name'],
                           Description=row['description'], TextureLarge=texture, TextureSmall=texture,
+                          UnlockCriteriaInitialState=2, UnlockCriteriaType=0, NumGames=len(row['moment_ids']),
                           UnlockCriteriaDesc='', UnlockCriteriaDetail='{}', TimeText='', EndDate=0)
     else:
         sets = {sid: row for group in groups.values() for sid, row in group['sets'].items()}
@@ -6310,12 +6501,12 @@ def moment_browser_reply(method, query, content):
                 for group in moment_browser_index(groups, query, 'group_ids'):
                     done = all(moment_browser_complete(state, mid)
                                for row in group['sets'].values() for mid in row['moment_ids'])
-                    mini_node(container, 'Group', group_id=group['id'], state=4 if done else 0)
+                    mini_node(container, 'Group', group_id=group['id'], state=4 if done else 2)
             else:
                 container = ET.SubElement(response, 'SinglesSetProgress')
                 for row in moment_browser_index(sets, query, 'set_ids'):
                     done = all(moment_browser_complete(state, mid) for mid in row['moment_ids'])
-                    mini_node(container, 'Set', set_id=row['id'], state=4 if done else 0)
+                    mini_node(container, 'Set', set_id=row['id'], state=4 if done else 2)
     return envelope(mini_xml(response)), 'moment browser'
 
 
@@ -6398,12 +6589,379 @@ def program_moment_reply(name, params):
         # OptionsList (0xc83f2a). Every replay needs index zero and fresh criteria.
         for row in selected:
             won = row['id'] in browser_ids and moment_browser_complete(state, row['id'])
-            mini_node(parent, 'Mission', mission_id=row['id'], state=4 if won else 0, games_completed=0,
+            mini_node(parent, 'Mission', mission_id=row['id'], state=4 if won else (2 if row['id'] in browser_ids else 0),
+                      games_completed=0,
                       data=MOMENT_EMPTY_TOTALS)
     else:
         for row in selected:
             program_moment_situation(response, row, content.situations[row['situation_id']])
     return envelope(mini_xml(response)), 'moment content'
+
+
+# ---------------------------------------------------------------- Storylines, first step: browse and watch
+# Requests and fields: reports/online/dd-content/storylines-contract-23.md. The stories, with our own titles and
+# texts, are content/CUSA35521/storylines/storylines.json; videos and pictures are named, never shipped.
+STORY_GROUP = 10041           # The only group number the program knows (0xcdc6a7, 0xcdc9b2).
+STORY_SET_STATE = 2           # Open. The screen skips sets with state 0 and reads past an empty list (0xce0b0e).
+STORY_TEAM = 737990           # Only episode launches ask for this team.
+STORY_OPEN = ContextVar('storylines_open', default=False)
+STORY_VIDEO_EPISODE, STORY_VIDEO_OUTRO = 1, 2       # 0 is the intro, 3 plays every episode video in a row.
+# kind: (against you, mode, field, text before the number, after it, after a 1). Field names: 0xae0860.
+STORY_GOALS = {
+    'hits': (False, 'batting', 'H', 'Get ', ' hits', ' hit'),
+    'extra_base_hits': (False, 'batting', 'XBH', 'Get ', ' extra-base hits', ' extra-base hit'),
+    'home_runs': (False, 'batting', 'HR', 'Hit ', ' home runs', ' home run'),
+    'rbi': (False, 'batting', 'RBI', 'Drive in ', ' runs', ' run'),
+    'total_bases': (False, 'batting', 'TB', 'Collect ', ' total bases', ' total base'),
+    'on_base': (False, 'batting', 'OB', 'Reach base ', ' times', ' time'),
+    'steals': (False, 'batting', 'SB', 'Steal ', ' bases', ' base'),
+    'innings': (False, 'pitching', 'INNINGS', 'Pitch ', ' innings', ' inning'),
+    'strikeouts': (False, 'pitching', 'K', 'Strike out ', ' batters', ' batter'),
+    'no_strikeouts': (True, 'batting', 'K', 'Fails at ', ' strikeouts', ' strikeout'),
+    'no_caught': (True, 'batting', 'CS', 'Fails if caught stealing ', ' times', ' time'),
+    'no_runs': (True, 'pitching', 'RUNS', 'Fails at ', ' runs allowed', ' run allowed'),
+    'no_hits': (True, 'pitching', 'HITS', 'Fails at ', ' hits allowed', ' hit allowed'),
+    'no_walks': (True, 'pitching', 'WALK', 'Fails at ', ' walks', ' walk'),
+    'no_hit_batters': (True, 'pitching', 'HBP', 'Fails at ', ' hit batters', ' hit batter'),
+}
+
+
+@lru_cache(maxsize=1)
+def storylines_content():
+    path = MISSION_CONTENT_DIR.parent / 'storylines' / 'storylines.json'
+    if not path.is_file():
+        return None
+    content = json.loads(path.read_text(encoding='utf-8'))
+    for number, story in enumerate(content['stories'], 1):
+        story['outro_mission_id'] = content['intro_mission_id'] + number
+    return content
+
+
+def story_progress(state):
+    """What was watched: {'intro': bool, 'stories': {story id: {'episodes': [ids], 'outro': bool}}}."""
+    saved = state.get('storylines')
+    saved = saved if isinstance(saved, dict) else {}
+    stories = saved.get('stories')
+    return bool(saved.get('intro')), stories if isinstance(stories, dict) else {}
+
+
+def story_done(state, story):
+    """(episodes watched in a row from the first one, outro watched). The next episode is the open one."""
+    saved = story_progress(state)[1].get(str(story['id']))
+    saved = saved if isinstance(saved, dict) else {}
+    watched = saved.get('episodes')
+    watched = watched if isinstance(watched, list) else []
+    done = 0
+    for episode in story['episodes']:
+        if episode['id'] not in watched:
+            break
+        done += 1
+    return done, done == len(story['episodes']) and bool(saved.get('outro'))
+
+
+def story_save(state, *, intro=False, story=None, episode=None, outro=False):
+    if not isinstance(state.get('storylines'), dict):
+        state['storylines'] = {}
+    saved = state['storylines']
+    before = json.dumps(saved, sort_keys=True)
+    if intro:
+        saved['intro'] = True
+    if story is not None:
+        if not isinstance(saved.get('stories'), dict):
+            saved['stories'] = {}
+        row = saved['stories'].get(str(story['id']))
+        if not isinstance(row, dict) or not isinstance(row.get('episodes'), list):
+            row = saved['stories'][str(story['id'])] = {'episodes': [], 'outro': False}
+        if episode is not None and episode['id'] not in row['episodes']:
+            row['episodes'].append(episode['id'])
+        if outro:
+            row['outro'] = True
+    if json.dumps(saved, sort_keys=True) != before:
+        save_state(state)
+
+
+def story_criteria(goals, against):
+    rows = []
+    for index, (kind, value) in enumerate(goals, 1):
+        lost, mode, field, pre, post, single = STORY_GOALS[kind]
+        if lost == against:
+            rows.append(dict(mode=mode, field=field, condition='>=', value=value, id=index,
+                             pre=pre, post=post, post_singular=single))
+    return json.dumps(dict(stat_binder=0, stat_conditions=rows))
+
+
+def story_mission(parent, content, story, episode, order):
+    (user, user_name), (opponent, opponent_name) = episode['teams']
+    # The launch is refused, so today's clubs stand in for the old ones inside the options only.
+    options = singles_options(0, {'TeamType': 'custom_team', 'TeamId': STORY_TEAM}, content['group_id'], 3,
+                              SHOWDOWN_DIFFICULTIES[0])
+    mini_node(parent, 'SinglesMission', Id=episode['id'], GroupId=STORY_GROUP, SetsId=story['id'],
+              Name=episode['name'], Description=episode['description'],
+              Large_Texture=story_art('EPISODE', story, order + 1), Order=order, StartDate=0, EndDate=0,
+              Timed='false', TimeText='', Repeatable='true', NumGames=1, RewardsXp=0, RewardsStubs=0, RewardsItem=0,
+              UnlockCriteriaInitialState=2, UnlockCriteriaType=0, UnlockCriteriaDesc='', UnlockCriteriaDetail='{}',
+              WinningCriteriaType=0, WinningCriteriaDetail=story_criteria(episode['goals'], False),
+              LosingCriteriaType=0, LosingCriteriaDetail=story_criteria(episode['goals'], True),
+              PerGameOptions=options, UserJerseyTeamId=user, OppJerseyTeamId=opponent,
+              UserAbbreviation=user_name, OppAbbreviation=opponent_name)
+
+
+def story_art(kind, story, number=None):
+    suffix = '' if number is None else '_%02d' % number if isinstance(number, int) else '_' + number
+    return f'NGL_{kind}_{story["art"]}{suffix}'
+
+
+def story_teams(episode):
+    """The matchup line: 'KC MONARCHS' is the city KC and the name MONARCHS."""
+    fields = {}
+    for side, (_, club) in zip('ab', episode['teams']):
+        fields[f'team_{side}_city'], _, fields[f'team_{side}_name'] = club.partition(' ')
+    return fields
+
+
+def story_video(name):
+    """The name if the player's 1.21 update holds that video whole, else ''. The disc only has working copies, with a
+    time code in the picture; the engine reads the finished ones from the update. An episode without a video leads
+    back to its story at once. Bink 2 states the file's size at offset 4, so a cut-off copy shows."""
+    if not name or not LAYOUT.update:
+        return ''
+    path = Path(LAYOUT.update, 'PS4', 'UI', 'MOVIES', 'STORYLINE', name + '.BIK')
+    try:
+        with path.open('rb') as file:
+            head = file.read(8)
+        whole = head[:3] == b'KB2' and int.from_bytes(head[4:8], 'little') + 8 == path.stat().st_size
+    except OSError:
+        return ''
+    return name if whole else ''
+
+
+def story_videos(story):
+    """[(episode, its video or '')] and the outro's video. The outro has to play something: without its own, the
+    story's last one."""
+    episodes = [(episode, story_video(episode['video'])) for episode in story['episodes']]
+    outro = story_video(story['outro']['video'])
+    return episodes, outro or next((video for _, video in reversed(episodes) if video), '')
+
+
+def story_closed(content):
+    """Why the mode cannot open now, or None. Nothing is lost: what was watched stays in the save."""
+    if not all(story_videos(story)[1] for story in content['stories']):
+        return ("Storylines needs the game's optional 1.21 update. In the launcher, run Set up again and choose "
+                'your 1.21 update.')
+    # The engine writes "back" once its menu file leads back from a video; a mod's own menu file does not.
+    notes = []
+    for folder in (('engine', 'user'), ('user',)):
+        path = Path(LAYOUT.work).parent.joinpath(*folder, 'storylines.txt')
+        try:
+            notes.append((path.stat().st_mtime, path.read_text(encoding='ascii')))
+        except (OSError, ValueError):
+            continue
+    if not notes or max(notes)[1] != 'back':
+        return "Storylines cannot open while a mod replaces the game's menus. Turn that mod off and start again."
+    return None
+
+
+def story_card(parent, tag, uuid):
+    """The reward's real card. Left out while the special cards are not imported."""
+    card = next((c for c in all_cards() if c['uuid'] == uuid), None)
+    if card is not None:
+        parent.append(program_card_item(card, 1, tag=tag))
+
+
+def story_textures():
+    """Pictures only the update holds; the disc's own need no download."""
+    content = storylines_content()
+    names = []
+    for story in content['stories'] if content else ():
+        names += [story_art(kind, story) for kind in ('STORYLINE', 'BACKGROUND', 'TITLE', 'LOADING')]
+        names += [story_art('EPISODE', story, n) for n in [*range(1, len(story['episodes']) + 1), 'OUTRO', 'RECAP']]
+    return tuple(name for name in names if not Path(LAYOUT.base, 'CROSS', 'LIVE', name + '.WEBP').is_file())
+
+
+def storylines_main(content):
+    state = load_state(migrate_team=False)
+    response = ET.Element('response')
+    watched = story_progress(state)[0] or not story_video(content['intro_video'])
+    root = mini_node(response, 'storylines', intro_mission_id=content['intro_mission_id'],
+                     intro_watched='true' if watched else 'false')
+    story_card(root, 'captain_card', content['captain_card'])
+    for story in content['stories']:
+        done, outro = story_done(state, story)
+        row = mini_node(root, 'storyline', id=story['id'], name=story['name'], position=story['position'],
+                        description=story['description'], background_texture=story_art('BACKGROUND', story),
+                        storyline_image=story_art('STORYLINE', story), name_texture=story_art('TITLE', story),
+                        completed_episodes=done, total_episodes=len(story['episodes']),    # with the outro in, its tile stays locked
+                        outro_watched='true' if outro else 'false', outro_title=story['outro']['name'],
+                        outro_description=story['outro']['description'],
+                        outro_thumbnail=story_art('EPISODE', story, 'OUTRO'),
+                        narrative_thumbnail=story_art('EPISODE', story, 'RECAP'))
+        story_card(root, 'accolade_card', story['card'])      # the screen takes them by the story's place
+        for number, (episode, video) in enumerate(story_videos(story)[0], 1):
+            mini_node(row, 'episode', id=episode['id'], episode_number=number, name=episode['name'],
+                      description=episode['description'], image=story_art('EPISODE', story, number),
+                      video=video, **story_teams(episode))
+    return envelope(mini_xml(response)), 'storylines'
+
+
+def storylines_video(content, query):
+    kind = showdown_number(query.get('video_type'))
+    response = ET.Element('response')
+    # Leaving or skipping a video sends nothing, and an intro that does not count starts again at once. So each
+    # video counts when it opens.
+    if kind == 0:
+        story_save(load_state(migrate_team=False), intro=True)
+        mini_node(response, 'storyline_group', intro_mission_id=content['intro_mission_id'],
+                  intro_video=content['intro_video'])
+        return envelope(mini_xml(response)), 'storylines video'
+    story = next((s for s in content['stories'] if s['id'] == showdown_number(query.get('storyline_id'))), None)
+    if story is None:
+        return envelope(status=1, message='This story is not on the local server.'), 'refused'
+    if kind == STORY_VIDEO_OUTRO:
+        state = load_state(migrate_team=False)
+        if story_done(state, story)[0] == len(story['episodes']):
+            story_save(state, story=story, outro=True)
+    episodes, outro = story_videos(story)
+    row = mini_node(response, 'storyline', storyline_video=outro,
+                    outro_mission_id=story['outro_mission_id'] if kind == STORY_VIDEO_OUTRO else 0)
+    videos = ET.SubElement(row, 'episode_list')
+    # The PS5's recap length includes the outro.
+    for video in dict.fromkeys([video for _, video in episodes if video] + [outro]):
+        mini_node(videos, 'episode', episode_video=video)
+    if kind == STORY_VIDEO_EPISODE:
+        wanted = showdown_number(query.get('episode_id'))
+        number = next((n for n, e in enumerate(story['episodes'], 1) if e['id'] == wanted), None)
+        state = load_state(migrate_team=False)
+        if number is None or number > story_done(state, story)[0] + 1:
+            return envelope(status=1, message='Watch the episodes before this one first.'), 'refused'
+        episode, video = episodes[number - 1]
+        mini_node(row, 'current_episode', episode_number=number, current_episode_video=video)
+        story_save(state, story=story, episode=episode)
+    return envelope(mini_xml(response)), 'storylines video'
+
+
+def storylines_advance(content, mission_id):
+    """The program's own signal after the intro and after an outro. None for other missions."""
+    story = next((s for s in content['stories'] if s['outro_mission_id'] == mission_id), None)
+    if mission_id != content['intro_mission_id'] and story is None:
+        return None
+    state = load_state(migrate_team=False)
+    if story is None:
+        story_save(state, intro=True)
+    elif story_done(state, story)[0] == len(story['episodes']):
+        story_save(state, story=story, outro=True)
+    return envelope('<response><advancement_results state_id="1"/></response>'), 'storylines watched'
+
+
+def storylines_missions(content, method, query):
+    """The Moments requests of the Storylines screen; None when they are not about Storylines."""
+    stories = {story['id']: story for story in content['stories']}
+    episodes = {e['id']: (s, e, n) for s in content['stories'] for n, e in enumerate(s['episodes'])}
+
+    def numbers(field):
+        return [showdown_number(part.strip()) for part in str(query.get(field, '')).split(',') if part.strip()]
+
+    response = ET.Element('response')
+    if method == 'get_groups_list':
+        if not STORY_OPEN.get():
+            return None
+        mini_node(response, 'SinglesMissionGroups', ids=STORY_GROUP)
+    elif method == 'view_groups':
+        if numbers('group_ids') != [STORY_GROUP]:
+            return None
+        mini_node(ET.SubElement(response, 'SinglesMissionGroups'), 'Group', id=STORY_GROUP, name='The Negro Leagues',
+                  Description='', textureLarge='', textureSmall='', unlockCriteriaInitialState=STORY_SET_STATE,
+                  unlockCriteriaType=0, unlockCriteriaDesc='', unlockCriteriaDetail='{}', TimeText='', EndDate=0)
+    elif method == 'view_sets':
+        if numbers('group_ids') != [STORY_GROUP]:
+            return None
+        parent = ET.SubElement(response, 'SinglesMissionGroup')
+        for story in content['stories']:
+            texture = story_art('STORYLINE', story)
+            mini_node(parent, 'Set', Id=story['id'], GroupId=STORY_GROUP, Name=story['name'],
+                      Description=story['description'], TextureLarge=texture, TextureSmall=texture,
+                      UnlockCriteriaInitialState=STORY_SET_STATE, UnlockCriteriaType=0,
+                      NumGames=len(story['episodes']), UnlockCriteriaDesc='', UnlockCriteriaDetail='{}',
+                      TimeText='', EndDate=0)
+    elif method == 'view_missions':
+        wanted = [stories[n] for n in dict.fromkeys(numbers('set_ids')) if n in stories]
+        if not wanted:
+            return None
+        for story in wanted:
+            parent = mini_node(response, 'SinglesMissionSet', set_id=story['id'])
+            for order, episode in enumerate(story['episodes']):
+                story_mission(parent, content, story, episode, order)
+    elif method == 'view_missions_by_ids':
+        wanted = [episodes[n] for n in dict.fromkeys(numbers('moment_ids')) if n in episodes]
+        if not wanted:
+            return None
+        parent = ET.SubElement(response, 'SinglesMissionSet')
+        for story, episode, order in wanted:
+            story_mission(parent, content, story, episode, order)
+    elif method == 'view_progress':
+        wanted = [n for n in numbers('mission_ids') if n in episodes]
+        if not wanted:
+            return None
+        state = load_state(migrate_team=False)
+        parent = ET.SubElement(response, 'SinglesMissionProgress')
+        for number in wanted:
+            story, _, order = episodes[number]
+            mini_node(parent, 'Mission', mission_id=number, games_completed=0, data=MOMENT_EMPTY_TOTALS,
+                      state=4 if order < story_done(state, story)[0] else 2)
+    elif method == 'view_situations':
+        wanted = numbers('situation_ids')
+        if wanted != [content['group_id']] and (wanted or not STORY_OPEN.get()):
+            return None
+        program_moment_situation(response, {'name': 'Storylines'}, dict(
+            id=content['group_id'], inning=1, cpu_runs=0, user_runs=0, balls=0, strikes=0, outs=0,
+            base_runners=(-1, -1, -1)))
+    elif method == 'view_teams':
+        if numbers('team_ids') != [STORY_TEAM]:
+            return None
+        return envelope(status=1, message='Episode watched, and the next one is open. '
+                                          'Playing the episodes is not possible yet.'), 'refused'
+    else:
+        return None
+    return envelope(mini_xml(response)), 'storylines missions'
+
+
+def storylines_reply(name, params):
+    content = storylines_content()
+    query = params_of(params)
+    if content is None or not isinstance(query, dict):
+        return None
+    namespace, _, method = name.rpartition('.')
+    if name == 'textures.screen':
+        if 'storyline' not in str(query.get('screen', '')).lower():
+            STORY_OPEN.set(False)
+        return None
+    if name == 'mission.advance':
+        return storylines_advance(content, showdown_number(query.get('mission_id')))
+    if namespace == 'singles_mission':
+        return storylines_missions(content, method, query)
+    if name == 'storylines_main.view':
+        closed = story_closed(content)
+        if closed:
+            STORY_OPEN.set(False)
+            return envelope(status=1, message=closed), 'refused'
+        STORY_OPEN.set(True)
+        # An open Moment must not answer this screen's requests.
+        PROGRAM_MOMENT_CONTEXT.set(None)
+        PROGRAM_MOMENT_LAUNCH.set(None)
+        PROGRAM_MOMENT_OPPONENT.set(None)
+        return storylines_main(content)
+    if name == 'storylines.view_progress':
+        return storylines_missions(content, 'view_progress', query)
+    if name == 'storylines_loading.view':
+        story = next((s for s in content['stories'] if s['id'] == showdown_number(query.get('storyline_id'))), None)
+        if story is None:
+            return None
+        response = ET.Element('response')
+        mini_node(response, 'storyline', loading_texture=story_art('LOADING', story),
+                  name_texture=story_art('TITLE', story))
+        return envelope(mini_xml(response)), 'storylines loading'
+    if name == 'storylines_video.view':
+        return storylines_video(content, query)
+    return None
 
 
 def showdown_start_node(state, run, query):
@@ -7429,9 +7987,8 @@ def equipment_face_coverage():
     """Slot counts over owned identities and all catalogue faces; no persistent writes."""
     inv = inventory_data()
     try:
-        with open(STATE_FILE, encoding='utf-8') as f:
-            state = json.load(f)
-    except (OSError, ValueError):
+        state = load_state(migrate_team=False)
+    except StateUnreadable:
         state = {}
     owned = {r['uuid'] for r in equip_owned_rows('Equipment',state if isinstance(state,dict) else {})
              if r['quantity'] > 0}
@@ -7742,9 +8299,8 @@ def equip_coverage():
     inv = inventory_data()
     counts = {slot:dict(resolved=0, neutral=0, hidden=0) for slot in sorted(set(inv['slots'].values()))}
     try:
-        with open(STATE_FILE, encoding='utf-8') as f:
-            state = json.load(f)
-    except (OSError, ValueError):
+        state = load_state(migrate_team=False)
+    except StateUnreadable:
         state = {}
     for row in equip_owned_rows('Equipment', state if isinstance(state, dict) else {}):
         if row['quantity'] <= 0:
@@ -8656,6 +9212,7 @@ def collection_advance(definition, members, state, item_ids):
         if key in claimed or threshold > updated_count:
             continue
         tier = resolved[key] = collection_reward(reward)
+        note_owed_reward(state, reward, tier.kind == 'currency', {'collection': definition['id'], 'tier': key})
         if tier.kind == 'Player':
             grant_card_copies(state, tier.row, 1)
             gained.append(tier.row['item_id'])
@@ -8741,11 +9298,8 @@ def home_panels(params):
     slots = {c.get('lineup_pos'): c for c in lineup + dh}
     if starters:
         slots[0] = starters[0]
-    # The season never expires locally: it rolls over every 30 days from a fixed start.
-    period = 30 * 86400
-    remaining = period - int(time.time() - 1679961600) % period  # 2023-03-28 00:00 UTC
     # The Collect screen's season box prints curr_season time_remaining as a plain count
-    # ("N Remaining"), so it stays 0; only the program panel below carries the countdown.
+    # ("N Remaining"), so it stays 0; only the program panel below carries a time.
     s6 = ranked_enabled()
     number = 6 if s6 else 1
     season_days = math.ceil((ranked_season()[1] - time.time()) / 86400) if s6 else 0
@@ -8755,7 +9309,7 @@ def home_panels(params):
               f'time_remaining="{season_days}" all_sets_eligible="1">{sets}</season></curr_season>')
     # The hub reads ARENA_PANELS.program.id / remaining_time for the Programs menu's "Ends In"
     # (EXPIRED when the panel is missing; found by the Show 24 session).
-    season += '<program id="%d" remaining_time="%d"/>' % (PROGRAM_ID, remaining)
+    season += '<program id="%d" remaining_time="%d"/>' % (PROGRAM_ID, PERMANENT_PROGRAM_TIME)
     season += summary
     state = load_state()
     if s6:
@@ -8834,7 +9388,7 @@ def update_art(c):
     return None
 
 
-def register_picture(registry, name, art_id, url_id, data, extension='.webp'):
+def register_picture(registry, name, art_id, url_id, data, extension='.webp', limit=512 * 1024):
     """Publish one texture ZIP using the existing manifest and HTTP routes."""
     import io
 
@@ -8842,7 +9396,7 @@ def register_picture(registry, name, art_id, url_id, data, extension='.webp'):
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_STORED, allowZip64=False) as z:
         z.writestr(zipfile.ZipInfo(name + extension), data)
     body = buf.getvalue()
-    if len(body) > 512 * 1024:
+    if len(body) > limit:
         return False
     digest = hashlib.md5(body).hexdigest()
     path = '%s%s-%s.zip' % (CARD_ART_PATH, url_id, digest)
@@ -9084,19 +9638,32 @@ def player_art():
 
 
 @lru_cache(maxsize=8)
-def authored_preview_art(update_dir, previews, namespace, art_base):
+def authored_preview_art(update_dir, previews, namespace, art_base, limit=512 * 1024):
     """Expose update-only covers through the existing texture registry."""
     registry = {'entries': [], 'files': {}}
     if update_dir:
         for index, name in enumerate(previews):
             try:
                 with open(Path(update_dir, 'CROSS', 'LIVE', name + '.WEBP'), 'rb') as source:
-                    data = source.read(512 * 1024 + 1)
+                    data = source.read(limit + 1)
             except OSError:
                 continue
             if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
-                register_picture(registry, name, art_base + index, f'{namespace}-{index}', data)
+                register_picture(registry, name, art_base + index, f'{namespace}-{index}', data, limit=limit)
     return registry
+
+
+# Full-screen backgrounds run to 1.6 MB in the update; other downloads keep the 512 KiB limit.
+MOMENT_BACKGROUND_LIMIT = 2 * 1024 * 1024
+
+
+def moment_backgrounds(content, registered=()):
+    """Update-only Moment and Showdown moment backgrounds not already served as program art."""
+    names = [row.get('texture_name') for row in (content.moments or {}).values()]
+    names.extend(node.get('art') for row in (content.showdowns or {}).values() for node in row.get('moments', ()))
+    return tuple(dict.fromkeys(
+        name for name in names if name and name not in registered
+        and not Path(LAYOUT.base, 'CROSS', 'LIVE', name + '.WEBP').is_file()))
 
 
 def card_art():
@@ -9123,13 +9690,16 @@ def card_art():
         if not Path(LAYOUT.base, 'CROSS', 'LIVE', row['texture'] + '.WEBP').is_file()))
     collections = authored_preview_art(UPDATE_DIR, collection_textures, 'collection', 521400)
     events = event_banner_art(UPDATE_DIR)
+    moments = authored_preview_art(UPDATE_DIR, moment_backgrounds(content, program_textures), 'moment', 521600,
+                                   limit=MOMENT_BACKGROUND_LIMIT)
+    stories = authored_preview_art(UPDATE_DIR, story_textures(), 'storyline', 521800, limit=MOMENT_BACKGROUND_LIMIT)
     gear = equipment_faces()
     return {'entries': (players['entries'] + packs['entries'] + affinity['entries'] + conquest['entries']
                         + showdown['entries'] + gear['entries'] + program['entries'] + collections['entries']
-                        + events['entries']),
+                        + events['entries'] + moments['entries'] + stories['entries']),
             'files': ChainMap(players['files'], packs['files'], affinity['files'], conquest['files'],
                               showdown['files'], gear['files'], program['files'], collections['files'],
-                              events['files']),
+                              events['files'], moments['files'], stories['files']),
             'override': players['override']}
 
 
@@ -9403,6 +9973,8 @@ class DDMatch(NamedTuple):
     event_week: int | None = None
     br_run: int | None = None
     stadium_id: int | None = None
+    friend_innings: int | None = None
+    friend_peer: int | None = None
 
 
 def dd_view_digest(view):
@@ -9587,25 +10159,32 @@ def h2h_dd_reply(req, match):
     q = params_of(req['params'])
     if not isinstance(q, dict):
         return None
-    label = {RANKED_MODE: 'DD Ranked', EVENT_MODE: 'DD Events', BR_MODE: 'Battle Royale'}.get(
+    label = {RANKED_MODE: 'DD Ranked', EVENT_MODE: 'DD Events', BR_MODE: 'Battle Royale',
+             FRIEND_MODE: 'DD Friend'}.get(
         match.mode, 'DD Casual')
     squad_type = {EVENT_MODE: EVENT_SQUAD_TYPE, BR_MODE: BR_SQUAD_TYPE}.get(match.mode, 0)
     types = (0, squad_type)
-    if req['name'] == 'game_option.view' and match.mode == 'dd_casual' and q.get('game_type') == 'ARENA':
+    if req['name'] == 'game_option.view' and match.mode in ('dd_casual', FRIEND_MODE) and q.get('game_type') == 'ARENA':
         stadium_id = match.stadium_id
+        options = DD_CASUAL_GAME_OPTIONS
+        if match.mode == FRIEND_MODE:
+            stadium_id = stadium_id if stadium_id in DD_UNLOCKED_STADIUM_IDS else 0
+            options = dict(options, innings=match.friend_innings)
         if type(stadium_id) is int and stadium_id in DD_UNLOCKED_STADIUM_IDS:
             response = ET.Element('response')
-            mini_node(response, 'game_options', **DD_CASUAL_GAME_OPTIONS, stadium_id=stadium_id)
+            mini_node(response, 'game_options', **options, stadium_id=stadium_id)
             return envelope(mini_xml(response)), f'{label}: home park {stadium_id}'
     if req['name'] == 'game_option.view' and match.mode == BR_MODE and q.get('game_type') == 'ARENAGAUNT':
         return envelope(h2h_options_xml(BR_INNINGS, 'All-Star')), 'Battle Royale: 3 innings, All-Star'
     if req['name'] == 'game_option.view' and match.mode == EVENT_MODE and q.get('game_type') == 'ARENAEVENT':
         event = EVENTS[match.event_id]
         return envelope(h2h_options_xml(event.innings, event.difficulty)), f'{label}: {event.innings} innings, {event.difficulty}'
-    if req['name'] == 'arena_team.view' and q.get('squad_type') in types and q.get('is_cpu_game') is False:
-        if q.get('player_id') == ACCOUNT_ID:
+    online = q.get('is_cpu_game') is False or (match.mode == FRIEND_MODE and q.get('is_cpu_game') is None)
+    if req['name'] == 'arena_team.view' and q.get('squad_type') in types and online:
+        player = q.get('player_id')
+        if player == ACCOUNT_ID or (match.mode == FRIEND_MODE and player == (ACCOUNT_ID & 0xffffffff)):
             return envelope(match.own_view), f'{label}: own squad'
-        if q.get('player_id') == match.peer_id:
+        if player == match.peer_id or (match.mode == FRIEND_MODE and player is not None and player == match.friend_peer):
             return envelope(match.peer_view), f'{label}: peer squad'
         return envelope(status=1, message=f'Unknown {label} player.'), 'refused'
     if (req['name'] == 'arena_squad.get_loading_screen'
@@ -9712,25 +10291,32 @@ def read_stat_box(r, side, team_id, words, diagnostics):
                 diagnostics.append(f'{side} {label} {fields[index]}={value} vs aggregate={words[index]}')
 
 
-def read_card_game_stats(r, team_id):
+def read_card_game_stats(r, team_id, *, project=True):
     # Native 0xa6fe90 writes the two item IDs, the team, variable-length injury
     # text and compact batting/pitching blocks. Duplicate rows are ambiguous.
     cards = {}
-    for _ in range(stat_vector_count(r)):
+    count = stat_vector_count(r)
+    outs = 0 if count else None
+    for _ in range(count):
         item, _, team, lookup = struct.unpack('<iiQi', r.take(20))
-        if item <= 0 or item != lookup or team != team_id or item in cards:
-            raise ValueError('ambiguous game stat card or team')
         r.take(35)
         r.string(check_length=True)
-        batting = struct.unpack('<17h29B', r.take(63))
-        pitching = struct.unpack('<22h22B', r.take(66))
+        batting_raw, pitching_raw = r.take(63), r.take(66)
         r.string(check_length=True)
+        if not project:
+            row_outs, = struct.unpack_from('<h', pitching_raw, 2 * CARD_PITCHING_WORDS['pitching_outs'])
+            outs = outs + row_outs if outs is not None and row_outs >= 0 else None
+            continue
+        if item <= 0 or item != lookup or team != team_id or item in cards:
+            raise ValueError('ambiguous game stat card or team')
+        batting = struct.unpack('<17h29B', batting_raw)
+        pitching = struct.unpack('<22h22B', pitching_raw)
         bat = {field: batting[index] for field, index in CARD_BATTING_WORDS.items()}
         pitch = {field: pitching[index] for field, index in CARD_PITCHING_WORDS.items()}
         cards[item] = {'batting': bat, 'pitching': pitch}
-    if not cards:
+    if project and not cards:
         raise ValueError('empty game stat card vector')
-    return cards
+    return cards if project else outs
 
 
 def validate_pitching_bonuses(cards, side, diagnostics):
@@ -9755,7 +10341,7 @@ def validate_pitching_bonuses(cards, side, diagnostics):
             diagnostics.append(f'{side} card {item} dropped holds={line.pop("holds")}')
 
 
-def decode_game_stats(r, aggregates, ids, record):
+def decode_game_stats(r, aggregates, ids, record, *, validate_only=False, include_outs=False):
     """Validate the optional tail independently of the accepted result header."""
     diagnostics = GAME_STAT_DIAGNOSTICS.get()
     if diagnostics is None:
@@ -9775,12 +10361,19 @@ def decode_game_stats(r, aggregates, ids, record):
             read_stat_box(r, side, ids[side], aggregates[side], diagnostics)
         r.take(37)              # game metadata, 0xa6eb00
         challenge = r.u32()     # active challenge at metadata +37, 0xa6ec44–4b
-        if record['game_type'] == 'ARENA' and record['sub_mode'] == 8:
+        if not validate_only and record['game_type'] == 'ARENA' and record['sub_mode'] == 8:
             record['conquest_challenge_id'] = challenge
         sides = {}
+        pitching_outs = {}
         for side in SUMMARY_SIDES:
-            cards = read_card_game_stats(r, ids[side])
             words = aggregates[side]
+            cards = read_card_game_stats(r, ids[side], project=not validate_only)
+            if validate_only:
+                # The team aggregate tracks whole innings only. For settlement the compact rows
+                # give exact outs, even when Rated supplies no usable card identifiers.
+                if cards is not None and cards // 3 == words[22]:
+                    pitching_outs[side] = cards
+                continue
             team = {field: words[index] for field, index in TEAM_STAT_WORDS.items()}
             totals = dict(team, pitching_outs=words[22])
             for field, total in totals.items():
@@ -9805,15 +10398,19 @@ def decode_game_stats(r, aggregates, ids, record):
                     for line in pitches) and (saves := sum(line['saves'] for line in pitches)) <= 1):
                 team['saves'] = saves
             sides[side] = {'team': team, 'cards': cards}
+            if 'pitching_outs' in team:
+                pitching_outs[side] = team['pitching_outs']
         if r.left():
             raise ValueError('unexpected bytes after game stat records')
+        if include_outs:
+            record['pitching_outs'] = pitching_outs
         return sides
     except (ValueError, struct.error) as error:
         diagnostics.append(f'dropped stat tail: {error}')
         return None
 
 
-def decode_summary_record(data, *, include_stats=False):
+def decode_summary_record(data, *, include_stats=False, include_outs=False):
     # VERIFIED writer order 0xb33633-0xb339d3. Strings have the same two lengths as
     # service messages (0xa74c50); enforce both lengths on this attachment.
     r = Reader(data)
@@ -9844,9 +10441,17 @@ def decode_summary_record(data, *, include_stats=False):
     r.take(26 * 4)      # counters are unrelated to innings (0xa70bf9)
     record = dict(game_type=game_type, outcome=outcome, uuid=uuid, sub_mode=sub_mode,
                   players=players, ids=ids, scheduled=scheduled, totals=totals,
+                  fielding_errors={side: stats[TEAM_STAT_WORDS['errors']]
+                                   for side, stats in aggregates.items()},
                   log=r.string(check_length=True))
-    if include_stats:
-        record['stats'] = decode_game_stats(r, aggregates, ids, record)
+    if include_stats or include_outs:
+        stats = decode_game_stats(r, aggregates, ids, record, validate_only=not include_stats,
+                                  include_outs=include_outs)
+        if include_stats:
+            record['stats'] = stats
+    outs = record.get('pitching_outs', {})
+    if 'home' in outs and outs['home'] == outs.get('away') and totals['away']['runs'] > totals['home']['runs']:
+        record['full_line_score_innings'] = full_line_score_innings(record)
     return record
 
 
@@ -9854,18 +10459,24 @@ def casual_score_record(data, match_id, match):
     """Accept stats only from the game-control session that owns this DD fixture."""
     if data[:16].hex() != match_id or len(data) > 1024 * 1024:
         raise ValueError('wrong Casual score session or record size')
-    record = decode_summary_record(data[16:], include_stats=True)
+    record = decode_summary_record(data[16:], include_stats=True, include_outs=True)
     own = 'home' if match.role == 'host' else 'away'
     other = 'away' if own == 'home' else 'home'
     peer = record['players'][other]
-    submode = {RANKED_MODE: DD_RANKED_SUBMODE, EVENT_MODE: DD_EVENT_SUBMODE, BR_MODE: DD_BR_SUBMODE}.get(
-        match.mode, DD_CASUAL_SUBMODE)
-    if (record['uuid'] != str(UUID(hex=match_id))
+    submode = {RANKED_MODE: DD_RANKED_SUBMODE, EVENT_MODE: DD_EVENT_SUBMODE, BR_MODE: DD_BR_SUBMODE,
+               FRIEND_MODE: DD_FRIEND_SUBMODE}.get(match.mode, DD_CASUAL_SUBMODE)
+    own_ids = (ACCOUNT_ID,)
+    peer_ids = (match.peer_id, match.peer_id | (0xffffffff00000000 if match.peer_id >> 31 else 0))
+    if match.mode == FRIEND_MODE:
+        record['uuid'] = str(UUID(record['uuid']))
+        own_ids = (ACCOUNT_ID, ACCOUNT_ID & 0xffffffff)
+        peer_ids = (match.peer_id, match.friend_peer)
+    if ((match.mode != FRIEND_MODE and record['uuid'] != str(UUID(hex=match_id)))
             or (record['game_type'], record['sub_mode']) != ('ARENA', submode)
             or any(record['ids'][side] != DD_TEAM_ID for side in SUMMARY_SIDES)
-            or record['players'][own] != ACCOUNT_ID
-            or peer not in (match.peer_id, match.peer_id | (0xffffffff00000000 if match.peer_id >> 31 else 0))
+            or record['players'][own] not in own_ids or peer not in peer_ids
             or not 1 <= record['scheduled'] <= 9
+            or (match.mode == FRIEND_MODE and record['scheduled'] != match.friend_innings)
             or (match.mode == EVENT_MODE and record['scheduled'] != EVENTS[match.event_id].innings)
             or (match.mode == BR_MODE and record['scheduled'] != BR_INNINGS)
             or any(record['totals'][side]['runs'] > 999 for side in SUMMARY_SIDES)):
@@ -9891,6 +10502,48 @@ def casual_completed_innings(record):
     return complete
 
 
+def full_line_score_innings(record):
+    """Corroborate the full score in batting order, including two clubs with the same name."""
+    sections = INNING_HEADER.split(record['log'].partition('^n^Game Log Legend')[0])
+    score = {side: [0, 0] for side in SUMMARY_SIDES}
+    innings = list(zip(sections[1::2], sections[2::2]))
+    for inning, (label, section) in enumerate(innings, 1):
+        halves = BATTING_HEADER.split(section)[2::2]
+        if int(label) != inning or len(halves) != 2:
+            return None
+        for side, half in zip(('away', 'home'), halves):
+            rows = HALF_TOTALS.findall(half)
+            if len(rows) != 1:
+                return None
+            score[side][0] += int(rows[0][0])
+            score[side][1] += int(rows[0][1])
+    if all(score[side] == [record['totals'][side][field] for field in ('runs', 'hits')]
+           for side in SUMMARY_SIDES):
+        return len(innings)
+    return None
+
+
+def walkoff_half_totals(record, inning, half, scores, hits, errors):
+    """Reconcile a final home half without a totals row against the completed game."""
+    if (inning not in scores['away'] or record['outcome'] != 'FINISHED'
+            or inning < record['scheduled']):
+        raise ValueError('missing half-inning totals')
+    plays, footer, _ = half.partition('^n^Game Log Legend^n^')
+    if not footer or not plays.removesuffix('^n^').strip() or '^n^Runs:' in plays:
+        raise ValueError('missing or malformed walk-off play-by-play')
+    home = record['totals']['home']
+    home_before = sum(scores['home'].values())
+    away = sum(scores['away'].values())
+    if (not home_before <= away < home['runs']
+            or inning > record['scheduled'] and home_before != away - scores['away'][inning]):
+        raise ValueError('missing totals for a half-inning without a walk-off')
+    half_hits = home['hits'] - hits['home']
+    field_errors = record.get('fielding_errors', {}).get('away', errors['away']) - errors['away']
+    if min(half_hits, field_errors) < 0:
+        raise ValueError('line score disagrees with aggregate')
+    return home['runs'] - home_before, half_hits, field_errors
+
+
 def decode_line_score(record, teams):
     by_name = {}
     for side, team in teams.items():
@@ -9901,8 +10554,9 @@ def decode_line_score(record, teams):
     hits = dict.fromkeys(SUMMARY_SIDES, 0)
     errors = dict.fromkeys(SUMMARY_SIDES, 0)
     sections = INNING_HEADER.split(record['log'])
+    innings = list(zip(sections[1::2], sections[2::2]))
     last = 0
-    for label, section in zip(sections[1::2], sections[2::2]):
+    for label, section in innings:
         inning = int(label)
         halves = BATTING_HEADER.split(section)
         if inning != last + 1 or (last and last not in scores['home']):
@@ -9910,9 +10564,14 @@ def decode_line_score(record, teams):
         for name, half in zip(halves[1::2], halves[2::2]):
             side = by_name.get(name.strip().casefold())
             totals = HALF_TOTALS.findall(half)
-            if side is None or inning in scores[side] or len(totals) != 1:
+            if side is None or inning in scores[side] or len(totals) > 1:
                 raise ValueError('unknown, repeated or incomplete half-inning')
-            runs, half_hits, field_errors = map(int, totals[0])
+            if totals:
+                runs, half_hits, field_errors = map(int, totals[0])
+            elif side == 'home' and inning == len(innings):
+                runs, half_hits, field_errors = walkoff_half_totals(record, inning, half, scores, hits, errors)
+            else:
+                raise ValueError('missing half-inning totals')
             scores[side][inning] = runs
             hits[side] += half_hits
             # VERIFIED 0x34b41b-0x34b579: errors are charged to the fielding side.
@@ -10025,8 +10684,7 @@ def summary_response(teams, record=None, innings=0, scores=None, errors=None, cr
     if casual is not None:
         winner = casual.get('winner')
         loser = 'away' if winner == 'home' else 'home' if winner == 'away' else None
-    # GUESS: only a decisive FINISHED game shows a result. A QUIT has an observed
-    # line score, but run 91 cannot establish the winner or any reward changes.
+    # Only paired games can supply a winner for a quit.
     won = bool(winner and teams[winner]['owner_id'] == ACCOUNT_ID)
     lost = bool(loser and teams[loser]['owner_id'] == ACCOUNT_ID)
     mode_label = 'Play vs. CPU' if casual is None else casual.get('label', 'Casual')
@@ -10048,7 +10706,8 @@ def summary_response(teams, record=None, innings=0, scores=None, errors=None, cr
     response = ET.Element('response')
     summary = node(response, 'arena_game_summary', attrs)
     game = {'innings': innings, 's_____99z9vvcviz_3': ''}  # 0xf96a6a7c, GUESS blank result detail
-    game.update({f'inning_{i}': i for i in range(1, 10)})
+    inning_columns = range(1, max(9, innings) + 1)
+    game.update({f'inning_{i}': i for i in inning_columns})
     for side in SUMMARY_SIDES:
         team = teams[side]
         totals = record['totals'][side] if record else {}
@@ -10056,7 +10715,7 @@ def summary_response(teams, record=None, innings=0, scores=None, errors=None, cr
                      f'{side}_player_id': record['players'][side] if record else 0,
                      f'{side}_runs': totals.get('runs', 0), f'{side}_hits': totals.get('hits', 0),
                      f'{side}_errors': errors.get(side, 0)})
-        for i in range(1, 10):
+        for i in inning_columns:
             game[f'{side}_runs_{i}'] = scores.get(side, {}).get(i, '-' if record else 0)
     node(summary, 'game', game)
     for side in SUMMARY_SIDES:
@@ -10100,20 +10759,22 @@ def casual_game_summary(game_uuid, state, *, control=None):
     if not isinstance(game_uuid, str) or len(game_uuid) != 36:
         return None
     match_id = game_uuid.replace('-', '')
-    receipt = state.get('h2h', {}).get('matches', {}).get(match_id, {})
-    box = state.get('h2h', {}).get('latest_casual_box', {})
-    ranked_box = state.get('h2h', {}).get('latest_ranked_box', {})
-    if ranked_box.get('uuid') == game_uuid:
-        box = ranked_box
-    event_box = state.get('h2h', {}).get('latest_event_box', {})
-    if event_box.get('uuid') == game_uuid:
-        box = event_box
-    br_box = state.get('h2h', {}).get('latest_br_box', {})
-    if br_box.get('uuid') == game_uuid:
-        box = br_box
-    if box.get('uuid') == game_uuid:
+    h2h = state.get('h2h', {})
+    keys = ('latest_casual_box', 'latest_ranked_box', 'latest_event_box', 'latest_br_box', 'latest_friend_box')
+    box = next((h2h[key] for key in reversed(keys) if h2h.get(key, {}).get('uuid') == game_uuid), None)
+    if box is not None:
         record, teams = box['record'], box['teams']
-    elif control is not None and (match := control.matches.get(match_id)):
+        match_id = box.get('match_id', match_id)
+    elif control is not None:
+        match = control.matches.get(match_id)
+        if match is None:
+            for candidate, fixture in control.matches.items():
+                if (getattr(fixture['casual'], 'mode', None) == FRIEND_MODE
+                        and (fixture.get('score') or {}).get('uuid') == game_uuid):
+                    match_id, match = candidate, fixture
+                    break
+        if match is None:
+            return None
         record, casual = match.get('score'), match.get('casual')
         if not casual or not record or record['uuid'] != game_uuid:
             return None
@@ -10124,10 +10785,17 @@ def casual_game_summary(game_uuid, state, *, control=None):
         innings, scores, errors = decode_line_score(record, teams)
     except ValueError:
         innings, scores, errors = 0, {}, {}
+    matches = h2h.get('matches', {})
+    receipt = matches.get(match_id, {})
     winner = receipt.get('settlement', {}).get('winner')
+    # The guest can ask before agreement. A receipt, including a dispute or no contest,
+    # always supersedes the live preview. No rewards or history come from this fallback.
+    if box is None and match_id not in matches and record['sub_mode'] == DD_FRIEND_SUBMODE:
+        winner = control.friend_summary_winner(match_id)
     return summary_response(teams, record, innings, scores, errors, receipt.get('at', 0),
                             casual={'winner': winner if winner in SUMMARY_SIDES else None,
                                     'label': {DD_RANKED_SUBMODE: '1v1 Ranked', DD_EVENT_SUBMODE: 'Events',
+                                              DD_FRIEND_SUBMODE: 'DD Friend',
                                               DD_BR_SUBMODE: 'Battle Royale'}.get(
                                         record['sub_mode'], 'Casual'),
                                     'tickets': receipt.get('gameplay_tickets', 0) + receipt.get('mission_xp', 0)})
@@ -10977,9 +11645,12 @@ def live_module():
             module = importlib.util.module_from_spec(spec)
             module._IS_RELOAD = True
             module._INHERITED_LAYOUT = LAYOUT
+            module._INHERITED_PROGRESS = progress_file
             spec.loader.exec_module(module)
             module.GAME_STAT_DIAGNOSTICS = GAME_STAT_DIAGNOSTICS
+            module.ONLINE_OFF = ONLINE_OFF
             module.active_title_content()
+            module.ACCOUNT_ID, module.USER_NAME, module.MINI_OWNERS = ACCOUNT_ID, USER_NAME, MINI_OWNERS
             module.COLLECTION, module.ROSTER_SOURCE = COLLECTION, ROSTER_SOURCE
             module.CARD_SOURCE = CARD_SOURCE
             module.read_unlock_setting = read_unlock_setting
@@ -11009,10 +11680,9 @@ EMPTY_MARKET_REPLIES = {
 }
 DISABLED = (('marketplace.', 'The Community Market is not part of the local server.'),
             ('arena_tutorial.marketplace.', 'The Community Market is not part of the local server.'))
-# arena_matchups.list answered empty crashed run 93 (read at 0x18 after the reply). Storylines: on the empty
-# storylines_main.view reply the game asked the web for an empty address and crashed (read at 0x168, guest
-# offset 0xce0b0e); the mode's missions and videos are not on the local server.
-NOT_OFFERED = ('arena_matchups.', 'storylines_main.')
+# arena_matchups.list answered empty crashed run 93 (read at 0x18 after the reply). Storylines requests that
+# storylines_reply() leaves open are refused: an empty storylines_main.view reply crashed the game (0xce0b0e).
+NOT_OFFERED = ('arena_matchups.', 'storylines_main.', 'storylines_video.', 'storylines_postgame.')
 
 
 class PackDraw(NamedTuple):
@@ -11301,14 +11971,10 @@ def pack_featured_cards(pack, imported):
     return None
 
 
-RANKED_CHOICE_POOLS = {
-    519401: ('Pennant Race', (60081, 60082, 60083)),
-    519402: ('Wild Card', (57877, 57865, 57864, 57872, 57868, 57870)),
-    519403: ('Championship Series', (58507, 58519, 58516, 58525)),
-    519404: ('World Series', (58537, 58538, 58539, 58540)),
-}
+RANKED_CHOICE_PACKS = {519401: 'Pennant Race', 519402: 'Wild Card', 519403: 'Championship Series', 519404: 'World Series'}
 
-# Ordered native edition IDs from the PS5 Forever pack previews.
+# Ordered native edition IDs from the PS5 pack previews. The rating rewards (choose 1) and the Forever program's
+# Reward Rewind packs (choose 2) show the same cards.
 RANKED_REWIND_POOLS = {
     519411: (56361, 56360, 57827, 57828, 57832, 57831, 58901, 58886, 59480,
              57615, 59477, 59501, 60059, 60217, 60567, 60443, 60749, 60746),
@@ -11326,14 +11992,13 @@ def ranked_choice_packs():
     products = {}
     textures = {519401: 'CPACK_RANKEDSEASONS_P', 519402: 'PACK_RANKEDSEASON_WC',
                 519403: 'CPACK_RANKED_CS', 519404: 'CPACK_RANKEDSEASONS_WS'}
-    for product, (division, options) in RANKED_CHOICE_POOLS.items():
+    for product, division in RANKED_CHOICE_PACKS.items():
+        pool = RANKED_REWIND_POOLS[product + 10]
         for offset, label, count in ((0, 'Reward', 1), (10, 'Reward Rewind', 2)):
             pid = product + offset
-            pool = RANKED_REWIND_POOLS.get(pid)
-            products[pid] = dict(id=pid, name=f'{division} {label}', source='base', cost=0,
-                                 texture=textures[product], description=f'Choose {count} Diamond player items.',
-                                 rounds=[{'picks': count, 'options': pool or options}],
-                                 recorded_rewind=pool is not None)
+            products[pid] = dict(id=pid, name=f'{division} {label}', source='base', cost=0, texture=textures[product],
+                                 description=f'Choose {count} Diamond player item{"s" * (count > 1)}.',
+                                 rounds=[{'picks': count, 'options': pool}], recorded_rewind=True)
     products[519415] = dict(id=519415, name='Division Series Reward Rewind', source='base', cost=0,
                             texture='CPACK_RANKED_DS', description='Choose 2 Diamond bat skins.',
                             rounds=[], ranked_bats=True)
@@ -11364,7 +12029,9 @@ def choice_pack_options(pack):
     return {item_id for row in pack['rounds'] for item_id in row['options']}
 
 
-CHOICE_IMPORT_REQUIRED = 'No cards from this program pool are installed. Import the card catalogue and art to open it. This pack remains owned.'
+# The button's name in the launcher: the text tells the player where to import. Show 21 uses the same words.
+CHOICE_IMPORT_REQUIRED = ('Its cards are not installed yet. Close the game, then choose Download special cards '
+                          'on the Cards page of the launcher. This pack stays yours.')
 
 
 def reward_choice_description(pack):
@@ -11417,7 +12084,7 @@ def choice_pack_offer(pack):
     for row in source_rounds:
         options = [item for item in row['options'] if item in catalogue]
         if pack.get('recorded_rewind') and len(options) < row['picks']:
-            raise ShopRefusal('Install enough cards and art for the required picks. This pack remains owned.')
+            raise ShopRefusal(CHOICE_IMPORT_REQUIRED)
         if options:
             rounds.append({'picks': min(row['picks'], len(options)), 'options': options})
     if not rounds:
@@ -12224,6 +12891,24 @@ def exchange_protected_cards(state, *, program=False):
     return protected
 
 
+def event_squad_cards(state):
+    """Cards in the saved Events squads. Matchmaking checks them against the inventory."""
+    ids = set()
+    for saved in state.get('h2h', {}).get(EVENT_MODE, {}).values():
+        squad = saved.get('squad') if isinstance(saved, dict) else None
+        if isinstance(squad, dict):
+            ids.update(slot[0] for slot in squad.get('lineup', ()))
+            for group in ('bench', 'starters', 'relief'):
+                ids.update(squad.get(group, ()))
+    return ids
+
+
+def exchange_reserved_uuids(state):
+    """Editions that keep one copy: collection locks and cards in a saved Events squad."""
+    in_events = event_squad_cards(state)
+    return collection_locked_uuids(state) | {card['uuid'] for card in cards(state) if card['item_id'] in in_events}
+
+
 def exchange_spare(card, locked=()):
     # The research collection keeps one copy of every card; with cards from the game folder a
     # player can trade any card that is not in a squad, as in the original game.
@@ -12233,10 +12918,15 @@ def exchange_spare(card, locked=()):
 
 def exchange_eligible(state, rule):
     protected = exchange_protected_cards(state)
-    locked = collection_locked_uuids(state)
+    locked = exchange_reserved_uuids(state)
     return {card['item_id']: card for card in cards(state)
             if card['rarity'] == rule.rarity and exchange_spare(card, locked) > 0
             and card['item_id'] not in protected and card['display_position'] in FIELD_NUMBER}
+
+
+def exchange_progress(state, mission_id, rule):
+    """The points already traded in towards the goal. One more card is always needed to finish."""
+    return min(mission_count(state.get('exchanges', {}).get('progress', {}), str(mission_id)), rule.target - 1)
 
 
 def exchange_feed(state, mission_id, page):
@@ -12250,7 +12940,7 @@ def exchange_feed(state, mission_id, page):
     description = rule.description if rule else 'Exchange unavailable'
     target = rule.target if rule else 1
     items = []
-    locked = collection_locked_uuids(state)
+    locked = exchange_reserved_uuids(state)
     for card in visible:
         row = ET.fromstring(shop_revealed_card(card, exchange_spare(card, locked), is_new=False))
         row.set('feed_value', str(rule.points))
@@ -12260,7 +12950,7 @@ def exchange_feed(state, mission_id, page):
     response = ET.Element('response')
     feed = mini_node(response, 'feed', page=page, total_pages=pages)
     mini_node(feed, 'mission', id=mission_id, display_type=0, max_progress=target,
-              current_progress=0, description=description,
+              current_progress=exchange_progress(state, mission_id, rule) if rule else 0, description=description,
               **{EXCHANGE_DESCRIPTION: description})
     mini_node(feed, 'items', count=len(visible), total=len(eligible)).extend(items)
     reply = mini_xml(response)
@@ -12271,6 +12961,9 @@ def exchange_feed(state, mission_id, page):
         # Receipts from the one-time implementation represent one prior completion.
         exchange.setdefault('completion_counts', {}).setdefault(key, 1)
         del completed[key]
+        save_state(state)
+    if key in exchange.get('partial', {}):
+        del exchange['partial'][key]
         save_state(state)
     return reply
 
@@ -12299,7 +12992,8 @@ def program_exchange_inventory(state):
     # The development snapshot can supply a simulated copy of each card.
     owned = {card['uuid']: card['quantity'] - int(card.get('simulated_ownership', False))
              for card in cards(state)}
-    return owned, exchange_protected_cards(state, program=True), collection_locked_uuids(state)
+    protected = exchange_protected_cards(state, program=True) | event_squad_cards(state)
+    return owned, protected, collection_locked_uuids(state)
 
 
 def program_exchange_feed(state, mission_id, rule, page):
@@ -12400,6 +13094,9 @@ def program_exchange_advance(state, mission_id, rule, query):
 
 
 def exchange_advance(state, mission_id, query):
+    """Trade in the selected cards. True once the goal is reached: the game then says the exchange is complete.
+    As in the original game, a smaller trade keeps its points for the next one. That returns False, and the game
+    shows the new progress when it loads the page again after the trade."""
     selection = exchange_selection(query)
     if selection is None:
         return False
@@ -12411,17 +13108,27 @@ def exchange_advance(state, mission_id, query):
     rule = EXCHANGE_RULES[mission_id]
     if not exchange_reward_available(rule):
         return False
-    points = sum(qty for _, qty in selection) * rule.points
-    if not rule.target <= points < rule.target + rule.points:
-        return False
+    partial = exchange.setdefault('partial', {})
+    if partial.get(key) == selection:
+        return False        # the same request again, before the page was loaded: its cards are already traded
+    points = exchange_progress(state, mission_id, rule) + sum(qty for _, qty in selection) * rule.points
+    if points >= rule.target + rule.points:
+        return False        # at least one card too many
     eligible = exchange_eligible(state, rule)
-    locked = collection_locked_uuids(state)
+    locked = exchange_reserved_uuids(state)
     if any(i not in eligible or qty > exchange_spare(eligible[i], locked) for i, qty in selection):
         return False
     spent = exchange.setdefault('spent_cards', {})
     for i, qty in selection:
         card_id = eligible[i]['uuid']
         spent[card_id] = spent.get(card_id, 0) + qty
+    if points < rule.target:
+        exchange.setdefault('progress', {})[key] = points
+        partial[key] = selection
+        save_state(state)
+        return False
+    exchange.get('progress', {}).pop(key, None)
+    partial.pop(key, None)
     completed[key] = selection
     counts = exchange.setdefault('completion_counts', {})
     counts[key] = counts.get(key, 0) + 1
@@ -13192,7 +13899,12 @@ def conquest_settle(state, run):
         profile = state.setdefault('profile', {})
         profile['games'] = profile.get('games', 0) + 1
         profile['stubs'] = profile.get('stubs', 0) + STUBS_PER_GAME
-        if not active_title_content().team_affinity:
+        staged = saved.pop('affinity_lines', [])
+        if active_title_content().team_affinity:
+            played = match_stat_cards(state, record, [item for item, _, _ in staged])
+            seasonal_affinity_settle(state, saved['digest'], record,
+                                     [(item, played[item], line, pxp) for item, line, pxp in staged if played.get(item)])
+        else:
             clubs = saved.get('affinity_clubs')
             if clubs is None:  # Battle staged before the affinity patch.
                 clubs = affinity_upload_clubs(state, record)
@@ -13250,6 +13962,8 @@ def conquest_upload(state, run, data):
     won = record['totals']['away']['runs'] > record['totals']['home']['runs']
     credits = mission_game_credits(state, record, won)
     awards = measure_parallel_awards(state, record, won)
+    appearances = (seasonal_affinity_appearances(state, record, awards)
+                   if record['outcome'] == 'FINISHED' and active_title_content().team_affinity else [])
     record.pop('log')
     record.pop('stats')
     battle['to'] = target
@@ -13261,6 +13975,9 @@ def conquest_upload(state, run, data):
             battle['upload']['mission_credits'] = credits
         if awards:
             battle['upload']['parallel_awards'] = awards
+        if appearances:
+            # The fight request can come later, after a restart. Keep what it needs to pay.
+            battle['upload']['affinity_lines'] = [[item, line, pxp] for item, _, line, pxp in appearances]
     conquest_settle(state, run)
     save_state(state)
     return conquest_ack(run)
@@ -13646,6 +14363,9 @@ def reply_body(name, mode, params='', game_data=None):
                 return envelope('<response/>'), 'DD PvP: pairing owns settlement'
         except (ValueError, struct.error):
             pass
+    storylines = storylines_reply(name, params)
+    if storylines is not None:
+        return storylines
     conquest = conquest_reply(name, params, game_data)
     if conquest is not None:
         return conquest
@@ -13789,13 +14509,17 @@ def h2h_options_xml(innings, difficulty):
     return mini_xml(response)
 GAMECONTROL_ANSWERS = {'denied': 'olGameSessionDenied', 'end': 'olGameSessionEnd', 'closed': 'olGameSessionClosed'}
 
-# Installed head-to-head uses only the opt-in in pvp.json beside this file. The environment-based
-# pairing configuration remains available for development runs.
+# Installed head-to-head requires the opt-in in pvp.json beside this file.
+# The launcher can disable pairing for this process, including development runs.
+ONLINE_OFF = False
 _pvp = {}
 
 
 def pvp_setup():
     """(module, config) for the head-to-head search, or None when it is off."""
+    global ACCOUNT_ID, USER_NAME, MINI_OWNERS
+    if ONLINE_OFF:
+        return None
     if 'config' not in _pvp:
         _pvp['config'] = None
         config_path = Path(HERE) / 'pvp.json'
@@ -13816,6 +14540,11 @@ def pvp_setup():
             _pvp['config'] = module.Config.from_environment(os.environ, BIND, ticket, USER_NAME, files, PORT)
         if _pvp['config'] is not None:
             _pvp['module'] = module
+            config = _pvp['config']
+            if config.friend is not None:
+                ACCOUNT_ID, USER_NAME = config.friend.login_account, config.name
+                MINI_OWNERS = (ACCOUNT_ID, *MINI_OWNERS[1:])
+                config.ticket = bytes(session_ticket(Writer()).b)
             _pvp['config'].on_settled = h2h_record_result
             _pvp['config'].dd_freeze = freeze_dd_squad
             _pvp['config'].dd_restore = restore_dd_squad
@@ -14462,14 +15191,15 @@ class DDEvent(NamedTuple):
 
 
 # Product IDs 519501–505 are season rewind and 519511–515 are streak rewind.
-# For unread season badges the local rotation of packs is documented with Events.
+# The Events packs and all counts are from the PS5 track. The 12-win packs show no season there; except for the first
+# one, their season is a local rotation.
 EVENT_REWIND_PRODUCTS = (
     (519501, 3), (519502, 4), (519503, 2), (519504, 2), (519505, 2),
     (519512, 1), (519501, 3), (519513, 1), (519502, 4), (519514, 1),
     (519503, 2), (519515, 1), (519504, 4), (519511, 1), (519505, 2),
-    (519512, 1), (519502, 4), (519513, 1), (519501, 3), (519514, 1),
-    (519502, 4), (519515, 1), (519501, 3), (519512, 1), (519504, 4),
-    (519514, 2), (519501, 3), (519515, 1), (519502, 4), (519513, 1),
+    (519512, 1), (519502, 4), (519513, 1), (519503, 3), (519514, 1),
+    (519504, 4), (519515, 1), (519505, 3), (519512, 1), (519502, 4),
+    (519514, 2), (519503, 3), (519515, 1), (519504, 4), (519513, 1),
     (519505, 3), (519514, 2), (519504, 4), (519515, 1), (511103, 1),
     (519513, 1), (511104, 1), (519514, 3), (511105, 1), (519515, 1),
 )
@@ -14873,11 +15603,16 @@ def event_standings(data):
     return mini_xml(response)
 
 
-# Ordered native edition IDs for the five Moonshot packs with complete PS5 previews.
+# Ordered native edition IDs for the Moonshot packs with complete PS5 previews. Only 12 Wins Season 1 is missing.
 EVENT_REWIND_POOLS = {
+    519501: (56462, 56463, 56840, 56839, 57420, 57421),
+    519502: (57835, 57836, 57888, 57889, 57890, 57891, 57862, 58269,
+             58268, 58462, 58463, 58465, 58466, 58478, 58468, 58469),
+    519503: (58904, 58907, 59290, 59292, 59343, 59344, 59347, 59348, 59349, 59350),
     519504: (59483, 59864, 59895, 59897, 60009, 60011, 60074, 60075, 60188,
              60189, 60421, 60422, 60553, 60554, 60582, 60579, 60429, 60430),
     519505: (60433, 60434, 60766, 60761, 60436, 60469, 60445, 60471, 60475, 60440),
+    519512: (58464, 58467, 58470),
     519513: (59160, 59291, 59345, 59346, 59351),
     519514: (59865, 59898, 60013, 60076, 60190, 60420, 60555, 60589, 60431),
     519515: (60435, 60763, 60459, 60462, 60712),
@@ -15221,12 +15956,17 @@ def h2h_record_result(view):
     h2h = state.setdefault('h2h', {})
     matches = h2h.setdefault('matches', {})
     if view['match_id'] in matches:
-        return False
+        confirm_saved()
+        if view['match_id'] in load_state(migrate_team=False).get('h2h', {}).get('matches', {}):
+            return False
+        return h2h_record_result(view)      # The file was changed by another program. Record it there.
     mode = view.get('mode', 'online_rated')
-    if mode not in ('online_rated', 'dd_casual', RANKED_MODE, EVENT_MODE, BR_MODE):
+    if mode not in ('online_rated', 'dd_casual', FRIEND_MODE, RANKED_MODE, EVENT_MODE, BR_MODE):
         return False
     settlement = view.get('settlement') or {}
     status = settlement.get('status')
+    if mode == FRIEND_MODE and (settlement.get('final') is not True or view.get('record') is None):
+        return False
     if status == 'single':
         pairing = _pvp.get('module') or load_adjacent('pvp_match')
         if not pairing.single_result_ready(settlement, allow_legacy=mode == 'online_rated'):
@@ -15246,15 +15986,24 @@ def h2h_record_result(view):
                'disputed': 'disputed'}.get(outcome, 'unconfirmed')
         counts[key] = counts.get(key, 0) + 1
     summary = view.get('summary') or {}
+    innings = summary.get('scheduled')
+    record = view.get('record')
+    if record and record['outcome'] == 'FINISHED' and view.get('teams'):
+        try:
+            innings, _, _ = decode_line_score(record, view['teams'])
+        except ValueError:
+            pass
     receipt = matches[view['match_id']] = {
         'at': int(time.time()), 'outcome': outcome, 'side': view['side'], 'role': view['role'],
         'mode': mode,
         'settlement': settlement, 'report': view.get('report'),
         'game': summary.get('uuid'), 'teams': summary.get('ids'), 'totals': summary.get('totals'),
-        'innings': summary.get('scheduled'),
+        'innings': innings,
     }
     if mode == 'dd_casual':
         settle_casual_rewards(state, receipt, view)
+    elif mode == FRIEND_MODE:
+        settle_friend_rewards(state, receipt, view)
     elif mode == RANKED_MODE:
         settle_ranked_rewards(state, receipt, view)
     elif mode == EVENT_MODE:
@@ -15262,18 +16011,42 @@ def h2h_record_result(view):
         close_expired_event_runs(state, event_rotation(), settled=(view['event_id'], view['event_run']))
     elif mode == BR_MODE:
         settle_br_rewards(state, receipt, view)
-    save_state(state)
+    if not save_state(state):
+        confirm_saved()
+        if view['match_id'] not in load_state(migrate_team=False).get('h2h', {}).get('matches', {}):
+            return h2h_record_result(view)  # The file was changed by another program. Record it there.
     return True
 
 
 def remember_paired_box(state, view, key):
     record = view.get('record')
     if record and view.get('teams'):
-        state['h2h'][key] = {
-            'uuid': record['uuid'], 'teams': view['teams'],
-            'record': {field: record[field] for field in (
-                'uuid', 'outcome', 'sub_mode', 'players', 'scheduled', 'totals', 'log')},
+        kept = {field: record[field] for field in ('uuid', 'outcome', 'sub_mode', 'players',
+                                                   'scheduled', 'totals', 'log')}
+        if 'fielding_errors' in record:
+            kept['fielding_errors'] = record['fielding_errors']
+        box = {
+            'uuid': record['uuid'], 'teams': view['teams'], 'record': kept,
         }
+        state['h2h'][key] = box
+        return box
+
+
+def settle_friend_rewards(state, receipt, view):
+    receipt['sub_mode'] = DD_FRIEND_SUBMODE
+    box = remember_paired_box(state, view, 'latest_friend_box')
+    if box is not None:
+        box['match_id'] = view['match_id']
+    record = view['record']
+    paid = (receipt['outcome'] in ('win', 'loss') and record['outcome'] == 'FINISHED'
+            and receipt['settlement'].get('decided_by') == 'score')
+    receipt['friend_game_credit'] = paid
+    gameplay_xp = state['h2h'].get('casual_pending_xp', {}).pop(view['match_id'], 0)
+    if paid:
+        apply_casual_xp(state, receipt, gameplay_xp)
+        awards = measure_parallel_awards(state, record, receipt['outcome'] == 'win',
+                                         card_ids=view.get('card_ids'), local_side=view['side'])
+        apply_parallel_awards(state, awards, DD_FRIEND_SUBMODE, view['match_id'])
 
 
 def grant_ranked_reward(state, pack, quantity, stubs):
@@ -15344,9 +16117,9 @@ def settle_ranked_program(state, ranked, receipt, view, finished):
         if awards:
             deltas = apply_parallel_awards(state, awards, DD_RANKED_SUBMODE, view['match_id'])
             units['pxp'] = units.get('pxp', 0) + sum(deltas.values())
-            for pack, (_, options) in RANKED_CHOICE_POOLS.items():
+            for pack in RANKED_CHOICE_PACKS:
                 key = f'pxp_{pack}'
-                pool = [card for item in options if (card := card_by_id(item)) is not None]
+                pool = [card for item in RANKED_REWIND_POOLS[pack + 10] if (card := card_by_id(item)) is not None]
                 units[key] = units.get(key, 0) + sum(deltas.get(card['uuid'], 0) for card in pool)
     total = sum((units.get(key, 0) // goal if repeatable else int(units.get(key, 0) >= goal)) * points
                 for _, missions, repeatable in RANKED_MISSIONS for key, _, goal, points in missions)
@@ -15498,6 +16271,23 @@ def h2h_rating(state):
     return max(0, 1500 + 10 * (rated.get('wins', 0) - rated.get('losses', 0)))
 
 
+def friend_list_reply(desk, name, query):
+    response = ET.Element('response')
+    friends = ET.SubElement(response, 'Friends')
+    include_friends = (name == 'player.get_friend_list'
+                       or isinstance(query, dict) and query.get('include_friends') is True)
+    rows = sorted(desk.rows.values(), key=lambda row: (row['name'].lower(), row['account'])) if include_friends else ()
+    for row in rows:
+        entry = mini_node(friends, 'FriendEntry', Username=row['name'], Icon='', IsInvite='false',
+                          IsMyInvite='false', AreFriends='true', IsBlocked='false', AcctId=row['account'],
+                          HasPenalty='false', Presence=1, Platform=desk.platform,
+                          DisplayString='In a game' if row['busy'] else 'In Diamond Dynasty',
+                          SkillLevel=0, NamePlate='', Level=1, LevelProgress=0, Prestige=0)
+        mini_node(ET.SubElement(entry, 'Platforms'), 'PlatformInfo', Platform=desk.platform,
+                  PlatformId=row['account'], PlatformUsername=row['name'])
+    return envelope(mini_xml(response)), f'DD Friend: {len(rows)} listed'
+
+
 async def handle(reader, writer, log, opts, counter=[0]):
     counter[0] += 1
     cid = counter[0]
@@ -15549,6 +16339,13 @@ async def handle(reader, writer, log, opts, counter=[0]):
     # when no olServerPing came for 30 s (c2-round1.md run 1), so it is pinged every 10 s.
     game_control = [False]
     control_match = [None, None]   # C2: the match id of this game-control stream, its last decoded record
+    stall_task = None
+
+    async def check_match_progress(board, match_id, period):
+        while True:
+            await asyncio.sleep(period)
+            if board.check_progress(match_id):
+                return
 
     async def pinger():
         try:
@@ -15564,6 +16361,8 @@ async def handle(reader, writer, log, opts, counter=[0]):
         while True:
             type_id, body = await read_frame()
             name = NAMES.get(type_id, f'unknown_{type_id:08x}')
+            if opts.get('stopping') and not (game_control[0] and name == 'olGameScoreInfo'):
+                break
             seen[name] = seen.get(name, 0) + 1
             if (name in ('olUniversalProfileChallengeOptionEvent', 'olChallengeRequestMatchCoop')
                     or name.startswith('olMatchSessionCoOp')):
@@ -15598,6 +16397,12 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 stat_diagnostics = []
                 diagnostic_token = GAME_STAT_DIAGNOSTICS.set(stat_diagnostics)
                 try:
+                    friend_reply = None
+                    if (not game_control[0] and req['name'] in ('player.get_friend_list', 'player.mlbts_get_friend_list')
+                            and (h2h := head_to_head()) is not None):
+                        desk = await h2h.friend_refresh()
+                        if desk is not None:
+                            friend_reply = friend_list_reply(desk, req['name'], params_of(req['params']))
                     dd_match = matcher[0].dd_match if matcher[0] is not None else None
                     summary = None
                     event_post_game = None
@@ -15623,9 +16428,12 @@ async def handle(reader, writer, log, opts, counter=[0]):
                                     summary = envelope(xml), 'DD PvP: paired summary'
                         else:
                             active = board.matches.get(board.casual_id())
-                            if active and active['closed']:
+                            if active and active['control_ended']:
                                 board.casual_xp_match = None
-                    text, kind = (summary or event_post_game or h2h_dd_reply(req, dd_match)
+                            abandoned = board.matches.get(board.abandoned_xp_match)
+                            if abandoned and abandoned['control_ended']:
+                                board.abandoned_xp_match = None
+                    text, kind = (friend_reply or summary or event_post_game or h2h_dd_reply(req, dd_match)
                                   or h2h_test_options(req) or h2h_player_info(req)
                                   or conquest_transport_reply(conquest_receipts, req, opts['reply'], game_data))
                 except Exception as e:      # a reply that cannot be made must not end the connection
@@ -15653,6 +16461,7 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 await send(build_auth_result(), 'olAuthLoginResultV3 (accepted)')
             elif name in ('olAccountLoginRequest', 'olAccountLoginWithFlagsRequest'):
                 log(f'[c{cid}] <- {name}: {hexdump(body, 96)}')
+                pvp_setup()
                 await send(build_account_response(), 'olAccountLoginResponse (accepted)')
             elif name == 'olQueryService':
                 log(f'[c{cid}] <- olQueryService: {hexdump(body, 48)}')
@@ -15665,8 +16474,12 @@ async def handle(reader, writer, log, opts, counter=[0]):
                     live = live_module()
                     fn = live.xp_grant_answer if live is not None else xp_grant_answer
                     setup = pvp_setup()
-                    casual_id = setup[1].game_control.casual_id() if setup else None
-                    answer, note = fn(body, casual_id=casual_id)
+                    board = setup[1].game_control if setup else None
+                    casual_id = board.casual_id() if board else None
+                    if board and board.xp_abandoned(control_match[0]):
+                        answer, note = xp_grant_answer(body, casual_id=casual_id, record_grants=False)
+                    else:
+                        answer, note = fn(body, casual_id=casual_id)
                 except Exception as e:
                     answer, note = None, f'xp grant answer failed: {e!r}'
                 if _reload['note']:
@@ -15675,6 +16488,13 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 log(f'[c{cid}] <- {name}: {note}')
                 if answer:
                     await send(answer, 'olUniversalProfileXPGrantEventResponse')
+            elif (name == 'olChatMessage' and not game_control[0] and matcher[0] is not None
+                  and matcher[0].friend_desk() is not None):
+                await matcher[0].on_chat(body)
+            elif name == 'olChallengeRequestMatchInvite' and not game_control[0] and (h2h := head_to_head()):
+                await h2h.on_invite(body)
+            elif name == 'olChallengeUdsInfo':
+                log(f'[c{cid}] <- {name}: {len(body)} bytes')
             elif name in ('olChallengeRequestMatchH2H', 'olChallengeCancelRequest') and (h2h := head_to_head()):
                 if name == 'olChallengeRequestMatchH2H':
                     log(f'[c{cid}] <- {name} ({len(body)} bytes): {hexdump(body, len(body))}')
@@ -15700,6 +16520,8 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 answers, note = config.game_control.answers(name, body)
                 if not control_match[0] and answers and answers[0][0] == 'olGameSession':
                     control_match[0] = module.parse_game_request(body)['session_id'].hex()
+                    stall_task = asyncio.create_task(check_match_progress(config.game_control, control_match[0],
+                                                                          module.PVP_ABANDON_CHECK_SECONDS))
                 log(f'[c{cid}] <- {name} ({len(body)} bytes, game control: {note}): {hexdump(body, len(body))}')
                 for message, payload, what in answers:
                     await send(frame(message, payload), what)
@@ -15711,6 +16533,10 @@ async def handle(reader, writer, log, opts, counter=[0]):
                 log(f'[c{cid}] <- {name} on the game-control stream ({len(body)} bytes): '
                     + hexdump(body, 96 if seen[name] <= 3 else 24))
                 if name == 'olGameScoreInfo' and control_match[0]:
+                    module, cfg = pvp_setup()
+                    if not cfg.game_control.score_progress(control_match[0], body):
+                        log(f'[c{cid}]    score record ignored (inactive, abandoned or wrong match)')
+                        continue
                     try:
                         where = os.path.dirname(log.f.name) if getattr(log, 'f', None) else WORK
                         os.makedirs(where, exist_ok=True)
@@ -15721,17 +16547,24 @@ async def handle(reader, writer, log, opts, counter=[0]):
                     # S4 (c2-s4.md): the record is the upload codec's game record after the session
                     # id; the last one the game sends before it closes the stream is the result.
                     try:
-                        _, cfg = pvp_setup()
                         fixture = cfg.game_control.matches.get(control_match[0], {})
                         match = fixture.get('casual')
                         if match is not None:
                             decoded = casual_score_record(body, control_match[0], match)
-                            fixture['score'] = decoded
                         else:
-                            decoded = decode_summary_record(body[16:])
+                            if body[:16].hex() != control_match[0] or len(body) > 1024 * 1024:
+                                raise ValueError('wrong Rated score session or record size')
+                            decoded = decode_summary_record(body[16:], include_outs=True)
                             if decoded['game_type'] != 'EXHIBITION':
                                 raise ValueError('unexpected game type on the Rated game-control stream')
-                        control_match[1] = decoded
+                        previous = control_match[1]
+                        if (previous is not None and getattr(match, 'mode', None) == FRIEND_MODE
+                                and previous['uuid'] != decoded['uuid']):
+                            raise ValueError('friend score record changed its game UUID')
+                        if (previous is None or previous['outcome'] not in module.END_REASONS
+                                or decoded['outcome'] in module.END_REASONS):
+                            fixture['score'] = decoded
+                            control_match[1] = decoded
                         totals = decoded['totals']
                         log(f'[c{cid}]    score record: {decoded["game_type"]} {decoded["outcome"] or "-"}, '
                             f'home {decoded["ids"]["home"]} {totals["home"]["runs"]} - away '
@@ -15754,6 +16587,8 @@ async def handle(reader, writer, log, opts, counter=[0]):
         log(f'[c{cid}] connection error: {e}')
     finally:
         ping_task.cancel()
+        if stall_task is not None:
+            stall_task.cancel()
         if game_control[0] and control_match[0] and pvp_setup():
             # The game closed the match's game-control stream: its last record settles the match.
             _, config = pvp_setup()
@@ -15780,8 +16615,89 @@ def server_context():
     return ctx  # the game's client certificate is neither asked for nor checked
 
 
+def connection_handler(opts, handler, *args):
+    async def connected(reader, writer):
+        if opts.get('stopping'):
+            writer.close()
+            return
+        connections = opts.setdefault('connections', {})
+        task = asyncio.current_task()
+        connections[task] = writer
+        try:
+            await handler(reader, writer, *args)
+        finally:
+            connections.pop(task, None)
+    return connected
+
+
 async def serve(host, port, log, opts):
-    return await asyncio.start_server(lambda r, w: handle(r, w, log, opts), host, port, ssl=server_context())
+    return await asyncio.start_server(connection_handler(opts, handle, log, opts), host, port, ssl=server_context())
+
+
+STOP_FILE_POLL = 1.0
+SETTLE_STOP_WAIT = 45.0
+CONNECTION_STOP_WAIT = 5.0
+STOP_EXIT_LIMIT = 63.0  # Leave time for the poll and scheduling within the launcher's 65 seconds.
+
+
+async def stop_service(listeners, opts, config, log):
+    """Close both ports, let control streams submit their last scores, then drain the results."""
+    if __name__ == '__main__':
+        # Even after asyncio.run returns, Python joins executor threads. System DNS
+        # cannot be cancelled. Only the standalone launcher process has this deadline.
+        import threading
+        deadline_exit = threading.Timer(STOP_EXIT_LIMIT, os._exit, args=(0,))
+        deadline_exit.daemon = True
+        deadline_exit.start()
+    deadline = asyncio.get_running_loop().time() + SETTLE_STOP_WAIT
+    opts['stopping'] = True
+    if config:
+        config.shutting_down = True
+        config.game_control.abandoned = None
+    for listener in listeners:
+        listener.close()
+    log('launcher requested stop')
+    connections = opts.get('connections', {})
+    for writer in connections.values():
+        try:
+            writer.close()
+        except OSError as error:
+            log(f'stop: connection close failed: {error}')
+    if connections:
+        _, late = await asyncio.wait(list(connections), timeout=CONNECTION_STOP_WAIT)
+        for task in late:
+            task.cancel()
+        # handle() schedules game_over in its finally block, including on cancellation.
+        await asyncio.sleep(0)
+
+    if config:
+        # A report in _h2h_tasks can start a new Rated or DD watcher as it finishes.
+        # Recheck both sets under one deadline, even if several matches are pending.
+        loop = asyncio.get_running_loop()
+        while pending := {t for t in _h2h_tasks | config.settling if not t.done()}:
+            _, late = await asyncio.wait(pending, timeout=max(0, deadline - loop.time()))
+            if late:
+                for task in _h2h_tasks | config.settling:
+                    task.cancel()
+                break
+        for game_id, match in config.game_control.matches.items():
+            owner = match['owner']
+            if owner is None or match['abandoned']:
+                continue
+            reason = match.get('settlement_issue')
+            if not reason and (match['started'] or match['control_ended']) and game_id not in owner.settled:
+                reason = 'settlement timeout' if pending else 'no final result'
+            if reason:
+                mode = getattr(match['casual'], 'mode', 'online_rated')
+                log(f'stop: unsettled {game_id} {mode}: {reason}')
+
+    # Bound both listeners together, including TLS close and web keep-alives.
+    closing = [asyncio.create_task(listener.wait_closed()) for listener in listeners]
+    _, late = await asyncio.wait(closing, timeout=CONNECTION_STOP_WAIT)
+    for task in late:
+        task.cancel()
+    # Here and not only in main(): leftover threads can keep asyncio.run() until the deadline above.
+    progress_file.flush_all(wait=UNSAVED_LAST_WAIT, last=True)
 
 
 # ---------------------------------------------------------------- the account service's web API
@@ -15829,6 +16745,15 @@ async def handle_web(reader, writer, log):
                 data = b'enabled\n' if pvp_setup() else b'disabled\n'
                 writer.write((f'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n'
                               f'Content-Length: {len(data)}\r\nConnection: close\r\n\r\n').encode() + data)
+                await writer.drain()
+                return
+            if path.partition('?')[0] == '/__pvp/match' and method == 'GET':
+                setup = pvp_setup()
+                obj = setup[1].game_control.match_status() if setup else {'state': 'none'}
+                data = json.dumps(obj).encode()
+                writer.write((f'HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n'
+                              f'Cache-Control: no-store\r\nContent-Length: {len(data)}\r\n'
+                              'Connection: close\r\n\r\n').encode() + data)
                 await writer.drain()
                 return
             if path.partition('?')[0] == '/__pvp/fixture' and method == 'GET':
@@ -16155,10 +17080,24 @@ def log_missing_derived(log):
 
 
 def main():
-    global CARD_SOURCE, ROSTER_SOURCE, STATE_FILE
+    global CARD_SOURCE, ROSTER_SOURCE, STATE_FILE, ONLINE_OFF
     args = _command_args if __name__ == '__main__' else sys.argv[1:]
     cmd = args[0] if args else 'run'
     options = args[1:]
+    stop_file = None
+    ONLINE_OFF = False
+    for option in options:
+        name, _, path = option.partition('=')
+        if name == '--stop-file':
+            if cmd != 'run' or stop_file is not None or not Path(path).is_absolute():
+                sys.exit('usage: run --stop-file=<absolute path>')
+            stop_file = path
+        elif name == '--online':
+            if cmd not in ('run', 'friend-runtime-env') or option != '--online=off' or ONLINE_OFF:
+                sys.exit('usage: run or friend-runtime-env with --online=off')
+            ONLINE_OFF = True
+    if ONLINE_OFF:
+        options.remove('--online=off')
     roster_option = None
     if LAYOUT.install and '--collection=mine' in options:
         sys.exit('--collection=mine is development-only')
@@ -16182,6 +17121,15 @@ def main():
             ROSTER_SOURCE = roster_option
     if cmd == 'play':
         sys.exit(load_adjacent('manual_mode').play_cli(LAYOUT, __file__, options, (PORT, WEB_PORT)))
+    elif cmd == 'friend-runtime-env':
+        if options or not LAYOUT.install:
+            sys.exit('usage: friend-runtime-env --install <folder> [--online=off]')
+        setup = pvp_setup()
+        if setup is None or setup[1].friend is None:
+            sys.exit(_pvp.get('error') or 'enable dd_friend in the installed server\'s pvp.json')
+        config = setup[1]
+        print(f'BB_LOCAL_ACCOUNT_ID={config.friend.login_account}')
+        print(f'BB_USER_NAME={config.name}')
     elif cmd == 'import-cards':
         if not LAYOUT.install or any(option != '--pictures' for option in options):
             sys.exit('usage: import-cards --install <folder> [--pictures]')
@@ -16236,6 +17184,13 @@ def main():
                 opts['log'] = next(option_iter, '')
                 if not opts['log'] or opts['log'].startswith('--'):
                     sys.exit('install layout: --log requires a path')
+        if stop_file:
+            try:
+                os.remove(stop_file)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                sys.exit(f'cannot clear --stop-file: {error}')
         if not os.path.exists(os.path.join(WORK, 'server.pem')):
             gen_certs()
         if 'log' not in opts:
@@ -16247,10 +17202,12 @@ def main():
             opts['log'] = os.path.join(LOGDIR, opts['log'])
             os.makedirs(os.path.dirname(os.path.abspath(opts['log'])), exist_ok=True)
         log = Log(opts['log'])
+        progress_file.log_to(log)
         if LAYOUT.install or CARD_SOURCE == 'disc':
             if not LAYOUT.install:
                 STATE_FILE = derived_roster_path('state.json')
             try:
+                progress_file.hold(STATE_FILE)
                 prepare_disc_roster(log)
                 state = load_state()
                 if CARD_SOURCE == 'disc' and 'disc_starter' not in state:
@@ -16262,29 +17219,37 @@ def main():
                 elif not os.path.exists(STATE_FILE):
                     save_state(state)
             except StateUnreadable as error:
-                sys.exit(str(error))
+                refuse_start(log, error)
             except (OSError, ValueError, KeyError, struct.error) as error:
                 sys.exit(f'cannot prepare disc roster: {error}')
         try:
+            progress_file.hold(STATE_FILE)
             load_state()                # before any listener: an unreadable progress file stops the start
         except StateUnreadable as error:
-            sys.exit(str(error))
+            refuse_start(log, error)
         build_content(log)
         try:
             log(f'cards: collection "{COLLECTION}", {len(cards())} cards with a roster player')
             if unlock_all_cards_enabled():
                 log(f'cards: unlock mode active, {len(playable_cards())} playable editions')
         except StateUnreadable as error:
-            sys.exit(str(error))
+            refuse_start(log, error)
         except Exception as e:  # the snapshot or the roster may be absent; the server still runs
             log(f'cards: none ({type(e).__name__}: {e})')
+        try:
+            pay_owed_rewards_at_start(log)
+        except StateUnreadable as error:
+            refuse_start(log, error)
+        except Exception as e:  # a reward must never stop the server; nothing was saved, the next start tries again
+            log(f'rewards: not checked ({type(e).__name__}: {e})')
 
         async def go():
+            retry = asyncio.create_task(retry_unsaved())  # The name keeps the task alive.
             pvp = pvp_setup()
             if _pvp.get('error'):
                 log(f'head-to-head disabled: {_pvp["error"]}')
             srv = await serve(BIND, PORT, log, opts)
-            web = await asyncio.start_server(lambda r, w: handle_web(r, w, log), BIND, WEB_PORT)
+            web = await asyncio.start_server(connection_handler(opts, handle_web, log), BIND, WEB_PORT)
             log(f'listening on {BIND}:{PORT} for {", ".join(HOSTS)}; ping every {opts["ping"]} s, '
                 f'replies: {opts["reply"]}; web API on http://{BIND}:{WEB_PORT}')
             if pvp:
@@ -16292,12 +17257,25 @@ def main():
                 log(f'head-to-head: pairing service {config.service[0]}:{config.service[1]} (from {BIND}), '
                     f'identity {config.identity}, descriptor '
                     f'{config.descriptor_address}:{config.descriptor_port}')
+            if stop_file:
+                while not os.path.isfile(stop_file):
+                    await asyncio.sleep(STOP_FILE_POLL)
+                await stop_service((srv, web), opts, pvp[1] if pvp else None, log)
+                return
             async with srv, web:
-                await asyncio.gather(srv.serve_forever(), web.serve_forever())
+                try:
+                    await asyncio.gather(srv.serve_forever(), web.serve_forever())
+                finally:
+                    if pvp:
+                        pvp[1].shutting_down = True
+                        pvp[1].game_control.abandoned = None
         try:
             asyncio.run(go())
         except KeyboardInterrupt:
             pass
+        finally:
+            progress_file.flush_all(wait=UNSAVED_LAST_WAIT, last=True)
+            progress_file.let_go()
     else:
         sys.exit(__doc__ or 'usage: setup | play | gen-certs | selftest | run')
 

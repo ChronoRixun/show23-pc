@@ -5,6 +5,8 @@
  * Paths containing ".." components are rejected rather than normalized. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "dir_list.h"
+#include "host_path.h"
 #include "show23_preview.h"
 #include <stdatomic.h>
 #include <stdint.h>
@@ -65,6 +67,10 @@ typedef struct {
     _Atomic(unsigned char *) frontend;
     char *uniform_path;
     atomic_int uniform_written;
+    int in_save; /* a file of a save: decided once, when it is opened */
+    int emptied; /* opened to be written anew: the old content is gone already */
+    int64_t gap, gap_size; /* 1 + the place from where a failed read of it is still missing, and how long the file was then;
+                            * 0: nothing is missing; -1: it was, and the game has left the save since */
 } File;
 typedef struct { char guest[64]; char host[512]; } Mount;
 static File files[MAX_FILES];
@@ -74,7 +80,19 @@ static uint64_t bytes_read;
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static enum { PREVIEW_OFF, PREVIEW_BASE, PREVIEW_OTHER_VERSION } show23_preview;
 
+/* Tells the local server whether a Storylines video leads back to its story ("back") or not yet
+ * ("wait"): with a mod's own FRONTEND.PS4 it does not, and the server then keeps the mode closed. */
+static void storylines_note(const char *text) {
+    char path[600];
+    snprintf(path, sizeof(path), "%s/storylines.txt", runtime_file_user_dir());
+    FILE *file = fopen(path, "wb");
+    if (!file) return;
+    fputs(text, file);
+    fclose(file);
+}
+
 void runtime_file_set_show23_preview(const char *serial, const char *version) {
+    if (!strcmp(serial, "CUSA35521")) storylines_note("wait");
     show23_preview = PREVIEW_OFF;
     if (!strcmp(serial, "CUSA35521"))
         show23_preview = !strcmp(version, "01.00") ? PREVIEW_BASE : PREVIEW_OTHER_VERSION;
@@ -100,6 +118,7 @@ void runtime_file_unmount(const char *guest) {
     }
     pthread_mutex_unlock(&lock);
 }
+#include "account_files.h"
 static char user_root[512]="user";
 const char *runtime_file_user_dir(void) { return user_root; }
 static void configure_mods(const char *app0);
@@ -118,6 +137,8 @@ void runtime_file_configure(const char *app0,const char *user) {
         char guest[32]; snprintf(guest,sizeof(guest),"/%s",writable[i]);
         runtime_file_mount(guest,path);
     }
+    snprintf(path,sizeof(path),"%s/download0",user);
+    account_files_configure(user,path);
 }
 #ifndef _WIN32
 /* The caller has already terminated the component at its next slash. */
@@ -168,6 +189,7 @@ static int translate(const char *guest,char *out,size_t size) {
     else snprintf(buffer,sizeof(buffer),"%s",guest);
     for (const char *p=buffer;(p=strstr(p,".."));p+=2)
         if ((p==buffer || p[-1]=='/') && (p[2]==0 || p[2]=='/')) return EACCES;
+    account_redirect(buffer,sizeof(buffer));
     pthread_mutex_lock(&lock);
     size_t best=0; const Mount *m=NULL;
     for (size_t i=0;i<mount_count;++i) {
@@ -223,38 +245,35 @@ static void listing_add(Listing *l,const char *name,size_t length,unsigned char 
     l->bytes=needed;
 }
 static int mod_path_info(const char *path,int *directory);
-static Listing *list_directory(const char *path,int redirected) {
-    DIR *d=opendir(path);
-    if (!d) return NULL;
-    Listing *l=calloc(1,sizeof(*l));
-    struct dirent *e;
-    while (l && (e=readdir(d))) {
-        if (redirected) {
-            char child[1300]; int directory;
-            snprintf(child,sizeof(child),"%s/%s",path,e->d_name);
-            if (!strcmp(e->d_name,".") || !strcmp(e->d_name,"..")) directory=1;
-            else if (mod_path_info(child,&directory)) continue;
-            listing_add(l,e->d_name,strlen(e->d_name),directory ? 4 : 8);
-            continue;
-        }
-#ifdef _WIN32
-        /* MinGW's dirent has no d_type. */
-        char child[1100]; HostStat entry;
-        snprintf(child,sizeof(child),"%s/%s",path,e->d_name);
-        unsigned char type=host_stat(child,&entry) ? 0 : S_ISDIR(entry.st_mode) ? 4 : S_ISREG(entry.st_mode) ? 8 : 0;
-#else
-        unsigned char type=e->d_type;
-        if (type==DT_LNK || type==DT_UNKNOWN) {
-            struct stat entry;
-            if (!fstatat(dirfd(d),e->d_name,&entry,0))
-                type=S_ISDIR(entry.st_mode) ? DT_DIR : S_ISREG(entry.st_mode) ? DT_REG : type;
-        }
-        type=type==DT_DIR ? 4 : type==DT_REG ? 8 : type==DT_LNK ? 10 : 0;
-#endif
-        listing_add(l,e->d_name,strlen(e->d_name),type);
+typedef struct { Listing *listing; const char *path; int redirected; } ListContext;
+static int list_entry(void *context,const char *name,unsigned char type) {
+    const ListContext *c=context;
+    if (c->redirected) {
+        char child[1300]; int directory;
+        snprintf(child,sizeof(child),"%s/%s",c->path,name);
+        if (!strcmp(name,".") || !strcmp(name,"..")) directory=1;
+        else if (mod_path_info(child,&directory)) return 0;
+        listing_add(c->listing,name,strlen(name),directory ? 4 : 8);
+        return 0;
     }
-    closedir(d);
-    return l;
+#ifdef _WIN32
+    char child[1300]; HostStat entry;
+    snprintf(child,sizeof(child),"%s/%s",c->path,name);
+    type=host_stat(child,&entry) ? 0 : S_ISDIR(entry.st_mode) ? 4 : S_ISREG(entry.st_mode) ? 8 : 0;
+#endif
+    listing_add(c->listing,name,strlen(name),type);
+    return 0;
+}
+/* NULL if the folder can't be read to its end: a shortened list would look complete to the game. */
+static Listing *list_directory(const char *path,int redirected) {
+    Listing *l=calloc(1,sizeof(*l));
+    if (!l) return NULL;
+    ListContext context={l,path,redirected};
+    int error=dir_list(path,list_entry,&context);
+    if (!error) return l;
+    free_listing(l);
+    errno=error;
+    return NULL;
 }
 static void convert_stat(const HostStat *s,GuestStat *g) {
     memset(g,0,sizeof(*g));
@@ -475,6 +494,58 @@ invalid:
             line_number,reason);
 }
 
+/* The disc of MLB The Show 23 holds working copies of the Storylines videos, with a time code in the
+ * picture; the finished ones came with the 01.21 update. If the player has that update, its files are
+ * read instead. Nothing else is taken from there, and a mod still comes first. */
+static char show23_update_root[1024];
+static const char show23_videos[]="PS4/UI/MOVIES/STORYLINE/";
+
+static int mod_guest_relative(const char *guest,char *out,size_t size);
+static int stock_path(const char *guest,char *out,size_t size) {
+    char relative[512], update[1024+512];
+    HostStat s;
+    if (*show23_update_root && game_path(guest) && !mod_guest_relative(guest,relative,sizeof(relative)) &&
+        !strncasecmp(relative,show23_videos,sizeof(show23_videos)-1) && mod_relative_valid(relative)) {
+        const size_t root=strlen(show23_update_root);
+        snprintf(update,sizeof(update),"%s/%s",show23_update_root,relative);
+#ifndef _WIN32
+        fix_case(update,root);
+#else
+        (void)root;
+#endif
+        if (!host_stat(update,&s) && S_ISREG(s.st_mode) && strlen(update)<size) {
+            strcpy(out,update);
+            return 0;
+        }
+    }
+    return translate(guest,out,size);
+}
+
+/* BB_SHOW23_UPDATE_DIR, or the update folder that the launcher's Set up recorded in <install>/data/
+ * games/CUSA35521/game.json. The user folder is <install>/data/profiles/default/engine/user for the
+ * launcher and <install>/data/profiles/default/user for the manual commands. */
+void runtime_file_set_show23_update(const char *serial,const char *version) {
+    show23_update_root[0]=0;
+    if (strcmp(serial,"CUSA35521") || strcmp(version,"01.00")) return;
+    const char *folder=getenv("BB_SHOW23_UPDATE_DIR");
+    if (folder && *folder) snprintf(show23_update_root,sizeof(show23_update_root),"%s",folder);
+    else {
+        static const char *const data_folder[]={"/../../../..","/../../.."};
+        char path[1024], text[65536];
+        FILE *file=NULL;
+        for (size_t i=0;i<2 && !file;++i) {
+            if ((size_t)snprintf(path,sizeof(path),"%s%s/games/CUSA35521/game.json",user_root,data_folder[i])>=sizeof(path)) return;
+            file=fopen(path,"rb");
+        }
+        if (!file) return;
+        const size_t length=fread(text,1,sizeof(text),file);
+        fclose(file);
+        if (length==sizeof(text) ||
+            !show23_update_path(text,length,show23_update_root,sizeof(show23_update_root))) show23_update_root[0]=0;
+    }
+    if (*show23_update_root) puts("Show 23 Storylines: videos come from the player's 01.21 update where it has them");
+}
+
 /* Match on component boundaries and collapse guest separators/dot components.
  * The original guest path is still used for ordinary mount translation. */
 static int mod_guest_relative(const char *guest,char *out,size_t size) {
@@ -536,7 +607,7 @@ static void mod_trace_mapped(const char *guest,const char *source) {
 static int read_path(const char *guest,char *out,size_t size,ModView *view) {
     view->first=0;
     view->active=view->synthetic=view->redirected=0;
-    if (!mod_count || !game_path(guest)) return translate(guest,out,size);
+    if (!mod_count || !game_path(guest)) return stock_path(guest,out,size);
     int e=mod_guest_relative(guest,view->relative,sizeof(view->relative));
     if (e) return e;
     const size_t n=strlen(view->relative);
@@ -552,7 +623,7 @@ static int read_path(const char *guest,char *out,size_t size,ModView *view) {
         if (rule->length>n && mod_prefix(rule->guest,view->relative,n)) child=i;
     }
     view->active=selected || child;
-    if (!view->active) return translate(guest,out,size);
+    if (!view->active) return stock_path(guest,out,size);
     int directory=0, fallback=0;
     if (selected) {
         const char *suffix=view->relative+selected->length;
@@ -608,11 +679,30 @@ static size_t listing_find(const Listing *listing,const char *name,size_t length
     return i;
 }
 
-static void merge_stock_listing(Listing *listing,const char *guest,const ModView *view) {
+static void unlisted(const char *guest,const char *result) {
+    static atomic_uint lines;
+    if (atomic_fetch_add(&lines,1)<100) printf("Runtime: the folder %s could NOT be listed (%s)%s\n",guest,strerror(errno),result);
+}
+/* A folder a mod puts in place of the game's: if it can't be read, the game's own files are still listed. */
+static Listing *list_view(const char *guest,const char *path,const ModView *view) {
+    Listing *l=list_directory(path,view->redirected);
+    if (l) return l;
+    int error=errno;
+    unlisted(guest,view->redirected ? ": the mod's files are missing in it" : "");
+    if (view->redirected && (l=calloc(1,sizeof(*l)))) { listing_add(l,".",1,4); listing_add(l,"..",2,4); }
+    errno=error;
+    return l;
+}
+/* An error if the game's own folder is there and can't be read. */
+static int merge_stock_listing(Listing *listing,const char *guest,const ModView *view) {
     char host[1024];
-    if (translate(guest,host,sizeof(host))) return;
+    if (translate(guest,host,sizeof(host))) return 0;
     Listing *stock=list_directory(host,0);
-    if (!stock) return;
+    if (!stock) {
+        if (errno==ENOENT || errno==ENOTDIR) return 0; /* the mod adds this folder */
+        unlisted(guest,"");
+        return EACCES;
+    }
     for (size_t i=0;i<stock->count;++i) {
         const char *name=stock->names+stock->offsets[i];
         const size_t length=strlen(name);
@@ -625,11 +715,13 @@ static void merge_stock_listing(Listing *listing,const char *guest,const ModView
         if (!read_path(child,host,sizeof(host),&next)) listing_add(listing,name,length,stock->types[i]);
     }
     free_listing(stock);
+    return 0;
 }
 
-static void merge_mod_listing(Listing *listing,const char *guest,const ModView *view) {
-    if (!view->active) return;
-    if (view->redirected) merge_stock_listing(listing,guest,view);
+static int merge_mod_listing(Listing *listing,const char *guest,const ModView *view) {
+    if (!view->active) return 0;
+    int error=view->redirected ? merge_stock_listing(listing,guest,view) : 0;
+    if (error) return error;
     size_t n=strlen(view->relative);
     for (size_t i=view->first;i<mod_count;++i) {
         const ModRule *rule=&mod_rules[i];
@@ -646,6 +738,7 @@ static void merge_mod_listing(Listing *listing,const char *guest,const ModView *
         if (j==listing->count) listing_add(listing,child,length,type);
         else listing->types[j]=type;
     }
+    return 0;
 }
 
 /* Verify the actual descriptor selected by mount translation, then serve that
@@ -685,6 +778,15 @@ static unsigned char *load_show23_frontend(const char *guest, int host, const Ho
             if (n == 0) {
                 if (show23_preview_patch(bytes, size)) {
                     puts("Show 23 preview: applied selected-reward lookup to CUSA35521 01.00 FRONTEND.PS4");
+                    const char *playable = getenv("BB_STORYLINES_PLAYABLE");
+                    if (playable && playable[0] == '1')
+                        puts("Show 23 Storylines: episodes start their game (BB_STORYLINES_PLAYABLE=1)");
+                    else if (show23_storylines_patch(bytes, size)) {
+                        storylines_note("back");
+                        puts("Show 23 Storylines: a video leads back to its story");
+                    }
+                    else
+                        puts("Show 23 Storylines: skipped, the video screen is not the expected one");
                     return bytes;
                 }
                 break;
@@ -697,8 +799,16 @@ static unsigned char *load_show23_frontend(const char *guest, int host, const Ho
     return NULL;
 }
 
+static _Atomic(RuntimeSaveWatch) save_watch;
+void runtime_file_watch_saves(RuntimeSaveWatch watch) { atomic_store(&save_watch,watch); }
+static int save_event(const char *guest,int what) {
+    if (strncmp(guest,"/savedata",9)) return 0;
+    RuntimeSaveWatch watch=atomic_load(&save_watch);
+    return watch ? watch(guest,what) : 0;
+}
+
 /* All operations return >=0 or -(host errno); wrappers adapt the convention. */
-static int64_t do_open(const char *guest,int flags,int mode) {
+static int64_t open_file(const char *guest,int flags,int mode) {
     if (game_path(guest) && (flags & (3|0x8|0x400|0x800))) return -EROFS;
     char path[1024];
     ModView view;
@@ -726,9 +836,9 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     (void)mode;
     if (!host_stat(path,&s) && S_ISDIR(s.st_mode)) {
         if (flags&3) return -EISDIR;
-        if (!(dir=list_directory(path,view.redirected))) return -EACCES;
+        if (!(dir=list_view(guest,path,&view))) return -EACCES;
     } else if (flags&0x20000) {
-        e=errno==ENOENT ? ENOENT : ENOTDIR;
+        e=errno==ENOENT ? host_presence(path)<0 ? EACCES : ENOENT : ENOTDIR;
         if (e==ENOENT) { ++missing; printf("Runtime: open(%s) -> not found\n",guest); }
         return -e;
     } else {
@@ -747,10 +857,10 @@ static int64_t do_open(const char *guest,int flags,int mode) {
         if (e==ENOENT) { ++missing; printf("Runtime: open(%s) -> not found\n",guest); }
         return -e;
     }
-    if (!fstat(host,&s) && S_ISDIR(s.st_mode)) dir=list_directory(path,view.redirected);
+    if (!fstat(host,&s) && S_ISDIR(s.st_mode)) dir=list_view(guest,path,&view);
 #endif
     }
-    if (dir) merge_mod_listing(dir,guest,&view);
+    if (dir && merge_mod_listing(dir,guest,&view)) { free_listing(dir); if (host>=0) close(host); return -EACCES; }
     unsigned char *frontend = load_show23_frontend(guest, host, &s);
     pthread_mutex_lock(&lock);
     int fd=-1;
@@ -772,6 +882,9 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     f->uniform_path = host >= 0 && (flags & 3) && runtime_show23_is_uniform_cache(guest)
         ? strdup(path) : NULL;
     atomic_store(&f->uniform_written, 0);
+    f->in_save = !strncmp(guest,"/savedata",9);
+    f->emptied = (flags&0x400)!=0;
+    f->gap = 0;
     ++opens;
     pthread_mutex_unlock(&lock);
     if (audio_trace() && strstr(guest,"sound")) printf("Audio trace: open(%s) -> fd %d, %lld bytes\n",guest,fd,(long long)s.st_size);
@@ -790,6 +903,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
 }
 static int64_t do_close(int fd) {
     if (fd>=0 && fd<3) return 0;
+    if (fd>=3 && fd<MAX_FILES && files[fd].used && files[fd].in_save && files[fd].gap>0) save_event(files[fd].path,SAVE_FILE_NOT_READ);
     pthread_mutex_lock(&lock);
     File *f=get(fd);
     if (!f) { pthread_mutex_unlock(&lock); return -EBADF; }
@@ -874,6 +988,47 @@ static ssize_t read_full(int h,void *buffer,uint64_t size,int64_t offset) {
 #endif
 /* Only the patched asset takes the file table lock. It serializes sequential
  * reads with seeks and keeps the snapshot alive while copying into guest memory. */
+/* A read that fails, or that breaks off although the file goes on, leaves the game without the content. But it tries the
+ * same read again without a pause and goes on when the lock is gone (seen 2026-12-26): then it has everything. So this
+ * only remembers the gap, and what counts is whether it is still there when the file is closed. A game that got its
+ * default values instead writes them later, never through this file. */
+static void save_check(File *f, int h, ssize_t n, uint64_t size, int64_t offset) {
+    if (f->gap < 0 || (!f->gap && n >= 0 && (uint64_t)n == size)) return;
+    const int error = errno;
+    HostStat s;
+    const int64_t end = offset >= 0 ? offset + (n > 0 ? n : 0) : host_lseek(h, 0, SEEK_CUR), start = end - (n > 0 ? n : 0);
+    const int known = end >= 0 && !host_fstat(h, &s);
+    if (f->gap && start < f->gap && end >= f->gap) f->gap = end + 1;
+    if (n < 0 || (known && (uint64_t)n < size && end < s.st_size)) {
+        if (!f->gap) {
+            printf("Runtime: %s can NOT be read right now\n", f->path);
+            f->gap_size = known ? s.st_size : INT64_MAX;
+        }
+        if (!f->gap || end + 1 < f->gap) f->gap = end < 0 ? 1 : end + 1;
+    } else if (f->gap && known && f->gap > s.st_size && f->gap > f->gap_size) { /* not one somebody has emptied meanwhile */
+        f->gap = 0;
+        printf("Runtime: %s was read after all\n", f->path);
+    }
+    errno = error;
+}
+/* Is something missing of a file that is open in this save? mark: the game leaves it, and the next save can get its place. */
+static int save_gap(const char *guest, int mark) {
+    const char *slash = strchr(guest + 1, '/');
+    const size_t n = slash ? (size_t)(slash - guest) : strlen(guest);
+    int gap = 0;
+    pthread_mutex_lock(&lock);
+    for (int fd = 3; fd < MAX_FILES; ++fd) {
+        File *f = &files[fd];
+        if (!f->used || !f->in_save || f->gap <= 0 || strncmp(f->path, guest, n) || f->path[n] != '/') continue;
+        gap = 1;
+        if (mark) f->gap = -1;
+    }
+    pthread_mutex_unlock(&lock);
+    return gap;
+}
+int runtime_file_gap(const char *guest) { return save_gap(guest, 1); }
+/* May this save be changed? Not while it is closed, and not until everything of it that failed was read after all. */
+static int save_refuses(const char *guest) { return save_gap(guest,0) || save_event(guest,SAVE_FILE_ASK); }
 static ssize_t read_file(int fd, void *buffer, uint64_t size, int64_t offset) {
     if (fd >= 3 && fd < MAX_FILES && atomic_load(&files[fd].frontend)) {
         pthread_mutex_lock(&lock);
@@ -900,9 +1055,34 @@ static ssize_t read_file(int fd, void *buffer, uint64_t size, int64_t offset) {
     }
     int h = host_fd(fd);
     if (h < 0) { errno = EBADF; return -1; }
-    return read_full(h, buffer, size, offset);
+    const ssize_t n = read_full(h, buffer, size, offset);
+    if (fd >= 3 && fd < MAX_FILES && files[fd].in_save) save_check(&files[fd], h, n, size, offset);
+    return n;
 }
 
+static int64_t do_open(const char *guest,int flags,int mode) {
+    if (strncmp(guest,"/savedata",9)) return open_file(guest,flags,mode);
+    /* With a gap only emptying is refused here. A refused reading would leave no trace: the gap closes, and the game goes on
+     * without this file. Writing is refused where it happens. */
+    if ((flags&0x400) ? save_refuses(guest) : save_event(guest,SAVE_FILE_ASK)) return -EACCES;
+    int64_t fd=open_file(guest,flags,mode);
+    /* Not there is an answer, too. Anything else means that the game does not get to see the content, unless it only
+     * wants to write. Another program often holds a file for a moment only, against reading or only against writing. */
+    const long long began=host_clock_ms();
+    for (int tries=1;fd<0 && fd!=-ENOENT;++tries) {
+        int64_t readable=(flags&3)!=1 && flags&(3|0x200|0x400) ? open_file(guest,0,0) : fd;
+        if (readable>=0) do_close((int)readable);
+        const int missed=readable<0 && (flags&3)!=1; /* otherwise it can be read, only not written */
+        if (!missed && fd!=-EACCES) break;
+        if (host_give_up(began,tries,HOST_TRIES)) { if (missed) save_event(guest,SAVE_FILE_NOT_READ); break; }
+        fd=open_file(guest,flags,mode);
+    }
+    return fd;
+}
+/* A file that was open for writing before a read of its save failed. One the game has emptied is finished all the same. */
+static int save_closed(int fd) {
+    return fd>=3 && fd<MAX_FILES && files[fd].in_save && files[fd].used && !files[fd].emptied && (files[fd].gap || save_refuses(files[fd].path));
+}
 static int64_t do_read(int fd,void *buffer,uint64_t size) {
     ssize_t n=read_file(fd,buffer,size,-1);
     if (n<0) { if (audio_trace()) printf("Audio trace: read(fd %d, %llu) failed, errno %d\n",fd,(unsigned long long)size,errno); return -errno; }
@@ -917,11 +1097,33 @@ static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
     __atomic_add_fetch(&reads,1,__ATOMIC_RELAXED); __atomic_add_fetch(&bytes_read,(uint64_t)n,__ATOMIC_RELAXED);
     return n;
 }
+/* While it saves, the game gives up only when the disk is full. After any other error at the first write it tries the
+ * same write again without end, and that save stays open. The old save is empty by then, so we try for as long as a
+ * player may wait, and only then tell it that the disk is full. */
+#ifndef SAVE_WRITE_MS
+#define SAVE_WRITE_MS 10000
+#endif
+static int64_t write_all(int fd,int h,const void *buffer,uint64_t size,int64_t offset) {
+    ssize_t n=offset<0 ? host_write(h,buffer,size) : pwrite(h,buffer,size,offset);
+    if (n>=0) return n;
+    int error=errno;
+    if (fd<3 || fd>=MAX_FILES || !files[fd].in_save) return -error;
+    for (const long long began=host_clock_ms();error!=ENOSPC && host_clock_ms()-began<SAVE_WRITE_MS;) {
+        usleep(50000);
+        if (host_fd(fd)!=h) return -ENOSPC; /* closed meanwhile: the number may belong to another file */
+        n=offset<0 ? host_write(h,buffer,size) : pwrite(h,buffer,size,offset);
+        if (n>=0) return n;
+        error=errno;
+    }
+    if (error!=ENOSPC) printf("Runtime: a save can NOT be written (error %d); the game is told that the disk is full\n",error);
+    return -ENOSPC;
+}
 static int64_t do_write(int fd,const void *buffer,uint64_t size) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
-    ssize_t n=host_write(h,buffer,size);
-    if (n<0) return -errno;
+    if (save_closed(fd)) return -ENOSPC;
+    int64_t n=write_all(fd,h,buffer,size,-1);
+    if (n<0) return n;
     File *f=get(fd);
     if (n>0 && f && f->uniform_path) atomic_store(&f->uniform_written, 1);
     __atomic_add_fetch(&writes,1,__ATOMIC_RELAXED);
@@ -930,10 +1132,12 @@ static int64_t do_write(int fd,const void *buffer,uint64_t size) {
 static int64_t do_pwrite(int fd,const void *buffer,uint64_t size,int64_t offset) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
-    ssize_t n=pwrite(h,buffer,size,offset);
+    if (save_closed(fd)) return -ENOSPC;
+    if (offset<0) return -EINVAL;
+    int64_t n=write_all(fd,h,buffer,size,offset);
     File *f=get(fd);
     if (n>0 && f && f->uniform_path) atomic_store(&f->uniform_written, 1);
-    return n<0 ? -errno : n;
+    return n;
 }
 static int64_t do_lseek(int fd,int64_t offset,int whence) {
     File *f=get(fd);
@@ -987,7 +1191,11 @@ static int64_t do_stat(const char *guest,GuestStat *out) {
     if (e) return -e;
     if (!out) return -EFAULT;
     if (view.synthetic) { synthetic_stat(out); return 0; }
-    if (host_stat(path,&s)) return -errno;
+    if (host_stat(path,&s)) {
+        /* Windows calls a file without access "not found"; the game would take it for a new one. */
+        e=errno;
+        return e==ENOENT && host_presence(path)<0 ? -EACCES : -e;
+    }
     convert_stat(&s,out); return 0;
 }
 static int64_t do_getdents(int fd,char *buffer,uint64_t size,int64_t *basep) {
@@ -1024,11 +1232,19 @@ static int64_t path_op(const char *guest,int op,int mode) {
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
+    if (op && save_refuses(guest)) return -EACCES;
     int r= op==0 ? mkdir(path,mode ? mode : 0755) : op==1 ? rmdir(path) : unlink(path);
-    return r ? -errno : 0;
+    int error=r ? errno : 0;
+    if (op && !strncmp(guest,"/savedata",9)) {
+        static atomic_uint lines;
+        if (atomic_fetch_add(&lines,1)<100)
+            printf("Runtime: the game deletes %s in a save: %s\n",guest,error ? strerror(error) : "done");
+    }
+    return -error;
 }
 static int64_t do_rename(const char *from,const char *to) {
     if (game_path(from) || game_path(to)) return -EROFS;
+    if (save_refuses(from) || save_refuses(to)) return -EACCES;
     char a[1024],b[1024];
     int e=translate(from,a,sizeof(a));
     if (!e) e=translate(to,b,sizeof(b));
@@ -1043,6 +1259,7 @@ static int64_t do_rename(const char *from,const char *to) {
 static int64_t do_ftruncate(int fd,int64_t length) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
+    if (save_closed(fd)) return -EACCES;
 #ifdef _WIN32
     return _chsize_s(h,length) ? -errno : 0;
 #else
@@ -1051,6 +1268,7 @@ static int64_t do_ftruncate(int fd,int64_t length) {
 }
 static int64_t do_truncate(const char *guest,int64_t length) {
     if (game_path(guest)) return -EROFS;
+    if (save_refuses(guest)) return -EACCES;
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;

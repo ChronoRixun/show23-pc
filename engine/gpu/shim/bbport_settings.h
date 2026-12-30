@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // bbport: user settings changed at run time from the in-game menu (bbport_overlay.h) and kept
 // in bbport.ini (BB_CONFIG overrides the path). Environment variables override the file at
-// start. Readers load the atomics every frame; writers are the menu and Load().
+// start. Readers load the atomics every frame. The menu and startup code write them.
 
 #pragma once
 
 #include <atomic>
+#include <cstdint>
+#include <string_view>
 
 namespace BbSettings {
 
@@ -19,6 +21,17 @@ enum Preset : int { NativeAA = 0, Quality, Balanced, Performance, UltraPerforman
 /// Frame generation (vk_frame_generation.h): frames generated between two of the game's.
 enum FrameGen : int { FrameGenOff = 0, FrameGenFsr3 = 1, FrameGenDlss = 2, FrameGenCount };
 enum DebugView : int { DebugNone = 0, DebugReactive = 1, DebugMotion = 2, DebugViewCount };
+
+/// Concrete modes double as bits in the surface's supported set. Immediate is env-only.
+enum PresentMode : unsigned {
+    PresentAuto = 0, PresentMailbox = 1, PresentFifo = 2, PresentFifoRelaxed = 4, PresentImmediate = 8
+};
+struct PresentDecision {
+    PresentMode requested;
+    PresentMode selected;
+    const char* source;
+};
+PresentDecision ResolvePresentMode(std::string_view env, PresentMode ini, unsigned supported);
 
 /// Game effects switched by the community patches at start (patches.py EFFECTS): ini key,
 /// menu label, default (the game's own behaviour).
@@ -77,6 +90,8 @@ struct Values {
     std::atomic<bool> effects[EffectCount]{};
     std::atomic<int> model_lod{0}; ///< -2 highest .. 2 lowest, 0 the game's
     std::atomic<int> output_res{OutputDefault}; ///< index into OutputWidths
+    std::atomic<PresentMode> present_mode{PresentAuto};
+    std::atomic<unsigned> supported_present_modes{0};
     /// Live resolution and preset changes (run.sh): 0 off by default (startup patch, fastest
     /// on the Steam Deck and older GPUs), -1 auto (strong discrete GPUs), 1 on. On restart.
     std::atomic<int> live_resolution{0};
@@ -103,6 +118,7 @@ struct Values {
     bool startup_effects[EffectCount]{};
     int startup_model_lod = 0;
     int startup_output_res = OutputDefault;
+    PresentMode startup_present_mode = PresentAuto;
     int startup_live_resolution = 0;
 };
 
@@ -110,6 +126,12 @@ Values& Get();
 
 /// Reads the file, then the environment overrides. Called once at start.
 void Load();
+/// Warns on slower GPUs and migrates a supported saved FSR 4 choice once per settings file.
+void ConfigureFsr4Guard(unsigned vendor, std::string_view device_name, bool accelerated_int8,
+                        std::uint64_t device_local_bytes, bool fsr4_supported,
+                        bool fsr411_supported);
+const char* Fsr4GuardWarning();
+const char* Fsr4GuardNotice();
 /// Checks the loaded choice before the first frame; unsupported FSR 4 uses FSR 3.1.
 void ConfigureUpscalerSupport(bool fsr4, bool fsr411);
 /// After device creation: DLSS availability; a DLSS setting falls back to FSR 3.1 without it.

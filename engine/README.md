@@ -39,8 +39,12 @@ All changes are for MLB The Show 23 and are off for other games unless stated.
   (title metadata, main executable size and SHA-256, the boot image's preparation record) and
   otherwise stops. It then replaces the game's embedded certificate trust record in memory with
   the install's local certificate authority, resolves the game's service names to loopback,
-  confines its sockets to loopback and has the NP layer report a fixed local account, so the
+  confines its sockets to loopback and has the NP layer report a local account, so the
   game talks to the show23-pc server on the same PC. Nothing is written to disk.
+  For friend games, set `BB_LOCAL_ACCOUNT_ID` before launch to the player's decimal account ID
+  from the server's `friend-runtime-env` output. Each player needs a different positive 31-bit ID.
+  The engine also accepts older launcher values with the shared high word and uses the same low
+  31 bits. The default is the shared account.
   (`gpu/bbnet/show23_local.cpp`, `gpu/shim/core/show23.h`, the network and NP libraries under
   `gpu/shadps4/core/libraries/`, `src/probe.c`, `src/runtime_mlb.c`, `src/runtime_services.c`.)
 - **Graphics compatibility.** Shader recompiler and Vulkan renderer fixes for Show 23: texture
@@ -52,6 +56,10 @@ All changes are for MLB The Show 23 and are off for other games unless stated.
   game reserves (`emit_spirv_atomic.cpp`, `vk_rasterizer.cpp`, `show23_gfx.h`).
 - **Buffered log output.** Runtime logs redirected to a file are buffered, so logging costs the
   game far less time (`src/probe.c`).
+- **Save requests at the start.** The game can free a save data request while it still uses it, if
+  its file worker is faster than the thread that asked; it then hangs at the loading picture. The
+  engine counts the caller before the worker starts (`src/runtime_save_requests.c`, version 1.00
+  only, in memory, off with `BB_SAVE_REQUESTS=0`; test `tests/test_save_requests.c`).
 - **Program pack previews.** For game version 1.00 the engine corrects one data query in a
   private, in-memory copy of the game's front-end file after checking its size and SHA-256, so the
   choice previews of program reward packs show the right items. The file on disk is not changed
@@ -127,7 +135,8 @@ bash engine/build.sh        # engine/out/bb-probe.exe, bb-gpu-capabilities.exe, 
 
 `build.sh` applies this project's patches to FSR-Vulkan (`gpu/patches/fsr-vulkan/`) once and builds
 a RelWithDebInfo binary with link-time optimisation off. `BB_PREFIX_MAP=OFF bash engine/build.sh`
-keeps absolute source paths for local debugging. The version in the executables comes from
+keeps absolute source paths for local debugging. If the build runs out of memory, limit how many files it
+compiles at once, for example `BB_JOBS=4 bash engine/build.sh`. The version in the executables comes from
 [VERSION](VERSION) (the upstream release number, 0.4.5).
 
 ## Credits

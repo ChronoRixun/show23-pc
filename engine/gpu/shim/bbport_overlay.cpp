@@ -69,6 +69,9 @@ struct SaveRow {
     std::string title, date;
 };
 std::atomic<bool> save_list_active{false};
+bool save_replaces = false; // no free slot: the chosen save is replaced, after a second question
+bool save_asks_again = false;
+std::chrono::steady_clock::time_point save_asked{};
 std::vector<SaveRow> save_rows;
 int save_cursor, save_result;
 bool save_scroll_to_cursor;
@@ -76,6 +79,23 @@ bool save_scroll_to_cursor;
 void SaveListInput(uint32_t pressed) {
     if (save_result != BBGPU_SAVE_PENDING) {
         return;
+    }
+    if (save_asks_again) {
+        // One press can arrive twice, from the window and from the game's controller.
+        if (std::chrono::steady_clock::now() - save_asked < std::chrono::milliseconds(500)) {
+            return;
+        }
+        if (pressed & BBGPU_SAVE_CANCEL) {
+            save_asks_again = false;
+            save_scroll_to_cursor = true;
+            save_asked = std::chrono::steady_clock::now();
+        } else if (pressed & BBGPU_SAVE_CONFIRM) {
+            save_result = save_cursor;
+        }
+        return;
+    }
+    if (save_replaces && std::chrono::steady_clock::now() - save_asked < std::chrono::milliseconds(500)) {
+        return; // the press that went back must not cancel as well
     }
     if (pressed & BBGPU_SAVE_CANCEL) {
         save_result = BBGPU_SAVE_CANCELLED;
@@ -86,7 +106,12 @@ void SaveListInput(uint32_t pressed) {
     save_scroll_to_cursor |= next != save_cursor;
     save_cursor = next;
     if (pressed & BBGPU_SAVE_CONFIRM) {
-        save_result = save_cursor;
+        if (save_replaces) {
+            save_asks_again = true;
+            save_asked = std::chrono::steady_clock::now();
+        } else {
+            save_result = save_cursor;
+        }
     }
 }
 
@@ -227,17 +252,17 @@ std::atomic<bool> quitting{false};
 std::atomic<bool> quit_prompt{false};
 
 // The same exit as closing the window (SDL_EVENT_QUIT ends the window thread's loop), once a save
-// in progress has finished (at most 5 seconds).
+// in progress has finished (at most 12 seconds: a write into a save is tried for up to ten).
 void Quit() {
     if (quitting.exchange(true)) {
         return;
     }
     std::thread([] {
-        const int waited = runtime_savedata_wait_idle(5000);
+        const int waited = runtime_savedata_wait_idle(12000);
         std::printf("Quit: from the settings menu, %s\n",
                     waited == 0 ? "no save in progress"
                     : waited > 0 ? "after waiting for the save in progress to finish"
-                                 : "a save still in progress after 5 s (quitting anyway)");
+                                 : "a save still in progress after 12 s (quitting anyway)");
         std::fflush(stdout);
         SDL_Event event{};
         event.type = SDL_EVENT_QUIT;
@@ -264,7 +289,7 @@ void Menu() {
                             ImGuiCond_Appearing);
     ImGui::SetNextWindowSize(ImVec2(620.0f * base_scale, 0.0f), ImGuiCond_Appearing);
     bool keep_open = true;
-    if (!ImGui::Begin("MLB The Show 24 — settings  (Insert / L3+R3)", &keep_open,
+    if (!ImGui::Begin("MLB The Show 23 — settings  (Insert / L3+R3)", &keep_open,
                       ImGuiWindowFlags_NoCollapse)) {
         ImGui::End();
         return;
@@ -293,6 +318,14 @@ void Menu() {
             }
         }
         ImGui::EndCombo();
+    }
+    if (const char* warning = BbSettings::Fsr4GuardWarning()) {
+        ImGui::PushTextWrapPos();
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", warning);
+        ImGui::PopTextWrapPos();
+    }
+    if (const char* notice = BbSettings::Fsr4GuardNotice()) {
+        ImGui::TextWrapped("%s", notice);
     }
     if (const char* problem = s.dlss_problem.load(); problem && upscaler == BbSettings::UpscalerDlss) {
         ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "DLSS: %s", problem);
@@ -474,17 +507,57 @@ void Menu() {
          "stays at 1080p, noticeably slower on the Steam Deck and older GPUs. "
          "Off: everything renders at the preset's size, changes need a restart. Auto turns "
          "it on for strong discrete GPUs. Applies after restarting the game.");
+    ImGui::SeparatorText("Display");
+    static constexpr struct {
+        BbSettings::PresentMode mode;
+        const char* label;
+    } choices[] = {
+        {BbSettings::PresentAuto, "Automatic (recommended)"},
+        {BbSettings::PresentMailbox, "Mailbox (smooth, no tearing)"},
+        {BbSettings::PresentFifo, "V-Sync"},
+        {BbSettings::PresentFifoRelaxed, "Relaxed V-Sync (late frames shown at once)"},
+    };
+    const unsigned supported = s.supported_present_modes;
+    const auto saved = s.present_mode.load();
+    // A saved mode from another GPU can be unavailable on this surface.
+    const auto current = (supported & saved) ? saved : BbSettings::PresentAuto;
+    const char* preview = choices[0].label;
+    for (const auto& choice : choices) {
+        if (choice.mode == current) {
+            preview = choice.label;
+        }
+    }
+    ImGui::TextUnformatted("Display mode (restart needed)");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo("##display_mode", preview)) {
+        for (const auto& choice : choices) {
+            if (choice.mode != BbSettings::PresentAuto && !(supported & choice.mode)) {
+                continue;
+            }
+            if (ImGui::Selectable(choice.label, choice.mode == current)) {
+                Store(s.present_mode, choice.mode, choice.mode != saved);
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::TextWrapped("Some AMD cards don't offer Mailbox; Automatic then uses Relaxed V-Sync.");
+
     // No game-effect, cheat or model-detail toggles here: those were Bloodborne patches
     // (scripts/patches.py, patches/Bloodborne.xml), which the Uncharted launch never applies.
     bool restart = s.object_motion != s.startup_object_motion ||
                    s.live_resolution != s.startup_live_resolution ||
+                   s.present_mode != s.startup_present_mode ||
                    BbSettings::ResolutionNeedsRestart();
     if (restart) {
         ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
                            "Changes apply after restarting the game");
-        if (ImGui::Button("Apply and restart the game")) {
-            BbSettings::Save();
-            runtime_restart();
+        if (const char* command = std::getenv("BB_RESTART_COMMAND"); command && *command) {
+            if (ImGui::Button("Apply and restart the game")) {
+                BbSettings::Save();
+                runtime_restart();
+            }
+        } else {
+            ImGui::TextWrapped("Close this menu to save, then close the game and reopen it from the launcher.");
         }
     }
 
@@ -618,7 +691,29 @@ void SaveListBox() {
     ImGui::SetNextWindowBgAlpha(0.96f);
     ImGui::Begin("##saved_data", nullptr, ImGuiWindowFlags_NoDecoration |
         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
-    ImGui::TextUnformatted("Load saved data");
+    if (save_asks_again) {
+        ImGui::TextUnformatted("Replace this save? It will be gone for good.");
+        ImGui::Separator();
+        ImGui::TextUnformatted(save_rows[save_cursor].title.c_str());
+        ImGui::TextDisabled("%s", save_rows[save_cursor].date.c_str());
+        ImGui::Separator();
+        if (ImGui::Button("Replace")) {
+            SaveListInput(BBGPU_SAVE_CONFIRM);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Back")) {
+            SaveListInput(BBGPU_SAVE_CANCEL);
+        }
+        ImGui::TextDisabled("Enter / A to replace.  Esc / B to go back to the list.");
+        ImGui::End();
+        return;
+    }
+    if (save_replaces) {
+        ImGui::TextUnformatted("No free save slot. Which save should be replaced?");
+        ImGui::TextUnformatted("Cancel, and nothing is saved.");
+    } else {
+        ImGui::TextUnformatted("Load saved data");
+    }
     ImGui::Separator();
     const float line = ImGui::GetTextLineHeight();
     const float padding = ImGui::GetStyle().FramePadding.y;
@@ -648,14 +743,15 @@ void SaveListBox() {
     }
     ImGui::EndChild();
     ImGui::Separator();
-    if (ImGui::Button("Load")) {
+    if (ImGui::Button(save_replaces ? "Replace" : "Load")) {
         SaveListInput(BBGPU_SAVE_CONFIRM);
     }
     ImGui::SameLine();
     if (ImGui::Button("Cancel")) {
         SaveListInput(BBGPU_SAVE_CANCEL);
     }
-    ImGui::TextDisabled("Move with arrows or D-pad.  Enter / A to load.  Esc / B to cancel.");
+    ImGui::TextDisabled(save_replaces ? "Move with arrows or D-pad.  Enter / A to replace.  Esc / B to cancel."
+                                      : "Move with arrows or D-pad.  Enter / A to load.  Esc / B to cancel.");
     ImGui::End();
 }
 
@@ -1071,7 +1167,8 @@ bool HandleEvent(const SDL_Event& event) {
     }
 }
 
-extern "C" int bbgpu_save_list_begin(const BbGpuSaveRow* rows, uint32_t count, uint32_t selected) {
+extern "C" int bbgpu_save_list_begin(const BbGpuSaveRow* rows, uint32_t count, uint32_t selected,
+                                     int replace) {
     std::scoped_lock lock{imgui_mutex};
     if (!initialized || save_list_active) {
         return 0;
@@ -1093,6 +1190,9 @@ extern "C" int bbgpu_save_list_begin(const BbGpuSaveRow* rows, uint32_t count, u
     }
     save_cursor = static_cast<int>(selected);
     save_scroll_to_cursor = true;
+    save_replaces = replace != 0;
+    save_asks_again = false;
+    save_asked = std::chrono::steady_clock::now(); // the press that confirmed the name comes first
     save_result = BBGPU_SAVE_PENDING;
     save_list_active = true;
     return 1;

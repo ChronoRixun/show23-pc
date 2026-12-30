@@ -71,7 +71,7 @@ From 0.3.0-beta.1 you can play another person over the internet, started from th
 **How to play**
 
 1. Both players switch the launcher to the **Beta** channel (**Settings > Updates**), then **Check for updates**, **Download** and **Update engine and server** to the newest beta. Both players must be on the same version.
-2. Press **Play**. For MLB teams, choose **Play Now > Online Rated**, pick your team and confirm. For Diamond Dynasty, choose **Diamond Dynasty > Play > Online Modes**, then select **Casual > 1 vs 1**, **Ranked > 1 vs 1 (Solo)**, **Events** or **Battle Royale**.
+2. Press **Play**. For MLB teams, choose **Play Now > Online Rated**, pick your team and confirm. For Diamond Dynasty, choose **Diamond Dynasty > Play > Online Modes**, then select **Casual > 1 vs 1**, **Ranked > 1 vs 1 (Solo)**, **Events** or **Battle Royale**. To play someone you know, see [Play vs. Friends](#play-vs-friends).
 3. When another player searches in the same mode, the game pairs you, shows the lineups and starts the match.
 
 **How it works.** Your game still talks only to the local server on your PC. For a head-to-head match, that server asks a small public pairing service, `showpc.aethyrion.org`, to pair you with another player searching at the same time, and the game's traffic for the match then goes through that service's relay. For Diamond Dynasty, the pairing service also exchanges both players' lineups and team details so each game can load the opponent's team. You do not need to open or forward any ports, and your opponent does not see your IP address. The service runs on a fan's home server. There are no accounts, your player name is just a label, game traffic passes through without being stored or inspected, and its logs hold no player addresses. The local server connects to the pairing service over HTTPS and checks it against a certificate fingerprint that ships with the server files. The service's source is in [`pvp-service/`](pvp-service/README.md).
@@ -108,13 +108,24 @@ From 0.3.0-beta.1 you can play another person over the internet, started from th
 - Draft 26 players in the game. A run ends at two losses or 12 wins, and run rewards pay out when it ends.
 - The 12–0 pack uses the 30-card Flawless Rewind pool as its local stand-in.
 
+### Play vs. Friends
+
+From [0.3.1-beta.2](https://github.com/ChronoRixun/show23-pc/releases/tag/set-v0.3.1-beta.2) you can challenge a friend in Diamond Dynasty. It needs launcher 1.9.11 or newer, with **Play online** switched on for MLB The Show 23. The switch is on by default.
+
+1. Both players are online in the launcher on the **Beta** channel. Your friend shows up in **Diamond Dynasty > Play > Online Modes > Play vs. Friends**.
+2. Send your friend a challenge. They accept it from **My Profile > Game Challenges**.
+3. The player who sent the challenge picks the stadium. A quit or a friendly quit settles the result for both players. A friendly quit counts as no contest, with no rewards and no change to records.
+
+- Tested in one session through the pairing service, on two PCs on different networks (one on home Wi-Fi, one on a phone hotspot), with the game's default settings. The challenge, the lobby, the stadium pick, the first pitches and a quit settled the same way on both. A full game was not played.
+- The player who accepts sees a blank postgame summary after a quit. The result is saved correctly.
+- Diamond Dynasty challenges have no **Decline** button. Back out with **Circle** to leave it.
+
 Custom crests show blank.
 
-**What this beta is for.** Every test so far used two PCs on the same home network, so **play between different networks and over real distances has not been tested yet**: this beta is that first test. Settlement at the final out between two PCs also still needs a live test, because our test matches ended early. Your reports will show how it holds up.
+**What this beta is for.** The Online Rated, Casual, Ranked, Events and Battle Royale tests all used two PCs on the same home network. Play vs. Friends was tested once across two different networks (home Wi-Fi and a phone hotspot), but not with a full game, and **play between separate homes and over real distances has not been tested yet**: this beta is that first test. Settlement at the final out between two PCs also still needs a live test, because our test matches ended early. Your reports will show how it holds up.
 
 **Not available in this beta**
 
-- **Play vs. Friends** invites and choosing a specific opponent.
 - Co-op of any kind, including 2 vs 2 and 3 vs 3.
 - Text or voice chat.
 - Lag depends on the distance between both players and the service, which is hosted in the United States. Tell us how it plays where you are.
