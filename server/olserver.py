@@ -5346,7 +5346,7 @@ def lineup_reply(squad, team, *, mini=False, captains=None, parallels=None, part
     order = sorted(lineup + dh, key=lambda c: c.get('lineup_ord', 0))
     rows = lambda cs, group: ''.join(
         '<position %s/>' % card_attrs({k: v for k, v in c.items() if not k.startswith('lineup_')},
-                                      parallels=parallels,
+                                      parallels=parallels, new_rank=c['ovr'],
                                       position=FIELD_NUMBER.get(c['display_position'], 0),
                                       new_position=c.get('lineup_pos', 0),
                                       order=i + 1, display_order=c.get('lineup_ord', i) + 1, group=group,

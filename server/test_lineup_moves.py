@@ -61,6 +61,21 @@ class LineupMoves(unittest.TestCase):
                 self.assertEqual([row.get('id') for row in xml.findall('.//lineup/position')], order)
                 self.assertEqual(xml.find(".//position[@id='10']").get('is_oop'), oop)
 
+    def test_squad_rows_show_each_cards_overall(self):
+        def card(ovr, position):
+            return dict(item_id=ovr, roster_player_id=ovr, uuid=str(ovr), team_id=1,
+                        name=f'Player {ovr}', rarity='Gold', quantity=1, ovr=ovr,
+                        display_position=position)
+
+        squad = ([card(80, 'RF')], [card(81, '1B')], [card(82, 'C')],
+                 [card(83, 'SP')], [card(84, 'RP')])
+        with patch.object(server, 'player_art', return_value={'override': {}}):
+            xml = ET.fromstring(server.lineup_reply(squad, {'name': 'Club'}))
+        for group, ratings in [('lineup', ['80', '81']), ('bench', ['82']),
+                               ('starters', ['83']), ('relief', ['84'])]:
+            rows = xml.findall(f'.//{group}/position')
+            self.assertEqual([row.get('new_rank') for row in rows], ratings)
+
     def test_a_place_that_is_not_there_changes_nothing(self):
         for request in (dict(slot_from='0', slot_to='9'), dict(slot_from='x', slot_to='1'), dict(slot_from='0'), {}):
             squad = copy.deepcopy(SQUAD)
