@@ -112,8 +112,12 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(self.current().find('batter').get('mlb_player_id'), '101')
         with patch.object(server, 'weekly_today', return_value=DAY + datetime.timedelta(days=5)):
             self.assertEqual(self.current().find('batter').get('mlb_player_id'), '303')
+        self.post(upload(), upload(3, 8, 300))
         (self.root / 'disc-art.json').write_text(json.dumps({'303': {}, '202': {}}))
-        self.assertEqual(self.current().find('batter').get('mlb_player_id'), '303')
+        self.assertIsNone(self.current())
+        self.post(upload(batter=303), upload(9, 20, 1200, True, batter=303))
+        (self.root / 'disc-art.json').write_text(json.dumps(dict.fromkeys(PLAYERS, {})))
+        self.assertEqual(self.current().find('in_progress').get('points'), '300')
 
     def test_resume_and_restart(self):
         self.post(upload(), upload(3, 8, 300))

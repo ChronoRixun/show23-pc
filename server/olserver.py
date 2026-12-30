@@ -9905,8 +9905,8 @@ def weekly_players(path, stamp, art_path, art_stamp):
     with open(art_path, encoding='utf-8') as file:
         pictures = json.load(file)
     with open(path, encoding='utf-8') as file:
-        return {card['roster_player_id']: card for card in json.load(file)
-                if str(card['roster_player_id']) in pictures and card['series'] == 'Live'}
+        players = {card['roster_player_id']: card for card in json.load(file) if card['series'] == 'Live'}
+    return players, pictures
 
 
 def weekly_matchup(day):
@@ -9914,8 +9914,12 @@ def weekly_matchup(day):
     prepare_disc_roster()
     path = derived_roster_path('disc-cards.json')
     art = derived_roster_path('disc-art.json')
-    players = weekly_players(path, os.stat(path).st_mtime_ns, art, os.stat(art).st_mtime_ns)
-    return weekly_challenge.matchup(entries, day, players)
+    players, pictures = weekly_players(path, os.stat(path).st_mtime_ns, art, os.stat(art).st_mtime_ns)
+    chosen = weekly_challenge.matchup(entries, day, players)
+    if chosen and any(str(card['roster_player_id']) not in pictures for card in chosen[1:]):
+        weekly_failure('missing card picture')
+        return None
+    return chosen
 
 
 @lru_cache(maxsize=8)
