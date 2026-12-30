@@ -179,6 +179,29 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual([col.get('name') for col in board.findall('leaderboard_columns/column')],
                          ['rank', 'points', 'hits'])
 
+    def test_weekly_failure_is_local(self):
+        banner = self.root / 'CROSS/LIVE/PROFILEBANNER_COTW.WEBP'
+        banner.parent.mkdir(parents=True)
+        banner.touch()
+        empty = {'entries': [], 'files': {}, 'override': {}}
+        roster = '/__host/local/scout-content/DEFAULT_ROSTERS.zip'
+        with (patch.object(server, 'REPLIES_DIR', str(Path(__file__).parent / 'replies')),
+              patch.object(server, 'player_art', return_value=empty),
+              patch.object(server, 'equipment_faces', return_value=empty),
+              patch.object(server, '_content_info', {'DEFAULT_ROSTERS': {'name': 'roster.zip', 'data': b'roster'}}),
+              patch.object(server.weekly_challenge, 'render_matchup', return_value=b'picture'),
+              patch.object(server, 'register_picture', side_effect=OSError('bad picture'))):
+            body, kind = server.reply_body('mlb_login.post_update', 'empty', '{}')
+            self.assertEqual(kind, 'made')
+            self.assertIn('<response', body)
+            self.assertEqual(server.web_answer('GET', roster), (200, b'roster'))
+            self.assertIsNone(self.current())
+        with patch.object(server, 'weekly_today', side_effect=OverflowError):
+            self.assertEqual(server.active_weekly_art()['entries'], [])
+            self.assertIsNone(self.current())
+        (self.root / 'weeks.json').write_text('{')
+        self.assertIsNone(self.current())
+
     def test_picture(self):
         from PIL import Image
         path = self.root / 'CROSS/LIVE/PROFILEBANNER_COTW.WEBP'

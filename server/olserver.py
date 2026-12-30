@@ -9925,33 +9925,44 @@ def weekly_art(folders, requests):
                    if path.is_file()), None)
     for index, (name, *texts) in enumerate(requests if source else ()):
         data = weekly_challenge.render_matchup(source, *texts)
-        if data and register_picture(registry, name, 521900 + index, name, data):
-            registry['names'].add(name)
+        if not data or not register_picture(registry, name, 521900 + index, name, data):
+            raise ValueError('weekly picture unavailable')
+        registry['names'].add(name)
     return registry
 
 
-def active_weekly_art():
+@lru_cache(maxsize=8)
+def weekly_failure(reason):
+    # The same manifest is requested for every download, including the roster.
+    print(f'weekly challenge unavailable ({reason})', file=sys.stderr)
+
+
+def active_weekly_art(today=None):
     # The client takes the manifest at sign-in, so include the next week as well.
     requests = []
-    today = weekly_today()
     try:
+        today = weekly_today() if today is None else today
         for day in (today, today + datetime.timedelta(days=7)):
             chosen = weekly_matchup(day)
             if chosen:
                 entry, batter, pitcher = chosen
                 requests.append((weekly_challenge.picture_name(day), weekly_challenge.last_name(pitcher),
                                  weekly_challenge.last_name(batter), tuple((b['name'], b['points']) for b in entry['bonuses'])))
-    except (OSError, ValueError, TypeError, KeyError) as error:
-        print(f'weekly challenge: no pictures ({type(error).__name__})', file=sys.stderr)
-    return weekly_art(tuple(folder for folder in (UPDATE_DIR, LAYOUT.base) if folder), tuple(requests))
+        return weekly_art(tuple(folder for folder in (UPDATE_DIR, LAYOUT.base) if folder), tuple(requests))
+    except Exception as error:
+        weekly_failure(type(error).__name__)
+        return {'entries': [], 'files': {}, 'names': set(), 'unavailable': True}
 
 
 def weekly_reply(name, params):
-    day = weekly_today()
     try:
+        day = weekly_today()
         chosen = weekly_matchup(day)
         if chosen is None:
             return EMPTY_XML, 'weekly challenge: no matchup'
+        art = active_weekly_art(day)
+        if art.get('unavailable'):
+            return EMPTY_XML, 'weekly challenge: unavailable'
         state = load_state(migrate_team=False)
         if name == 'challenge.post_stats':
             what = weekly_challenge.take_upload(state, day, chosen[1]['roster_player_id'],
@@ -9966,7 +9977,7 @@ def weekly_reply(name, params):
             user = USER_NAME
         if name == 'challenge.current':
             picture = weekly_challenge.picture_name(day)
-            if picture not in active_weekly_art()['names']:
+            if picture not in art['names']:
                 picture = ''
             answer = weekly_challenge.current(state, day, chosen, user, picture)
         elif name == 'challenge.view_leaderboard':
@@ -9974,8 +9985,8 @@ def weekly_reply(name, params):
         else:
             answer = weekly_challenge.page(state, day, user, ACCOUNT_ID)
         return envelope(answer), 'weekly challenge'
-    except (OSError, ValueError, TypeError, KeyError, StateUnreadable) as error:
-        print(f'weekly challenge {name} failed ({type(error).__name__})', file=sys.stderr)
+    except Exception as error:
+        weekly_failure(type(error).__name__)
         return EMPTY_XML, 'weekly challenge: unavailable'
 
 
