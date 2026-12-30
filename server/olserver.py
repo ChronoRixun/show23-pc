@@ -5037,7 +5037,9 @@ def swap_squad_slots(sq, q):
                 places[i][0] = v
             else:
                 places[i] = v
-        if g1 == g2 == 'lineup' and 'type1' not in q:      # swap_position: two batting order places trade
+        if g1 == g2 == 'lineup' and 'type1' not in q:      # Field: trade positions, keep the batting order.
+            p1[a][1], p1[b][1] = p1[b][1], p1[a][1]
+        elif g1 == g2 == 'lineup':      # Batting order: each player keeps his position.
             p1[a], p1[b] = p1[b], p1[a]
         else:
             x, y = get(g1, p1, a), get(g2, p2, b)
