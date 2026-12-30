@@ -1,9 +1,11 @@
 """The Rewards page after a game: the level bar shows the level the player has now, and how far it is to the next."""
 
 import copy
+import json
 import sys
 import unittest
 import xml.etree.ElementTree as ET
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import olserver as server
@@ -95,6 +97,105 @@ class RewardsJustReached(unittest.TestCase):
             with self.subTest(tickets=tickets):
                 self.assertEqual(answer(tickets, pending)[0].findall('rewards/reward'), [])
 
+
+class OtherProgramRewards(unittest.TestCase):
+    def setUp(self):
+        self.state = {'profile': {'program_tickets': 9500, 'pending_xp': 600}}
+        self.card = dict(item_id=7, uuid='c' * 32, name='Player', display_position='CF')
+        self.program = dict(id=1, name='Summer & Fall', total_points=10,
+                            stages=[dict(goals=[dict(mission_id=2, points=10)])], tiers=[
+                                dict(threshold=1, reward=dict(kind='stubs', amount=50)),
+                                dict(threshold=5, reward=dict(kind='card', item_id=7, uuid=self.card['uuid'])),
+                                dict(threshold=10, reward=dict(kind='pack', product_id=510005))])
+        self.content = SimpleNamespace(programs={1: self.program}, missions={2: dict(id=2, target=1, shows_in=['program'])},
+                                       team_affinity={})
+        for name, value in dict(
+                active_title_content=self.content,
+                effective_season_path=SEASON, decode_summary_record=dict(game_type='ARENA', sub_mode=3),
+                cpu_upload_win=True, mission_game_credits={'2': 1}, settle_parallel_pxp=([], {}),
+                affinity_upload_clubs=[], migrate_local_team=None, remember_summary_upload=None,
+                card_by_id=self.card, player_art={'override': {7: ('ART7', 7)}}, choice_pack_products={}).items():
+            mock = patch.object(server, name, return_value=value)
+            mock.start()
+            self.addCleanup(mock.stop)
+        for mock in (patch.object(server, 'load_state', side_effect=lambda **kw: json.loads(json.dumps(self.state))),
+                     patch.object(server, 'save_state', side_effect=self.save)):
+            mock.start()
+            self.addCleanup(mock.stop)
+        face = patch.object(server, 'program_card_item', side_effect=lambda card, quantity, tag:
+                            ET.Element(tag, name=card['name'], quantity=str(quantity)))
+        face.start()
+        self.addCleanup(face.stop)
+
+    def save(self, state):
+        self.state = json.loads(json.dumps(state))
+        return True
+
+    def rewards(self):
+        return ET.fromstring(server.view_post_game('{}')).findall('post_game/rewards/reward')
+
+    def test_finished_game_names_paid_rewards_once_after_xp(self):
+        server.game_create('{}', b'game')
+        server.game_create('{}', b'game')
+        rows = self.rewards()
+        self.assertEqual([r.get('source_name') for r in rows], ['Level 5', 'Summer & Fall', 'Summer & Fall'])
+        self.assertEqual(rows[1].get('name'), 'Player')
+        self.assertEqual(rows[2].get('item_id'), '510005')
+        self.assertEqual(self.rewards(), [])
+        shop = self.state['pack_shop']
+        self.assertEqual(shop['gained_cards'], {self.card['uuid']: 1})
+        self.assertEqual(list(shop['owned_packs'].values()), [510005, 510001])
+        self.assertEqual(self.state['profile']['stubs'], 50 + server.STUBS_PER_GAME + sum(t.stubs for t in SEASON.tiers[:5]))
+
+    def test_parallel_packs_use_the_actual_draw_and_share_the_eight_row_limit(self):
+        self.program['parallel_goals'] = True
+        self.program['tiers'] = [dict(threshold=1, reward=dict(kind='pack', products=[510001, 510005], quantity=9))]
+        with patch.object(server.PACK_RANDOM, 'choice', return_value=510005) as draw:
+            server.game_create('{}', b'game')
+            rows = self.rewards()
+        self.assertEqual(draw.call_count, 9)
+        self.assertEqual([r.get('item_id') for r in rows], ['510001'] + ['510005'] * 7)
+        self.assertEqual(list(self.state['pack_shop']['owned_packs'].values()), [510005] * 9 + [510001])
+        self.assertEqual(self.rewards(), [])
+
+    def test_affinity_uses_the_division_and_season(self):
+        track = SimpleNamespace(id=server.AFFINITY_PROGRAM_BASE, division=0, season=5, revised=0, choices={},
+                                groups={'tasks': [SimpleNamespace(id=2, kind='voucher', target=1, ta=10)]},
+                                tiers=[dict(ta=10, reward='show', quantity=2)])
+        self.content.team_affinity = {track.id: track}
+        self.content.programs.clear()
+        self.state['profile']['pending_xp'] = 0
+        with patch.object(server, 'seasonal_affinity_appearances', return_value=[(7, self.card, {}, 1)]), \
+                patch.object(server, 'affinity_task_units', return_value=1):
+            server.game_create('{}', b'game')
+        self.assertEqual([r.get('source_name') for r in self.rewards()], ['AL East - Season 5'] * 2)
+        self.assertEqual(self.rewards(), [])
+
+    def test_conquest_completion_names_the_goal_and_linked_program(self):
+        self.state['profile']['pending_xp'] = 0
+        self.program['tiers'] = self.program['tiers'][-1:]
+        goal = SimpleNamespace(id=1, metric='strongholds', target=2, stubs=0, xp=0, pack=510001)
+        board = dict(name='Test Map', start=1, strongholds=[2], cells={1: [], 2: []}, completion=1,
+                     goals=[goal], program_credit=dict(program_id=1, mission_ids=[2]))
+        record = dict(uuid='game', conquest_challenge_id=3, outcome='FINISHED',
+                      ids=dict(home=1, away=server.DD_TEAM_ID), totals=dict(home=dict(runs=0), away=dict(runs=1)))
+        battle = {'uuid': 'game', 'from': 1, 'to': 2, 'revision': 0, 'skill_level': 0,
+                  'upload': dict(record=record, digest='test', affinity_clubs=[])}
+        run = dict(challenge_id=3, pending=battle, cells={'1': [server.CQ_MINE, 2], '2': [1, 1]},
+                   revision=0, cycle=1, turn=1, phase=1, pool=0, progress={}, claimed=[], notices=[], receipts={})
+        with patch.object(server, 'conquest_map', return_value=board), \
+                patch.object(server, 'conquest_opponent', return_value=1):
+            server.conquest_settle(self.state, run)
+        self.assertEqual([r.get('source_name') for r in self.rewards()], ['Test Map', 'Summer & Fall'])
+        self.assertEqual(self.rewards(), [])
+
+    def test_missing_card_pays_stubs_without_a_row(self):
+        self.state['profile']['pending_xp'] = 0
+        self.program['tiers'] = self.program['tiers'][:2]
+        with patch.object(server, 'card_by_id', return_value=None):
+            server.game_create('{}', b'game')
+        self.assertEqual(self.rewards(), [])
+        self.assertEqual(self.state['profile']['owed_rewards'], [dict(program=1, threshold=5)])
 
 
 if __name__ == '__main__':

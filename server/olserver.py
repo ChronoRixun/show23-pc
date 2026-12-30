@@ -2358,6 +2358,10 @@ def affinity_tile_art(update_dir):
     return registry
 
 
+def affinity_title(division, season):
+    return f'{AFFINITY_DIVISIONS[division]} - Season {season}'
+
+
 def affinity_fields(state, division):
     division_name = AFFINITY_DIVISIONS[division]
     points = affinity_division_points(state, division)
@@ -2366,7 +2370,7 @@ def affinity_fields(state, division):
     preferred = affinity_art_name(division, AFFINITY_SEASON)
     texture = preferred if preferred in affinity_tile_art(UPDATE_DIR)['names'] else affinity_art_name(division, 1)
     fields = program_fields({})
-    fields.update(id=AFFINITY_PROGRAM_BASE + division, name=f'{division_name} - Season {AFFINITY_SEASON}',
+    fields.update(id=AFFINITY_PROGRAM_BASE + division, name=affinity_title(division, AFFINITY_SEASON),
                   name_short=division_name.upper(), subtitle=f'SEASON {AFFINITY_SEASON}',
                   description=f'Play with {division_name} players to earn Team Affinity points.',
                   program_group_id=10002, texture_name=texture,
@@ -2527,7 +2531,7 @@ def affinity_upload_clubs(state, record):
     return affinity_squad_clubs(current_squad(active_saved_squad(state) or default_squad()))
 
 
-def affinity_grant_tiers(state, division, points, *, replace_legacy_pack=True):
+def affinity_grant_tiers(state, division, points, *, replace_legacy_pack=True, rewards=None):
     affinity = state.get('team_affinity', {})
     key = str(division)
     claimed = affinity_claims(affinity, division)
@@ -2543,6 +2547,8 @@ def affinity_grant_tiers(state, division, points, *, replace_legacy_pack=True):
             shop = state.setdefault('pack_shop', {})
             for _ in range(amount):
                 grant_owned_pack(shop, target)
+            if not upgraded:
+                record_game_reward(rewards, affinity_title(division, AFFINITY_SEASON), pack=target, quantity=amount)
         elif kind == 'xp':
             profile['xp'] = min(0xffffffff, profile.get('xp', 0) + amount)
         elif kind == 'card':
@@ -2551,6 +2557,7 @@ def affinity_grant_tiers(state, division, points, *, replace_legacy_pack=True):
                 profile['stubs'] = profile.get('stubs', 0) + AFFINITY_CARD_FALLBACK_STUBS
             else:
                 grant_card_copies(state, card, amount)
+                record_game_reward(rewards, affinity_title(division, AFFINITY_SEASON), card=card, quantity=amount)
         else:
             profile['stubs'] = profile.get('stubs', 0) + amount
         claimed.add(reward)
@@ -2567,7 +2574,7 @@ def affinity_grant_tiers(state, division, points, *, replace_legacy_pack=True):
     return changed
 
 
-def affinity_record_game(state, receipt, clubs, won):
+def affinity_record_game(state, receipt, clubs, won, *, rewards=None):
     affinity = state.setdefault('team_affinity', {})
     receipts = affinity.setdefault('game_receipts', {})
     if receipt in receipts:
@@ -2580,7 +2587,7 @@ def affinity_record_game(state, receipt, clubs, won):
         key = str(club)
         credits[key] = credits.get(key, 0) + gained
     for division in sorted({club // 5 for club in clubs}):
-        affinity_grant_tiers(state, division, affinity_division_points(state, division))
+        affinity_grant_tiers(state, division, affinity_division_points(state, division), rewards=rewards)
 
 
 # Seasonal Team Affinity uses the same wire paths as the older six-tile revision.
@@ -3014,7 +3021,7 @@ def seasonal_affinity_fields(state, track):
     preferred = affinity_art_name(track.division, track.season)
     texture = preferred if preferred in affinity_tile_art(UPDATE_DIR)['names'] else affinity_art_name(track.division, 1)
     fields = program_fields({})
-    fields.update(id=track.id, name=f'{division} - Season {track.season}', name_short=division.upper(),
+    fields.update(id=track.id, name=affinity_title(track.division, track.season), name_short=division.upper(),
                   subtitle=f'SEASON {track.season}', program_group_id=10002, texture_name=texture,
                   description=f'Earn Team Affinity with {division} players. Reward track lap {lap + 1}.',
                   tickets_earned=points, xp_earned=total, total_program_tickets=AFFINITY_LAP_TA,
@@ -3214,16 +3221,19 @@ def affinity_task_units(task, appearances, voucher):
     return 0
 
 
-def affinity_pay_tiers(state, track, tiers):
+def affinity_pay_tiers(state, track, tiers, *, rewards=None):
     choices = affinity_available_choices(track, {affinity_tier_role(track, tier) for tier in tiers})
+    source = affinity_title(track.division, track.season)
     for tier in tiers:
         pack_id, quantity, stubs, xp, item, substitute = affinity_season_reward(track, tier, choices)
         if pack_id:
             shop = state.setdefault('pack_shop', {})
             for _ in range(quantity):
                 grant_owned_pack(shop, pack_id)
+            record_game_reward(rewards, source, pack=pack_id, quantity=quantity)
             if substitute:
                 grant_owned_pack(shop, AFFINITY_PACK_REWARDS['unlock'])
+                record_game_reward(rewards, source, pack=AFFINITY_PACK_REWARDS['unlock'])
         role = tier['reward']
         if role in AFFINITY_ROLES and not choices.get(role):    # the division pack was paid instead
             owed_rewards(state).append({'affinity': track.id, 'role': role})
@@ -3244,7 +3254,7 @@ def grant_affinity_inventory(state, item, count):
     gains[uuid] = gains.get(uuid, 0) + count
 
 
-def seasonal_affinity_grant(state, track, saved):
+def seasonal_affinity_grant(state, track, saved, *, rewards=None):
     effective = max(0, mission_count(saved, 'points') - mission_count(saved, 'lap_offset'))
     laps, points = divmod(effective, AFFINITY_LAP_TA)
     settled = mission_count(saved, 'paid')
@@ -3252,7 +3262,7 @@ def seasonal_affinity_grant(state, track, saved):
     reached = laps * count + sum(tier['ta'] <= points for tier in track.tiers)
     if settled >= reached:
         return
-    affinity_pay_tiers(state, track, [track.tiers[index % count] for index in range(settled, reached)])
+    affinity_pay_tiers(state, track, [track.tiers[index % count] for index in range(settled, reached)], rewards=rewards)
     saved['paid'] = reached
 
 
@@ -3279,12 +3289,12 @@ def seasonal_affinity_appearances(state, record, awards, *, card_ids=None):
     return appearances
 
 
-def seasonal_affinity_record_game(state, receipt, record, awards, *, card_ids=None):
+def seasonal_affinity_record_game(state, receipt, record, awards, *, card_ids=None, rewards=None):
     seasonal_affinity_settle(state, receipt, record,
-                             seasonal_affinity_appearances(state, record, awards, card_ids=card_ids))
+                             seasonal_affinity_appearances(state, record, awards, card_ids=card_ids), rewards=rewards)
 
 
-def seasonal_affinity_settle(state, receipt, record, appearances):
+def seasonal_affinity_settle(state, receipt, record, appearances, *, rewards=None):
     tracks = active_title_content().team_affinity
     affinity = state.setdefault('team_affinity', {})
     receipts = affinity.setdefault('game_receipts', {})
@@ -3320,7 +3330,7 @@ def seasonal_affinity_settle(state, receipt, record, appearances):
         if saved or points:
             saved['points'] = mission_count(saved, 'points') + points
             rows[str(track.id)] = saved
-            seasonal_affinity_grant(state, track, saved)
+            seasonal_affinity_grant(state, track, saved, rewards=rewards)
 
 
 def cpu_upload_win(state, record):
@@ -3519,7 +3529,19 @@ def note_owed_reward(state, reward, substituted, place):
         owed_rewards(state).append(place)
 
 
-def grant_reward_packs(state, products, quantity):
+POST_GAME_REWARD_LIMIT = 8
+
+
+def record_game_reward(rewards, source, *, card=None, pack=None, quantity=1):
+    """Keep only the display IDs, in the same save as the grant. A full window never limits payment."""
+    if rewards is None:
+        return
+    item = {'card': card['item_id']} if card is not None else {'pack': pack}
+    for _ in range(min(quantity, POST_GAME_REWARD_LIMIT - len(rewards))):
+        rewards.append(dict(source=source, **item))
+
+
+def grant_reward_packs(state, products, quantity, *, rewards=None, source=None):
     shop = state.setdefault('pack_shop', {})
     for _ in range(quantity):
         product = products[0] if len(products) == 1 else PACK_RANDOM.choice(products)
@@ -3527,6 +3549,7 @@ def grant_reward_packs(state, products, quantity):
             grant_shop_bundle(shop, SHOP_BUNDLES[product])
         else:
             grant_owned_pack(shop, product)
+        record_game_reward(rewards, source, pack=product)
 
 
 def pay_owed_reward(state, place):
@@ -3644,9 +3667,9 @@ def pay_owed_rewards_at_start(log):
         log(f'rewards: {waiting} wait for the card import')
 
 
-def grant_authored_tiers(state, program, saved, points, *, upgrades_only=False):
+def grant_authored_tiers(state, program, saved, points, *, upgrades_only=False, rewards=None):
     if program.get('parallel_goals'):
-        return grant_authored_thresholds(state, program, saved, points)
+        return grant_authored_thresholds(state, program, saved, points, rewards=rewards)
     claimed = set(saved.get('claimed_tiers', ()))
     pack_claims = saved.get('claimed_pack_rewards', {})
     changed = False
@@ -3665,6 +3688,8 @@ def grant_authored_tiers(state, program, saved, points, *, upgrades_only=False):
         if earned and place in state.get('profile', {}).get('owed_rewards', ()):
             owed_rewards(state).remove(place)       # the replacement is paid instead
         grant_path_reward(state, state.setdefault('profile', {}), paid)
+        if rewards is not None and not earned and (paid.card is not None or paid.pack_id):
+            record_game_reward(rewards, program['name'], card=paid.card, pack=paid.pack_id)
         note_owed_reward(state, reward, paid.card is None and not paid.pack_id, place)
         if replacement:
             pack_claims[str(level)] = product_id
@@ -3677,7 +3702,7 @@ def grant_authored_tiers(state, program, saved, points, *, upgrades_only=False):
     return changed
 
 
-def grant_authored_thresholds(state, program, saved, points):
+def grant_authored_thresholds(state, program, saved, points, *, rewards=None):
     claimed = authored_claim_thresholds(program, saved)
     changed = 'claimed_tiers' in saved
     profile = state.setdefault('profile', {})
@@ -3689,12 +3714,15 @@ def grant_authored_thresholds(state, program, saved, points):
         tier = authored_reward_tier(level, definition, products=products)
         if tier.card is not None:
             grant_card_copies(state, tier.card, 1)
+            if rewards is not None:
+                record_game_reward(rewards, program['name'], card=tier.card)
         elif tier.inventory_item is not None:
             items = state.setdefault('pack_shop', {}).setdefault('gained_items', {})
             gains = items.setdefault(reward['kind'], {})
             gains[reward['uuid']] = gains.get(reward['uuid'], 0) + 1
         elif tier.pack_id:
-            grant_reward_packs(state, products, reward.get('quantity', 1))
+            grant_reward_packs(state, products, reward.get('quantity', 1), rewards=rewards,
+                               source=program['name'] if rewards is not None else None)
         note_owed_reward(state, reward, tier.card is None and not tier.pack_id,
                          {'program': program['id'], 'threshold': threshold})
         if tier.stubs:
@@ -3709,7 +3737,7 @@ def grant_authored_thresholds(state, program, saved, points):
     return changed
 
 
-def settle_authored_programs(state, credits, *, program_id=None, keep_parallel_cycle=False):
+def settle_authored_programs(state, credits, *, program_id=None, keep_parallel_cycle=False, rewards=None):
     content = active_title_content()
     if not content.programs:
         return
@@ -3751,13 +3779,13 @@ def settle_authored_programs(state, credits, *, program_id=None, keep_parallel_c
             if xp and before < target == after:
                 queue_profile_xp(profile, xp)
         points, _ = authored_program_status(program, saved, content.missions)
-        grant_authored_tiers(state, program, saved, points)
+        grant_authored_tiers(state, program, saved, points, rewards=rewards)
 
 
-def settle_game_missions(state, credits):
+def settle_game_missions(state, credits, *, rewards=None):
     if credits:
         settle_daily_missions(state.setdefault('profile', {}), credits)
-        settle_authored_programs(state, credits)
+        settle_authored_programs(state, credits, rewards=rewards)
 
 
 PXP_THRESHOLDS = (0, 500, 1250, 3000, 5000, 10000)
@@ -4083,15 +4111,16 @@ def game_create(params, game_data=None):
                 if summary_changed or pxp_changed:
                     save_state(state)
             return '<response/>'
+        rewards = state['pending_game_rewards'] = []
         credits = mission_game_credits(state, record, won)
         awards, pxp_credits = settle_parallel_pxp(state, record, won, receipt)
         credits.update(pxp_credits)
         if active_title_content().team_affinity:
-            seasonal_affinity_record_game(state, receipt, record, awards)
+            seasonal_affinity_record_game(state, receipt, record, awards, rewards=rewards)
             _affinity_lineup = None
         else:
-            affinity_record_game(state, receipt, affinity_upload_clubs(state, record), won)
-        settle_game_missions(state, credits)
+            affinity_record_game(state, receipt, affinity_upload_clubs(state, record), won, rewards=rewards)
+        settle_game_missions(state, credits, rewards=rewards)
     else:
         clear_parallel_xp_result(state)
 
@@ -4345,12 +4374,23 @@ def view_post_game(params, *, event_match_id=None):
     response = ET.Element('response')
     post = mini_node(response, 'post_game', earned_tickets=earned)
     rewards = ET.SubElement(post, 'rewards')
+    # The levels just reached: their cards and packs. The Stubs are in the page's own number.
+    reached = [tier for tier in season.tiers
+               if before < tier.threshold <= after and (tier.card is not None or tier.pack_id)]
+    for tier in reached[-POST_GAME_REWARD_LIMIT:]:
+        post_game_reward(rewards, f'Level {tier.level}', card=tier.card, pack=tier.pack_id)
     if event_match_id is not None:
         append_event_post_game_rewards(rewards, state, event_match_id)
-    # The levels just reached: their cards and packs. The Stubs are in the page's own number.
-    for tier in [tier for tier in season.tiers if before < tier.threshold <= after][-8:]:
-        if tier.card is not None or tier.pack_id:
-            post_game_reward(rewards, f'Level {tier.level}', card=tier.card, pack=tier.pack_id)
+    for award in state.pop('pending_game_rewards', ()):
+        if len(rewards) >= POST_GAME_REWARD_LIMIT:
+            break
+        # The catalogue can change between settlement and the next view.
+        if 'card' in award:
+            card = card_by_id(award['card'])
+            if card is not None:
+                post_game_reward(rewards, award['source'], card=card)
+        elif (pack := award['pack']) in SHOP_PACKS or pack in SHOP_BUNDLES or pack in choice_pack_products():
+            post_game_reward(rewards, award['source'], pack=pack)
     program = mini_node(post, 'program', ticket_earned=min(after, PATH_TOTAL), total_tickets=PATH_TOTAL,
                         **program_fields(p))
     # 0xbf8890 finds where a level starts by row number, so row 0 has to be level 0.
@@ -11591,15 +11631,16 @@ def mini_finish(state, run, data):
         cards = pending.get('card_ids', {}).get(local, ())
         match_ids = cards or squad_ids(active_saved_squad(run))
         awards, pxp_credits = settle_parallel_pxp(state, record, won, digest, card_ids=match_ids)
+        rewards = state['pending_game_rewards'] = []
         if active_title_content().team_affinity:
-            seasonal_affinity_record_game(state, digest, record, awards, card_ids=match_ids)
+            seasonal_affinity_record_game(state, digest, record, awards, card_ids=match_ids, rewards=rewards)
         else:
             clubs = (affinity_card_clubs(card_by_id(item_id) for item_id in cards[:9] + cards[13:18])
                      if len(cards) == 26 else affinity_squad_clubs(current_squad(active_saved_squad(run))))
-            affinity_record_game(state, digest, clubs, won)
+            affinity_record_game(state, digest, clubs, won, rewards=rewards)
         credits = mission_game_credits(state, record, won, card_ids=match_ids)
         credits.update(pxp_credits)
-        settle_game_missions(state, credits)
+        settle_game_missions(state, credits, rewards=rewards)
         mini_advance_league(state, run)
     else:
         clear_parallel_xp_result(state)
@@ -13717,7 +13758,7 @@ def conquest_reconcile_completion(run, claims):
     return changed
 
 
-def settle_linked_program_goal(state, link):
+def settle_linked_program_goal(state, link, *, rewards=None):
     if link is None:
         return
     content = active_title_content()
@@ -13735,11 +13776,11 @@ def settle_linked_program_goal(state, link):
             continue
         target = content.missions[mid]['target']
         if mission_count(units, str(mid)) < target:
-            settle_authored_programs(state, {str(mid): target}, program_id=program['id'])
+            settle_authored_programs(state, {str(mid): target}, program_id=program['id'], rewards=rewards)
             return
 
 
-def conquest_progress(state, run):
+def conquest_progress(state, run, *, rewards=None):
     owned = [fans for owner, fans in run['cells'].values() if owner == CQ_MINE]
     profile = state.setdefault('profile', {})
     board = conquest_map(run)
@@ -13762,8 +13803,9 @@ def conquest_progress(state, run):
             profile['stubs'] = profile.get('stubs', 0) + goal.stubs
         if goal.pack:
             grant_owned_pack(state.setdefault('pack_shop', {}), goal.pack)
+            record_game_reward(rewards, board['name'], pack=goal.pack)
         if goal.id == board['completion']:
-            settle_linked_program_goal(state, board['program_credit'])
+            settle_linked_program_goal(state, board['program_credit'], rewards=rewards)
         claims.append(goal.id)
         run['notices'].append(goal.id)
 
@@ -14150,6 +14192,7 @@ def conquest_settle(state, run):
         raise ConquestRefusal('The Conquest board changed before the game finished.')
     clear_parallel_xp_result(state)
     stolen = 0
+    rewards = None
     if record['outcome'] == 'FINISHED':
         won = record['totals']['away']['runs'] > record['totals']['home']['runs']
         if battle['from'] == -1:
@@ -14167,20 +14210,22 @@ def conquest_settle(state, run):
         profile['games'] = profile.get('games', 0) + 1
         profile['stubs'] = profile.get('stubs', 0) + STUBS_PER_GAME
         staged = saved.pop('affinity_lines', [])
+        rewards = state['pending_game_rewards'] = []
         if active_title_content().team_affinity:
             played = match_stat_cards(state, record, [item for item, _, _ in staged])
             seasonal_affinity_settle(state, saved['digest'], record,
-                                     [(item, played[item], line, pxp) for item, line, pxp in staged if played.get(item)])
+                                     [(item, played[item], line, pxp) for item, line, pxp in staged if played.get(item)],
+                                     rewards=rewards)
         else:
             clubs = saved.get('affinity_clubs')
             if clubs is None:  # Battle staged before the affinity patch.
                 clubs = affinity_upload_clubs(state, record)
-            affinity_record_game(state, saved['digest'], clubs, won)
+            affinity_record_game(state, saved['digest'], clubs, won, rewards=rewards)
         credits = saved.pop('mission_credits', {})
         deltas = apply_parallel_awards(state, saved.pop('parallel_awards', []), 8, saved['digest'])
         credits.update(pxp_mission_credits(8, deltas))
-        settle_game_missions(state, credits)
-    conquest_progress(state, run)
+        settle_game_missions(state, credits, rewards=rewards)
+    conquest_progress(state, run, rewards=rewards)
     run['receipts'][saved['digest']] = dict(uuid=battle['uuid'], source=battle['from'],
                                             target=battle['to'], turn=run['turn'], skill_level=battle.get('skill_level', 0),
                                             cycle=run['cycle'], outcome=record['outcome'], stolen=stolen,
@@ -15980,6 +16025,8 @@ def append_event_post_game_rewards(parent, state, match_id):
     source = event.title if event else 'Events'
     # These are display rows from the saved receipt. Settlement already granted the items.
     for award in receipt.get('event_rewards', ()):
+        if len(parent) >= POST_GAME_REWARD_LIMIT:
+            break
         card = None if 'pack' in award else card_by_id(award['card'])
         if card is not None or 'pack' in award:
             post_game_reward(parent, source, card=card, pack=award.get('pack'), quantity=award.get('quantity', 1))
