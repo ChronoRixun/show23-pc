@@ -68,6 +68,34 @@ class WeeklyTests(unittest.TestCase):
     def current(self):
         return self.request().find('challenge')
 
+    def test_late_posts(self):
+        start, strike, end = upload(), upload(3, 8, 300), upload(9, 17, 500, True)
+        cache = {}
+        def send(number, data):
+            req = dict(id=number, name='challenge.post_stats', params=json.dumps(data))
+            server.conquest_transport_reply(cache, req, 'empty', None)
+
+        send(1, start)
+        send(2, strike)
+        with patch.object(server, 'save_state', wraps=server.save_state) as save:
+            self.post(start, strike, upload(2, 7, 200))
+            save.assert_not_called()
+        self.assertEqual(self.current().find('in_progress').get('points'), '300')
+        send(3, end)
+        send(1, start)
+        self.post(strike)
+        self.assertIsNone(self.current().find('in_progress'))
+        self.post(start, strike)
+        server.progress_file.forget()
+        self.post(end)
+        self.assertEqual(self.current().find('in_progress').get('points'), '300')
+        self.post(upload(9, 18, 400, True))
+        with patch.object(server, 'weekly_today', return_value=DAY + datetime.timedelta(days=5)):
+            self.post(strike, start)
+        self.assertIsNone(self.current().find('in_progress'))
+        row = self.current().find('leaderboard_top_ten/challenger')
+        self.assertEqual((row.get('points'), row.get('attempts')), ('500', '2'))
+
     def test_definition(self):
         challenge = self.current()
         self.assertEqual(challenge.get('id'), '202653')

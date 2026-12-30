@@ -14663,12 +14663,12 @@ def conquest_transport_reply(cache, req, mode, game_data):
     # IDs are scoped to the service connection. Preserve the original ACK even when
     # a retry arrives after the next view (and the next legal mutation is identical).
     name = req['name']
-    if name in BR_MUTATIONS:
+    if name in BR_MUTATIONS or name == 'challenge.post_stats':
         key = (req['id'], name, req['params'])
         if key in cache:
             return cache[key]
         result = reply_body(name, mode, req['params'], game_data)
-        if result[1] != 'refused':
+        if result[1] not in ('refused', 'weekly challenge: unavailable', 'weekly challenge: no matchup'):
             cache[key] = result
         return result
     if name in ('singles_mission.view_teams', 'singles_mission.score_post', 'raids.start_node'):

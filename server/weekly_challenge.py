@@ -141,8 +141,8 @@ def parse_upload(raw):
 def take_upload(state, day, batter, params):
     """One challenge.post_stats into the progress. Returns what it was, or None if it doesn't belong to a known week.
 
-    Only a finished round can become the best. The first upload of a round has no strikes and starts a new try; a
-    round that goes on comes with one strike more. The game sends the end of a round twice."""
+    Only a zero start opens a try. A retry cannot reset an open round. The game can send the end twice,
+    with extra points on the second post. There is no attempt ID in the payload."""
     if not isinstance(params, dict) or type(params.get('is_complete')) is not bool:
         return None
     number, roster = params.get('id'), params.get('roster_id')
@@ -169,30 +169,36 @@ def take_upload(state, day, batter, params):
         return None
     week = week_of(state, number)
     week['batter'] = roster
+    last = round_of(old.get('last')) if isinstance(old, dict) else None
+    week['last'] = last
+    current = week['open']
+    if current and any(now[key] < current[key] for key in ('points', 'hits', 'pitches', 'strikes', 'longest_hit')):
+        return None
     if params['is_complete']:
-        if not week['open'] and not week['best']:
-            return None
-        if week['open'] and any(now[key] < week['open'][key] for key in ('points', 'hits', 'pitches', 'longest_hit')):
+        if now == last or now == week['best']:
+            return 'the same end again'
+        if not current and (not last or now['points'] <= last['points'] or
+                            any(now[key] != last[key] for key in ('pitches', 'hits', 'longest_hit'))):
             return None
         # The last update can include points that were still counting up on the first one.
         def score(result):
             return result['points'], result['longest_hit'], result['hits']
 
         better = not week['best'] or score(now) > score(week['best'])
-        if not week['open'] and not better:
-            return 'the same end again'
         week['open'] = None
+        week['last'] = now
         if better:
             week['best'] = now
         what = 'finished, the best so far' if better else 'finished'
     else:
-        fresh = not week['open'] or (now['strikes'] == 0 and now['pitches'] == 0 and week['open']['pitches'] > 0)
-        if fresh:
+        if not current:
+            if number != week_number(day) or now['strikes'] or now['pitches']:
+                return None
             week['tries'] = min(week['tries'] + 1, LIMIT)
-        elif any(now[key] < week['open'][key] for key in ('points', 'hits', 'pitches', 'strikes')):
+        elif now == current:
             return None
         week['open'] = now
-        what = 'started' if fresh else 'going on'
+        what = 'going on' if current else 'started'
     weeks = weeks_of(state)
     weeks[str(number)] = week
     for old in sorted(key for key in weeks if len(key) == 6 and key.isdecimal())[:-KEPT_WEEKS]:
