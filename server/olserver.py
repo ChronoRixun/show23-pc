@@ -3530,11 +3530,18 @@ def note_owed_reward(state, reward, substituted, place):
 
 
 POST_GAME_REWARD_LIMIT = 8
+_game_rewards = None
+
+
+def begin_game_rewards(receipt=None):
+    """Only the latest accepted result owns the window. A quit or another mode clears it."""
+    global _game_rewards
+    _game_rewards = (receipt, []) if receipt else None
+    return _game_rewards[1] if _game_rewards else None
 
 
 def record_game_reward(rewards, source, *, card=None, pack=None, quantity=1):
-    """Keep only the display IDs, in the same save as the grant. A full window never limits payment."""
-    if rewards is None:
+    if rewards is None or not content_text(source):
         return
     item = {'card': card['item_id']} if card is not None else {'pack': pack}
     for _ in range(min(quantity, POST_GAME_REWARD_LIMIT - len(rewards))):
@@ -3688,8 +3695,8 @@ def grant_authored_tiers(state, program, saved, points, *, upgrades_only=False, 
         if earned and place in state.get('profile', {}).get('owed_rewards', ()):
             owed_rewards(state).remove(place)       # the replacement is paid instead
         grant_path_reward(state, state.setdefault('profile', {}), paid)
-        if rewards is not None and not earned and (paid.card is not None or paid.pack_id):
-            record_game_reward(rewards, program['name'], card=paid.card, pack=paid.pack_id)
+        if not earned and (paid.card is not None or paid.pack_id):
+            record_game_reward(rewards, program.get('name'), card=paid.card, pack=paid.pack_id)
         note_owed_reward(state, reward, paid.card is None and not paid.pack_id, place)
         if replacement:
             pack_claims[str(level)] = product_id
@@ -3714,15 +3721,13 @@ def grant_authored_thresholds(state, program, saved, points, *, rewards=None):
         tier = authored_reward_tier(level, definition, products=products)
         if tier.card is not None:
             grant_card_copies(state, tier.card, 1)
-            if rewards is not None:
-                record_game_reward(rewards, program['name'], card=tier.card)
+            record_game_reward(rewards, program.get('name'), card=tier.card)
         elif tier.inventory_item is not None:
             items = state.setdefault('pack_shop', {}).setdefault('gained_items', {})
             gains = items.setdefault(reward['kind'], {})
             gains[reward['uuid']] = gains.get(reward['uuid'], 0) + 1
         elif tier.pack_id:
-            grant_reward_packs(state, products, reward.get('quantity', 1), rewards=rewards,
-                               source=program['name'] if rewards is not None else None)
+            grant_reward_packs(state, products, reward.get('quantity', 1), rewards=rewards, source=program.get('name'))
         note_owed_reward(state, reward, tier.card is None and not tier.pack_id,
                          {'program': program['id'], 'threshold': threshold})
         if tier.stubs:
@@ -3977,6 +3982,7 @@ def remember_parallel_cpu_quit(state, record, data):
     if receipt in seen:
         return False
     seen.append(receipt)
+    begin_game_rewards()
     clear_parallel_xp_result(state)
     return True
 
@@ -4111,7 +4117,7 @@ def game_create(params, game_data=None):
                 if summary_changed or pxp_changed:
                     save_state(state)
             return '<response/>'
-        rewards = state['pending_game_rewards'] = []
+        rewards = begin_game_rewards(receipt)
         credits = mission_game_credits(state, record, won)
         awards, pxp_credits = settle_parallel_pxp(state, record, won, receipt)
         credits.update(pxp_credits)
@@ -4122,6 +4128,7 @@ def game_create(params, game_data=None):
             affinity_record_game(state, receipt, affinity_upload_clubs(state, record), won, rewards=rewards)
         settle_game_missions(state, credits, rewards=rewards)
     else:
+        begin_game_rewards()
         clear_parallel_xp_result(state)
 
     # Dispatch and persistence are synchronous on the service event loop. All
@@ -4363,6 +4370,8 @@ def note_client_missions(name, params, say=lambda text: None):
 def view_post_game(params, *, event_match_id=None):
     # 0xbfbd30 reads generic rewards separately from the dedicated XP tier widgets. Of those the first xp_reward row is
     # the NEXT level and one less the current one: without a row the level bar stays empty.
+    global _game_rewards
+    pending, _game_rewards = _game_rewards, None
     state = load_state()
     p = state.setdefault('profile', {})
     earned = max(0, p.get('pending_xp', 0))
@@ -4381,16 +4390,13 @@ def view_post_game(params, *, event_match_id=None):
         post_game_reward(rewards, f'Level {tier.level}', card=tier.card, pack=tier.pack_id)
     if event_match_id is not None:
         append_event_post_game_rewards(rewards, state, event_match_id)
-    for award in state.pop('pending_game_rewards', ()):
-        if len(rewards) >= POST_GAME_REWARD_LIMIT:
-            break
-        # The catalogue can change between settlement and the next view.
-        if 'card' in award:
-            card = card_by_id(award['card'])
-            if card is not None:
-                post_game_reward(rewards, award['source'], card=card)
-        elif (pack := award['pack']) in SHOP_PACKS or pack in SHOP_BUNDLES or pack in choice_pack_products():
-            post_game_reward(rewards, award['source'], pack=pack)
+    elif pending:
+        # UUIDs repeat. Only show rows for an accepted upload with this report digest.
+        digest, rows = pending
+        if (digest in state.get('game_upload_receipts', {})
+                or digest in (state.get('conquest') or {}).get('receipts', {})
+                or mini_saved_upload(state, None, digest)[1] is not None):
+            append_game_rewards(rewards, rows)
     program = mini_node(post, 'program', ticket_earned=min(after, PATH_TOTAL), total_tickets=PATH_TOTAL,
                         **program_fields(p))
     # 0xbf8890 finds where a level starts by row number, so row 0 has to be level 0.
@@ -6659,6 +6665,7 @@ def program_moment_score(moment, query):
     if receipt is None:
         receipt = {'won': won, 'data': data}
         progress['receipts'][key] = receipt
+        begin_game_rewards()
         clear_parallel_xp_result(state)
         if won:
             profile = state.setdefault('profile', {})
@@ -7263,6 +7270,7 @@ def showdown_record_result(state, run, query):
         return
     won = raw in (True, 'true', '1')
     moment = showdown_moments(run)[index]
+    begin_game_rewards()
     clear_parallel_xp_result(state)
     if showdown_is_blue(run):
         del run['pending_moment']
@@ -11621,6 +11629,7 @@ def mini_finish(state, run, data):
     record.pop('log')
     now = int(time.time())
     # GUESS: a quit leaves the fixture replayable. Only a finished upload advances the season.
+    rewards = begin_game_rewards(digest if finished else None)
     if finished:
         won = (home > away) == (local == 'home')
         run['results'].append({'uuid': key, 'home_won': home > away, 'user_won': won})
@@ -11631,7 +11640,6 @@ def mini_finish(state, run, data):
         cards = pending.get('card_ids', {}).get(local, ())
         match_ids = cards or squad_ids(active_saved_squad(run))
         awards, pxp_credits = settle_parallel_pxp(state, record, won, digest, card_ids=match_ids)
-        rewards = state['pending_game_rewards'] = []
         if active_title_content().team_affinity:
             seasonal_affinity_record_game(state, digest, record, awards, card_ids=match_ids, rewards=rewards)
         else:
@@ -14192,7 +14200,7 @@ def conquest_settle(state, run):
         raise ConquestRefusal('The Conquest board changed before the game finished.')
     clear_parallel_xp_result(state)
     stolen = 0
-    rewards = None
+    rewards = begin_game_rewards(saved['digest'] if record['outcome'] == 'FINISHED' else None)
     if record['outcome'] == 'FINISHED':
         won = record['totals']['away']['runs'] > record['totals']['home']['runs']
         if battle['from'] == -1:
@@ -14210,7 +14218,6 @@ def conquest_settle(state, run):
         profile['games'] = profile.get('games', 0) + 1
         profile['stubs'] = profile.get('stubs', 0) + STUBS_PER_GAME
         staged = saved.pop('affinity_lines', [])
-        rewards = state['pending_game_rewards'] = []
         if active_title_content().team_affinity:
             played = match_stat_cards(state, record, [item for item, _, _ in staged])
             seasonal_affinity_settle(state, saved['digest'], record,
@@ -16017,19 +16024,26 @@ def settle_event_rewards(state, receipt, view):
         awarded.append({'cumulative': threshold, 'quantity': quantity, **reward})
 
 
+def append_game_rewards(parent, rows, source=None):
+    for award in rows:
+        if len(parent) >= POST_GAME_REWARD_LIMIT:
+            break
+        # A catalogue change or a broken face must never prevent saving the XP path.
+        try:
+            card = card_by_id(award['card']) if 'card' in award else None
+            if card is not None or 'pack' in award:
+                post_game_reward(parent, source or award['source'], card=card, pack=award.get('pack'),
+                                 quantity=award.get('quantity', 1))
+        except Exception:
+            continue
+
+
 def append_event_post_game_rewards(parent, state, match_id):
     receipt = state.get('h2h', {}).get('matches', {}).get(match_id, {})
     if receipt.get('mode') != EVENT_MODE:
         return
     event = EVENTS.get(receipt.get('event_id'))
-    source = event.title if event else 'Events'
-    # These are display rows from the saved receipt. Settlement already granted the items.
-    for award in receipt.get('event_rewards', ()):
-        if len(parent) >= POST_GAME_REWARD_LIMIT:
-            break
-        card = None if 'pack' in award else card_by_id(award['card'])
-        if card is not None or 'pack' in award:
-            post_game_reward(parent, source, card=card, pack=award.get('pack'), quantity=award.get('quantity', 1))
+    append_game_rewards(parent, receipt.get('event_rewards', ()), event.title if event else 'Events')
 
 
 def post_game_reward(parent, source, *, card=None, pack=None, quantity=1):
@@ -16297,6 +16311,7 @@ def h2h_record_result(view):
             return False
     if mode == BR_MODE and str(view.get('br_run')) not in br_data(state).get('runs', {}):
         return False
+    begin_game_rewards()
     if mode not in (RANKED_MODE, EVENT_MODE, BR_MODE):
         counts = h2h.setdefault('rated' if mode == 'online_rated' else mode, {})
         key = {'win': 'wins', 'loss': 'losses', 'tie': 'ties', 'no_contest': 'no_contest',
