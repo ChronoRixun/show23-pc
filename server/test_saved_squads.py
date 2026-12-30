@@ -68,7 +68,7 @@ class SavedSquads(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.edit('swap_position', slot_from=0, slot_to=1)
         self.assertNotIn('saved_squads', server.load_state())
-        self.assertEqual(server.load_state()['squad']['lineup'][0], self.original['lineup'][1])
+        self.assertEqual(server.load_state()['squad']['lineup'][0], [self.original['lineup'][0][0], self.original['lineup'][1][1]])
 
     def test_legacy_round_trip_keeps_inactive_and_uses_legacy_edits(self):
         self.edit('dupe', duplicate='1', num_squads='1')
@@ -374,7 +374,7 @@ class SavedSquads(unittest.TestCase):
                 patch.object(server, 'event_pool', return_value=self.cards):
             self.assertEqual(self.edit('view_lineup', squad_type=2).find('.//position').get('id'), '27')
             params = server.event_squad_params('arena_squad.swap_position', '{"slot_from":0,"slot_to":1}')
-            self.assertEqual(self.edit('swap_position', **json.loads(params)).find('.//position').get('id'), '2')
+            self.assertEqual(self.edit('swap_position', **json.loads(params)).find('.//position').get('id'), '27')      # the order stays
             self.assertEqual(server.load_state()['squad'], state['squad'])
             self.assertEqual(server.event_squad_params('arena_squad.dupe', '{}'), '{}')
             self.assertEqual(server.event_squad_params('arena_squad.change', '{"squad_type":0}'), '{"squad_type":0}')
