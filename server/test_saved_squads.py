@@ -118,8 +118,8 @@ class SavedSquads(unittest.TestCase):
         self.assertEqual(server.load_state()['arena_team']['logo'], 'away')
         self.assertEqual(server.load_state()['arena_team']['home_uniform_id'], 6)
         self.assertEqual(server.load_state()['captains']['position'], 2)
-        self.edit('dupe', duplicate=0, gen_season=0)
-        self.edit('dupe', duplicate=0, gen_season=0)
+        self.call('dupe', request_id=77, duplicate=0, gen_season=0)
+        self.call('dupe', request_id=77, duplicate=0, gen_season=0)
         self.assertEqual(len(server.load_state()['saved_squads']['slots']), 3)
         self.assertIn(27, server.squad_ids(server.load_state()['squad']))
         self.assertNotIn('captains', server.load_state())
@@ -244,29 +244,80 @@ class SavedSquads(unittest.TestCase):
 
     def test_delete_confirmation_fallback_and_retries(self):
         self.edit('delete', squad_index=0)
-        self.assertNotIn('deleted_squad', server.load_state())
+        self.assertNotIn('deleted_squads', server.load_state())
         for count in (1, 2, 3):
             self.edit('dupe', duplicate=1, num_squads=count)
         self.edit('change', index=1)
         self.edit('rename', name='Removed')
         self.call('delete', request_id=100, squad_index=1)
-        self.call('delete', request_id=101, squad_index='1')
+        self.call('delete', request_id=100, squad_index=1)
         state = server.load_state()
         self.assertEqual(state['saved_squads']['active'], 1)
         self.assertEqual(len(state['saved_squads']['slots']), 3)
-        self.assertEqual(state['deleted_squad']['name'], 'Removed')
-        self.assertEqual(state['deleted_squad']['squad'], self.original)
-        self.assertGreater(state['deleted_squad']['time'], 0)
+        self.assertEqual(state['deleted_squads'][-1]['name'], 'Removed')
+        self.assertEqual(state['deleted_squads'][-1]['squad'], self.original)
+        self.assertGreater(state['deleted_squads'][-1]['time'], 0)
         self.assertEqual(self.edit('change', index=1).get('name'), 'Squad 3')
         self.assertNotIn('Removed', ET.tostring(self.call('rarity_counts'), encoding='unicode'))
         self.call('delete', request_id=100, squad_index=1)
         self.assertEqual(server.load_state(), state)
         self.edit('delete', squad_index=1)
         self.assertEqual(self.edit('view_lineup').get('name'), 'Squad 4')
-        with patch.object(server.time, 'monotonic', return_value=server.time.monotonic() + 5):
-            self.edit('delete', squad_index=1)
+        self.edit('delete', squad_index=1)
         self.assertEqual(self.edit('view_lineup').get('name'), 'Home Club')
-        self.assertEqual(server.load_state()['deleted_squad']['name'], 'Squad 4')
+        self.assertEqual(server.load_state()['deleted_squads'][-1]['name'], 'Squad 4')
+
+    def test_new_ids_are_presses_and_archive_keeps_latest_four(self):
+        old = server.load_state()
+        old['deleted_squad'] = dict(name='Old', squad=self.original, time=1)
+        server.save_state(old)
+        for _ in range(3):
+            self.edit('dupe', duplicate=1, squad_index=0)
+        self.assertEqual(len(server.load_state()['saved_squads']['slots']), 4)
+        for _ in range(3):
+            self.edit('delete', squad_index=1)
+        state = server.load_state()
+        self.assertNotIn('deleted_squad', state)
+        self.assertEqual([x['name'] for x in state['deleted_squads']], ['Old', 'Squad 2', 'Squad 3', 'Squad 4'])
+        self.edit('dupe', duplicate=0, gen_season=0)
+        self.edit('delete', squad_index=1)
+        archive = server.load_state()['deleted_squads']
+        self.assertEqual([x['name'] for x in archive], ['Squad 2', 'Squad 3', 'Squad 4', 'Squad 2'])
+        self.assertEqual(archive[0]['captains'], {'position': 1})
+
+    def test_short_roster_is_selectable_and_protected(self):
+        self.edit('dupe', duplicate=1, num_squads=1)
+        self.edit('assign_player', slot=0, item_mlb_player_id=27)
+        state = server.load_state()
+        state['squad']['bench'] = state['squad']['bench'][:2]
+        server.save_state(state)
+        self.edit('change', index=0)
+        self.assertEqual(len(self.call('rarity_counts').findall('squads/squad')), 2)
+        self.assertIn(27, server.exchange_protected_cards(server.load_state()))
+        self.call('rename', squad_index=1, name='Repair')
+        self.assertEqual(len(self.call('change', index=1).findall('.//position')), 24)
+        self.assertEqual(self.call('view_lineup').find('arena_lineups').get('name'), 'Repair')
+        with self.assertRaises(ValueError):
+            server.freeze_dd_squad()
+        self.edit('delete', squad_index=1)
+        state = server.load_state()
+        self.assertNotIn('saved_squads_damaged', state)
+        self.assertEqual(state['deleted_squads'][0]['name'], 'Repair')
+
+    def test_scoped_reads_and_writes(self):
+        self.edit('rename', name='Regular')
+        before = self.path.read_bytes()
+        for scope in (dict(squad_type=4), dict(singles_criteria='test'), dict(squad_type=3),
+                      dict(squad_type=0, tournament_team=1), dict(squad_type=1)):
+            if scope.get('squad_type') != 1:
+                self.assertEqual(self.edit('view_lineup', **scope).get('name'), 'Home Club')
+            self.assertTrue(self.call('filter_inventory', filt_pos=1, per_page=7, **scope).findall('.//arena_card'))
+            self.assertFalse(self.call('rarity_counts', **scope).findall('.//opt'))
+            server.reply_body('arena_squad.swap_position', 'empty', json.dumps(dict(scope, slot_from=0, slot_to=1)))
+            self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.edit('view_lineup', squad_type=0, tournament_team='').get('name'), 'Home Club')
+        self.edit('swap_position', slot_from=0, slot_to=1, squad_type=0, tournament_team='')
+        self.assertNotEqual(self.path.read_bytes(), before)
 
     def test_replayed_toggle_swap_cycle_and_copy(self):
         self.call('dupe', request_id=40, duplicate=1, squad_index=0)

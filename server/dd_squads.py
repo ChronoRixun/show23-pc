@@ -115,7 +115,12 @@ class Squads:
             elif action == 'delete' and not query and 'squad_index' in params and len(self.slots) > 1:
                 name = self.name(index)
                 removed = self.slots.pop(index)
-                result['deleted_squad'] = dict(removed, name=name, time=int(time.time()))
+                history = list(result.get('deleted_squads', []))
+                if 'deleted_squad' in result:
+                    history.append(result.pop('deleted_squad'))
+                history.append(dict(removed, name=name, captains=removed.get('captains', {}),
+                                    time=int(time.time())))
+                result['deleted_squads'] = history[-LIMIT:]
                 if index < self.active or self.active == len(self.slots):
                     self.active -= 1
             elif (action == 'generate_lineup' and query.keys() <= {'gen_season'}

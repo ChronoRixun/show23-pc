@@ -4994,7 +4994,7 @@ def squad_ids(sq):
 
 
 def saved_squads(state, default=None):
-    return dd_squads.Squads(state, default, _dd_roster_ids)
+    return dd_squads.Squads(state, default, saved_roster_ids)
 
 
 def save_squad_change(state, changed=None):
@@ -5054,7 +5054,7 @@ def manage_squad(name, params):
         changed = squads.apply(state, name.split('.')[1], query, lambda: best(cards(state)),
                                lambda: (squad_storage_key(), best(playable_cards(state))))
         selected = active_saved_squad(changed)
-        _dd_roster_ids(selected)
+        saved_roster_ids(selected)
         reply = main_lineup_reply(changed, selected)
         ET.fromstring(reply)
     except (KeyError, TypeError, ValueError, ET.ParseError):
@@ -5290,12 +5290,14 @@ def rarity_counts(params, squad=None, team=None, *, inventory=None):
         rows.append('<position id="%d">%s</position>' % (i, ''.join('<rarity id="%d" amount="%d"/>' % (k, n) for k, n in enumerate(amounts))))
     if squad is None and team is None:
         state = load_state()
-        if regular_squad_request(params_of(params)):
+        if regular_squad_request(params_of(params), reading=True):
             return '<response><counts>%s</counts>%s</response>' % (
                 ''.join(rows), squad_menu(state, active_saved_squad(state) or default_squad(pool)))
         team = state.get('arena_team', {})
     elif team is None:
         team = load_state().get('arena_team', {})
+    if squad is None:
+        squad = squad_state()
     everyone = [c for group in current_squad(squad) for c in group]
     ovr = sum(c['ovr'] for c in everyone) // max(1, len(everyone))
     return ('<response><counts>%s</counts><squads active="0" has_curr_szn_squad="0">'
@@ -5320,7 +5322,12 @@ def squad_stats(hitters, pitchers):
 
 def view_lineup(params):
     saved = squad_state()
-    return main_lineup_reply(load_state(), saved)
+    state = load_state()
+    if not regular_squad_request(params_of(params), reading=True):
+        squad = current_squad(saved)
+        return lineup_reply(squad, state.get('arena_team', {}), captains=captain_report(squad, state),
+                            parallels=owned_parallel_levels(state))
+    return main_lineup_reply(state, saved)
 
 
 def main_lineup_reply(state, saved):
@@ -10365,18 +10372,29 @@ def dd_view_digest(view):
     return hashlib.sha256(ET.canonicalize(view).encode('utf-8')).hexdigest()
 
 
-def _dd_roster_ids(saved):
+def saved_roster_ids(saved):
     if not isinstance(saved, dict) or saved.keys() != _DD_ROSTER_SIZES.keys():
         raise ValueError('invalid DD roster groups')
     for group, size in _DD_ROSTER_SIZES.items():
-        if not isinstance(saved[group], list) or len(saved[group]) != size:
-            raise ValueError('incomplete DD roster')
+        if not isinstance(saved[group], list) or len(saved[group]) > size:
+            raise ValueError('invalid DD roster group')
     lineup = saved['lineup']
     if (any(not isinstance(row, list) or len(row) != 2 or type(row[1]) is not int for row in lineup)
-            or {row[1] for row in lineup} != set(range(1, 10))):
+            or any(not 1 <= row[1] <= 9 for row in lineup)):
         raise ValueError('invalid DD field positions')
     ids = squad_ids(saved)
-    if any(type(item) is not int or not 1 <= item <= 0xffffffff for item in ids) or len(set(ids)) != 26:
+    if any(type(item) is not int or not 1 <= item <= 0xffffffff for item in ids):
+        raise ValueError('invalid DD card IDs')
+    return ids
+
+
+def _dd_roster_ids(saved):
+    ids = saved_roster_ids(saved)
+    if any(len(saved[group]) != size for group, size in _DD_ROSTER_SIZES.items()):
+        raise ValueError('incomplete DD roster')
+    if {row[1] for row in saved['lineup']} != set(range(1, 10)):
+        raise ValueError('invalid DD field positions')
+    if len(set(ids)) != 26:
         raise ValueError('invalid DD card IDs')
     return ids
 
@@ -14746,24 +14764,9 @@ def conquest_transport_reply(cache, req, mode, game_data):
         key = (req['id'], name, req['params'])
         if key in cache:
             return cache[key]
-        # Show 23 also sends indexed copies and unrestricted creates without a count.
-        # Collapse a short retry with a new ID until another edit intervenes.
-        retry = None
-        if name in ('arena_squad.dupe', 'arena_squad.delete'):
-            query = params_of(req['params'])
-            if isinstance(query, dict) and query and 'num_squads' not in query:
-                retry = (name, str(query.get('squad_index')) if name.endswith('.delete') else query)
-                previous = cache.get('last_squad')
-                if previous and previous[0] == retry and time.monotonic() - previous[1] < 4:
-                    cache[key] = previous[2]
-                    return previous[2]
         result = reply_body(name, mode, req['params'], game_data)
         if result[1] != 'refused':
             cache[key] = result
-            if retry and result[1] == 'squad saved':
-                cache['last_squad'] = (retry, time.monotonic(), result)
-            elif name in dd_squads.EDITS:
-                cache.pop('last_squad', None)
         return result
     if name in ('singles_mission.view_teams', 'singles_mission.score_post', 'raids.start_node'):
         key = (req['id'], name, req['params'])
@@ -14790,11 +14793,13 @@ def conquest_transport_reply(cache, req, mode, game_data):
         return envelope(status=1, message='The local Conquest request could not be completed.'), 'refused'
 
 
-def regular_squad_request(query):
+def regular_squad_request(query, *, reading=False):
     return (isinstance(query, dict) and str(query.get('squad_type', 0)) == '0'
-            and not mini_scoped(query) and not query.keys() & {
-                'raid_team_id', 'tournament_team', 'singles_criteria',
-                'singles_player_ovr_min', 'singles_team_max'})
+            and not mini_scoped(query) and 'raid_team_id' not in query
+            and (not reading or not query.keys() & {'tournament_team', 'singles_criteria',
+                                                    'singles_player_ovr_min', 'singles_team_max'})
+            and query.get('tournament_team') in (None, '', 0, '0')
+            and not query.get('singles_criteria'))
 
 
 def event_squad_params(name, params):
@@ -14865,7 +14870,7 @@ def reply_body(name, mode, params='', game_data=None):
         if inner is not None:
             return envelope(inner), 'made'
         return envelope(status=1, message='The local loading screen requires two complete Play vs. CPU squads.'), 'refused'
-    if name in dd_squads.EDITS or name in ('arena_squad.view_lineup', 'arena_squad.filter_inventory'):
+    if name in dd_squads.EDITS:
         query = params_of(params)
         if not regular_squad_request(query):
             return envelope('<response/>'), 'squad unchanged: other mode'
