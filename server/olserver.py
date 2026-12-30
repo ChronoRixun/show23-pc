@@ -6619,7 +6619,11 @@ def program_moment_score(moment, query):
     if receipt['won']:
         PROGRAM_MOMENT_LAUNCH.set(None)
     response = ET.Element('response')
-    mini_node(response, 'SinglesMissionProgress', state=4 if receipt['won'] else 0,
+    # The client writes this state back to the selected mission (0x9e87cd).
+    # A zero drops it from the browser list (0xad99d0), so Retry can read
+    # the next name at the same index. Keep a loss available for replay.
+    loss_state = 2 if moment['id'] in BROWSER_MOMENT_CONTEXT.get() else 0
+    mini_node(response, 'SinglesMissionProgress', state=4 if receipt['won'] else loss_state,
               games_completed=int(receipt['won']), data=receipt['data'], **{MOMENT_RESULT_OPERAND: 0})
     return envelope(mini_xml(response)), 'moment score'
 

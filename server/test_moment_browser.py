@@ -1,6 +1,8 @@
+import json
 import re
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree as ET
 
 import olserver
 
@@ -23,6 +25,32 @@ class MomentBrowserTest(unittest.TestCase):
 
     def reply(self, method, **query):
         return olserver.moment_browser_reply(method, query, self.content)[0]
+
+    def test_retry_keeps_the_lost_moment_in_its_slot(self):
+        group = next(iter(self.groups.values()))
+        group_set = next(row for row in group["sets"].values() if len(row["moment_ids"]) > 1)
+        ids = group_set["moment_ids"]
+        mid = ids[0]
+        progress = {"attempt": 1, "receipts": {}}
+        state = {"ordinary_moments": {str(mid): progress}}
+        for context in (olserver.BROWSER_MOMENT_CONTEXT, olserver.PROGRAM_MOMENT_CONTEXT,
+                        olserver.PROGRAM_MOMENT_LAUNCH, olserver.PROGRAM_MOMENT_OPPONENT):
+            self.addCleanup(context.reset, context.set(context.get()))
+        with patch.object(olserver, "load_state", return_value=state), patch.object(olserver, "save_state"):
+            missions = ET.fromstring(self.reply("view_missions", set_ids=group_set["id"]))
+            self.assertEqual([int(m.get("Id")) for m in missions.iter("SinglesMission")], list(ids))
+            olserver.PROGRAM_MOMENT_LAUNCH.set(mid)
+            query = dict(mission_id=mid, game_id=0, winning_criteria_achieved="", losing_criteria_achieved="",
+                         data=dict(winning_totals=[dict(id=-1, value=0, success=0)], losing_totals=[]))
+            name = "singles_mission.score_post"
+            loss = olserver.program_moment_reply(name, json.dumps(query))[0]
+            self.assertEqual(olserver.program_moment_reply(name, json.dumps(query))[0], loss)
+            result = ET.fromstring(loss).find(".//SinglesMissionProgress")
+            self.assertEqual((result.get("state"), result.get("games_completed")), ("2", "0"))
+            self.assertFalse(olserver.moment_browser_complete(state, mid))
+            olserver.program_moment_start("{}")
+            self.assertEqual(progress["attempt"], 2)
+            self.assertEqual(olserver.PROGRAM_MOMENT_LAUNCH.get(), mid)
 
     def test_unplayed_groups_and_sets_are_available(self):
         group_ids = ",".join(map(str, self.groups))
