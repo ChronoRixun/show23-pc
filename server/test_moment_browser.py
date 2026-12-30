@@ -60,6 +60,43 @@ class MomentBrowserTest(unittest.TestCase):
         self.assertTrue(groups and sets)
         self.assertEqual({row["state"] for row in groups + sets}, {"2"})
 
+    def test_moment_and_blue_showdown_criteria(self):
+        words = {
+            "R": ("Score ", " runs", " run"),
+            "K": ("Strike out ", " batters", " batter"),
+            "HR": ("Hit ", " home runs", " home run"),
+            "OUTS": ("Fails at ", " outs", " out"),
+            "RUNS": ("Fails at ", " runs allowed", " run allowed"),
+        }
+        sets = [row for group in self.groups.values() for row in group["sets"].values()]
+        browser = self.reply("view_missions", set_ids=",".join(str(row["id"]) for row in sets))
+        self.addCleanup(olserver.PROGRAM_MOMENT_CONTEXT.reset,
+                        olserver.PROGRAM_MOMENT_CONTEXT.set(olserver.PROGRAM_MOMENT_CONTEXT.get()))
+        params = json.dumps(dict(moment_ids=",".join(map(str, self.content.moments))))
+        programs = olserver.program_moment_reply("singles_mission.view_missions_by_ids", params)[0]
+        self.assertEqual({int(m.get("Id")) for m in ET.fromstring(programs).iter("SinglesMission")},
+                         set(self.content.moments))
+        blue = olserver.showdown_mission_definitions(
+            {m.identifier for m in olserver.SHOWDOWN_BLUE_MOMENTS if m.kind < 3}, blue=True)
+        for page in (browser, programs, blue):
+            for mission in ET.fromstring(page).iter("SinglesMission"):
+                for side in ("Winning", "Losing"):
+                    detail = json.loads(mission.get(side + "CriteriaDetail"))
+                    row, = detail["stat_conditions"]
+                    with self.subTest(mission=mission.get("Id"), side=side):
+                        self.assertEqual((row["pre"], row["post"], row["post_singular"]), words[row["field"]])
+                        self.assertEqual((detail["stat_binder"], row["condition"], row["id"]), (0, ">=", -1))
+                        if page == blue:
+                            self.assertEqual((row["field"], row["value"]),
+                                             ("R", 1) if side == "Winning" else ("OUTS", 3))
+                        else:
+                            moment = self.content.moments[int(mission.get("Id"))]
+                            mode, field, value = olserver.MOMENT_OBJECTIVES[moment["objective"]]
+                            if side == "Losing":
+                                situation = self.content.situations[moment["situation_id"]]
+                                field, value = ("RUNS", 1) if mode == "pitching" else ("OUTS", 3 - situation["outs"])
+                            self.assertEqual((row["mode"], row["field"], row["value"]), (mode, field, value))
+
     def test_definitions_are_marked_unlocked(self):
         group_ids = ",".join(map(str, self.groups))
         for row in rows(self.reply("view_groups", group_ids=group_ids), "Group"):

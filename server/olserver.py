@@ -6359,11 +6359,21 @@ def showdown_banked_runs(run):
     return sum(moment.banked_runs for moment, won in zip(showdown_moments(run), run.get('moment_results', ())) if won)
 
 
+MOMENT_CRITERIA_TEXT = {
+    'R': ('Score ', ' runs', ' run'),
+    'K': ('Strike out ', ' batters', ' batter'),
+    'HR': ('Hit ', ' home runs', ' home run'),
+    'OUTS': ('Fails at ', ' outs', ' out'),
+    'RUNS': ('Fails at ', ' runs allowed', ' run allowed'),
+}
+
+
 def showdown_blue_criteria(field, threshold, actor=-1, *, mode='batting'):
     # The native sender copies this id into the result row (0x9eaa30).
     # The ordinary evaluator selects team or player stats separately (0xa7d8f6).
+    pre, post, single = MOMENT_CRITERIA_TEXT.get(field, ('Reach ', f' {field}', f' {field}'))
     row = dict(mode=mode, field=field, condition='>=', value=threshold, id=actor,
-               pre='Reach ', post=f' {field}', post_singular=f' {field}')
+               pre=pre, post=post, post_singular=single)
     return json.dumps(dict(stat_binder=0, stat_conditions=[row]))
 
 
