@@ -13,6 +13,7 @@ int bb_setjmp(sigjmp_buf) { std::abort(); }
 void bb_longjmp(sigjmp_buf, int) { std::abort(); }
 #endif
 uint64_t runtime_disabled_optimizations = 0;
+const char* light_spread_problem() { return nullptr; }
 uint64_t runtime_tsc_frequency() { return 1000000000; }
 int runtime_file_translate(const char*, char*, size_t) { std::abort(); }
 uint64_t runtime_memory_clamp(uintptr_t, uint64_t) { std::abort(); }

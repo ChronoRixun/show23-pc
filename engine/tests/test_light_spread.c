@@ -203,6 +203,7 @@ static void check_log(void) {
     assert(!frame.batter && !frame.steps);
 }
 int main(int argc, char **argv) {
+    _set_error_mode(_OUT_TO_STDERR);
     setvbuf(stdout,NULL,_IONBF,0);
     assert(argc==2 || argc==3);
     FILE *f=fopen(argv[1],"rb");
@@ -233,7 +234,16 @@ int main(int argc, char **argv) {
     saved=1;
     assert(!_putenv_s("BB_LIGHT_SPREAD","0"));
     assert(!install() && !memcmp(image,original,image_size));
+    assert(strstr(light_spread_problem(),"BB_LIGHT_SPREAD=0"));
     assert(!_putenv_s("BB_LIGHT_SPREAD",""));
+    assert(!light_spread_install(image,image_size,"CUSA00000","01.00",saved,in_match));
+    assert(strstr(light_spread_problem(),"1.00"));
+    assert(!light_spread_install(image,image_size,"CUSA35521","01.21",saved,in_match));
+    assert(strstr(light_spread_problem(),"1.00"));
+    match=1;
+    assert(!install() && strstr(light_spread_problem(),"online"));
+    match=0;
+    assert(!memcmp(image,original,image_size));
     assert(!_putenv_s("BB_LIGHT_SPREAD_LOG","1"));
     assert(!light_spread_install(image,image_size,"CUSA35521","01.21",saved,in_match));
     assert(!light_spread_install(image,CLOCK,"CUSA35521","01.00",saved,in_match));
@@ -241,6 +251,7 @@ int main(int argc, char **argv) {
         const unsigned last=known[i].at+known[i].size-1;
         image[last]^=1;
         assert(!install());
+        assert(strstr(light_spread_problem(),"didn't match"));
         image[last]^=1;
         assert(!memcmp(image,original,image_size));
     }
@@ -269,6 +280,7 @@ int main(int argc, char **argv) {
     assert(!_putenv_s("BB_LIGHT_SPREAD","1"));
     assert(!_putenv_s("BB_LIGHT_SPREAD_LOG","1"));
     assert(install()==1 && spread);
+    assert(strstr(light_spread_problem(),"BB_LIGHT_SPREAD=1"));
     image[UPDATE_CLOCK]=0xc3;
     setup(13,12,13.125f,0);
     ((Request)target(BATTER))(manager,0);
@@ -285,6 +297,11 @@ int main(int argc, char **argv) {
         assert(!install());
     } else {
         assert(install()==2);
+        assert(!light_spread_problem());
+        match=1;
+        assert(strstr(light_spread_problem(),"online"));
+        match=0;
+        assert(!light_spread_problem());
         assert(!memcmp(image+0x1484ca0,original+0x1484ca0,0xd130));
     }
     check_spread();

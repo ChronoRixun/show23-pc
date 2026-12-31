@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "bbport_overlay.h"
 #include "../bbgpu.h"
+#include "../../src/runtime_light_spread.h"
 
 #include <algorithm>
 #include <atomic>
@@ -576,9 +577,18 @@ void Menu() {
     }
     ImGui::TextWrapped("Some AMD cards don't offer Mailbox; Automatic then uses Relaxed V-Sync.");
 
+    if (const char* problem = light_spread_problem()) {
+        ImGui::TextWrapped("Stadium lighting: %s", problem);
+    } else {
+        Checkbox("Spread out stadium lighting (restart needed)", s.light_spread);
+        ImGui::TextWrapped("The game prepares the light over several frames. On a GeForce RTX 5060 Ti, "
+                           "we saw fewer pauses over 200 ms when a new batter stepped up.");
+    }
+
     // No game-effect, cheat or model-detail toggles here: those were Bloodborne patches
     // (scripts/patches.py, patches/Bloodborne.xml), which the Uncharted launch never applies.
     bool restart = s.object_motion != s.startup_object_motion ||
+                   s.light_spread != s.startup_light_spread ||
                    s.live_resolution != s.startup_live_resolution ||
                    s.present_mode != s.startup_present_mode ||
                    BbSettings::ResolutionNeedsRestart();

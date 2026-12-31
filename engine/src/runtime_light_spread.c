@@ -56,6 +56,11 @@ static void snapshot(Sample *s, const unsigned char *m) {
  * another park or a reload invalidates it. No pointer in the record is followed. */
 static int spread, logging;
 static int (*online)(void);
+static const char *problem;
+const char *light_spread_problem(void) {
+    if (online && online()) return "Off in online games.";
+    return problem;
+}
 static struct {
     unsigned char *manager;
     uintptr_t owner;
@@ -243,10 +248,25 @@ int light_spread_install(unsigned char *image, uint64_t size, const char *serial
     const char *env=getenv("BB_LIGHT_SPREAD_LOG");
     const int log_on=env && !strcmp(env,"1");
     env=getenv("BB_LIGHT_SPREAD");
-    const int enabled=env && (!strcmp(env,"1") || !strcmp(env,"0")) ? *env=='1' : saved==1;
-    if (!log_on && !enabled) return 0;
+    const int override=env && (!strcmp(env,"1") || !strcmp(env,"0"));
+    const int enabled=override ? *env=='1' : saved==1;
+    const char *source=override ? "BB_LIGHT_SPREAD" : enabled ? "default or bbport.ini" : "bbport.ini";
+    online=in_match;
+    problem=NULL;
     if (!image || size<CLOCK+4 || !serial || strcmp(serial,"CUSA35521") || !version || strcmp(version,"01.00")) {
+        problem="Off. This needs MLB The Show 23 version 1.00.";
         puts("Light23 OFF, expected Show 23 01.00");
+        return 0;
+    }
+    if (!in_match || in_match()) {
+        problem=in_match ? "Off in online games." : "Off. The game mode could not be checked.";
+        puts(in_match ? "Light23 OFF, online game" : "Light23 OFF, no match check");
+        return 0;
+    }
+    if (override) problem=enabled ? "On for this start (BB_LIGHT_SPREAD=1)." :
+                                   "Off for this start (BB_LIGHT_SPREAD=0).";
+    if (!log_on && !enabled) {
+        printf("Light23 OFF, %s\n",source);
         return 0;
     }
     int mismatch=0;
@@ -258,13 +278,13 @@ int light_spread_install(unsigned char *image, uint64_t size, const char *serial
         mismatch=1;
     }
     if (mismatch) {
+        problem="Off. The game's lighting code didn't match.";
         putchar('\n');
         return 0;
     }
     base=image;
     spread=enabled;
     logging=log_on;
-    online=in_match;
     pass.manager=NULL;
     redirect(BATTER,0x1244b81,(uintptr_t)batter);
     if (log_on) {
@@ -282,6 +302,7 @@ int light_spread_install(unsigned char *image, uint64_t size, const char *serial
         memcpy(base+PLAY,call,sizeof(call));
         redirect(PLAY+3,0x1244c41,(uintptr_t)end_play);
     }
-    printf("Light23 log=%d spread=%d\n",log_on,enabled);
+    if (log_on) printf("Light23 log=1 spread=%d\n",enabled);
+    else printf("Light23 ON, %s\n",source);
     return log_on ? 1 : 2;
 }
