@@ -4144,6 +4144,10 @@ def game_create(params, game_data=None):
     # Some offline modes reuse a UUID across legitimate games. The payload
     # stays identical across transport request IDs and connection retries.
     state.setdefault('game_upload_receipts', {})[receipt] = True
+    if record['game_type'] != 'ARENA' and record.get('outcome') == 'FINISHED':
+        # Only an accepted, previously unseen upload can distinguish two
+        # identical lists. Several games may share a single post-game page.
+        state['challenge_report'] = receipt
     credit_game(state)
     remember_summary_upload(state, record)
     save_state(state)
@@ -4330,10 +4334,101 @@ def take_side_claims(state):
     return True
 
 
-def note_client_missions(name, params, say=lambda text: None):
-    """What the game has earned at a Reward Gate of March to October, as mission ids. It names them with several requests
-    (0xec90f0, 0xbfbd30, 0xb33d70) and drops them after any reply, so they are written down before the reply is made,
-    and paid in the same save."""
+CHALLENGE_REQUESTS = ('mlb_game.view_post_game', 'mlb_game.view_post_game2', 'inventory.check_for_rewards')
+CHALLENGE_IDS = ('10540', '14752')
+
+
+def record_challenge_list(state, claim):
+    """A lost answer leaves the list in the game. Without a new report, only its suffix is new."""
+    ids = [n.strip() for n in claim['client_mission_ids'].split(',') if n.strip()]
+    fresh = state.pop('challenge_report', None)
+    previous = state.get('challenge_list', [])
+    if not any(n in ids for n in CHALLENGE_IDS):
+        state.pop('challenge_list', None)
+        return bool(fresh or previous)
+    first = 0 if fresh or ids[:len(previous)] != previous else len(previous)
+    state['challenge_list'] = ids
+    return record_challenge_ids(state, claim, ids, first)
+
+
+def record_challenge_ids(state, claim, ids, first):
+    count = ids[first:].count('10540')
+    stars = ids[first:].count('14752') * 3
+    claim['challenge'] = {'packs': count, 'stars': stars, 'skip': first}
+    if count:
+        state['challenge_owed'] = state.get('challenge_owed', 0) + count
+    if stars:
+        # The list identifies no Skill Set. Keep this separate from program XP.
+        state['challenge_stars_owed'] = state.get('challenge_stars_owed', 0) + stars
+    return True
+
+
+def read_waiting_challenges(state):
+    changed = False
+    for claim in state.get('client_mission_claims', ()):
+        if 'challenge' in claim:
+            continue
+        if 'ids' in claim:
+            ids = [str(row['id']) if row.get('status') == 'unknown' else '' for row in claim['ids']]
+        else:
+            ids = [n.strip() for n in claim['client_mission_ids'].split(',') if n.strip()]
+        if any(n in ids for n in CHALLENGE_IDS):
+            if claim.get('unanswered'):
+                changed |= record_challenge_list(state, claim)
+            else:
+                changed |= record_challenge_ids(state, claim, ids, 0)
+    return changed
+
+
+def issue_challenge_packs(state):
+    count = state.get('challenge_owed', 0)
+    if not count or not challenge_pool():
+        return 0
+    grant_reward_packs(state, [CHALLENGE_PACK], count)
+    del state['challenge_owed']
+    return count
+
+
+def mark_challenge_rows(state):
+    for claim in state.get('client_mission_claims', ()):
+        receipt = claim.get('challenge')
+        if receipt is None:
+            continue
+        for index, row in enumerate(claim.get('ids', ())):
+            if str(row['id']) in CHALLENGE_IDS and row.get('status') in ('unknown', 'pack owed'):
+                if index < receipt['skip']:
+                    row['status'] = 'repeat'
+                elif str(row['id']) == '14752':
+                    row['status'] = 'stars owed'
+                else:
+                    row['status'] = 'pack owed' if state.get('challenge_owed') else 'pack paid'
+
+
+def save_claims(state, changed, say, display=None, taken=False, required=True):
+    paid = issue_challenge_packs(state)
+    if not (changed or paid):
+        return
+    mark_challenge_rows(state)
+    if not save_state(state):
+        if required or paid:
+            raise OSError('mission receipt not saved')
+        return
+    if taken:
+        os.remove(side_claims_file())
+    if paid:
+        say(f'Road to the Show: {paid} Equipment Pack(s) granted')
+        if display is not None:
+            display.append(paid)
+
+
+def pay_waiting_challenges(say):
+    state = load_state()
+    save_claims(state, read_waiting_challenges(state), say)
+
+
+def note_client_missions(name, params, say=lambda text: None, *, display=None):
+    """Save MTO gates and Ballplayer claims before replying. All three reply
+    handlers (0xec90f0, 0xbfbd30, 0xb33d70) clear the game's shared list."""
     query = params_of(params) if 'client_mission_ids' in str(params) else None
     if not isinstance(query, dict):
         return ''
@@ -4345,7 +4440,7 @@ def note_client_missions(name, params, say=lambda text: None):
     except StateUnreadable:
         if ids:
             with open(side_claims_file(), 'a', encoding='utf-8') as file:
-                file.write(json.dumps(dict(claim, key=uuid4().hex)) + '\n')
+                file.write(json.dumps(dict(claim, key=uuid4().hex, unanswered=True)) + '\n')
                 file.flush()
                 os.fsync(file.fileno())
         raise
@@ -4353,9 +4448,18 @@ def note_client_missions(name, params, say=lambda text: None):
     if not state.get('gate_list_cleared') and glob.glob(glob.escape(os.path.splitext(STATE_FILE)[0]) + '.before-reset-*'):
         # The first list after "Start over" was earned with the team before. Any reply clears it in the game.
         state['gate_list_cleared'] = changed = True
+        for pending in state.get('client_mission_claims', ()):
+            if pending.get('unanswered') and 'ids' not in pending:
+                pending['ids'] = [{'id': n, 'status': 'earlier team'}
+                                  for n in pending['client_mission_ids'].split(',')]
         if ids:
             claim['ids'] = [{'id': number, 'status': 'earlier team'} for number in ids.split(',')]
+            state['challenge_list'] = [n.strip() for n in ids.split(',') if n.strip()]
+            state.pop('challenge_report', None)
+    changed |= read_waiting_challenges(state)
     claims = state.get('client_mission_claims', [])
+    if name in CHALLENGE_REQUESTS and 'ids' not in claim:
+        changed |= record_challenge_list(state, claim)
     if ids:
         claims = state.setdefault('client_mission_claims', [])
         claims.append(claim)
@@ -4369,8 +4473,7 @@ def note_client_missions(name, params, say=lambda text: None):
         except Exception as error:      # The claim must be on disk before the reply, also if it can't be paid now.
             say(f'March to October: the Reward Gate is written down but could not be paid yet: {error!r}')
         changed = True
-    if changed and save_state(state) and taken:
-        os.remove(side_claims_file())
+    save_claims(state, changed, say, display, taken, required='challenge' in claim)
     return ids
 
 
@@ -4404,6 +4507,8 @@ def view_post_game(params, *, event_match_id=None):
                 or digest in (state.get('conquest') or {}).get('receipts', {})
                 or mini_saved_upload(state, None, digest)[1] is not None):
             append_game_rewards(rewards, rows)
+    if CHALLENGE_DISPLAY.get() and len(rewards) < POST_GAME_REWARD_LIMIT:
+        post_game_reward(rewards, 'Road to the Show', pack=CHALLENGE_PACK, quantity=CHALLENGE_DISPLAY.get()[0])
     program = mini_node(post, 'program', ticket_earned=min(after, PATH_TOTAL), total_tickets=PATH_TOTAL,
                         **program_fields(p))
     # 0xbf8890 finds where a level starts by row number, so row 0 has to be level 0.
@@ -5894,6 +5999,7 @@ SHOWDOWN_RUNS_ATTR = 'boss_runs3_mdORt'
 # The game's last campaign message on this connection: which campaigns there are, and the last gate of each. Never answered,
 # because the answer would write over the player's own record.
 CAMPAIGN_EVENT = ContextVar('campaign_event', default='')
+CHALLENGE_DISPLAY = ContextVar('challenge_display', default=None)
 # The native situation request has no team or mission identifiers. The
 # asyncio service connection scopes it to the current Showdown screen flow.
 SHOWDOWN_SITUATION_RUN = ContextVar('showdown_situation_run', default=None)
@@ -7975,6 +8081,50 @@ def _item_slug(value):
     return _re.sub(r'[^A-Z0-9]+', '_', text.upper()).strip('_')
 
 
+# Model IDs in fixed rarity order. Never renumber an earned piece when a
+# catalogue arrives. The 260000 block is outside the imported item ranges.
+GEAR_IN_SHOP = False
+DISC_GEAR = (
+    (1, 2, 3, 46, 189, 313, 314, 315, 316, 245),
+    (22, 23, 24, 369, 137, 270, 272, 284, 447, 372),
+    (37, 38, 39, 60, 34, 36, 35, 70, 71, 81),
+    (17, 18, 16, 136, 15, 14, 126, 127, 128, 528),
+)
+GEAR_TIERS = ('Bronze',) * 4 + ('Silver',) * 3 + ('Gold',) * 2 + ('Diamond',)
+
+
+def add_disc_gear(inv, defs):
+    with open(os.path.join(EQUIP_STOCK, 'EQUIPMENT', 'MLBEQUIPMENT.JSON'), encoding='utf-8-sig') as file:
+        data = json.load(file)
+    models = {m['id']: m for m in data['eqlist'] if m['enb']}
+    makers = {m['id']: m['name'] for m in data['makers']}
+    slots = {int(s.get('id')): s.get('name') for s in defs.findall('./slot_types/slot_type')}
+    stats = {int(a.get('id')): a.get('name') for a in defs.findall('./attribute_types/attribute_type')}
+    rows = []
+    for slot, ids in enumerate(DISC_GEAR):
+        # Local flat boosts, one per piece. The client reads signed stat values.
+        stat = stats.get((3, 1, 17, 12)[slot])
+        for model_id, rarity in zip(ids, GEAR_TIERS):
+            model = models.get(model_id)
+            if not model or model['type'] != EQUIP_MODEL_TYPE[slot] or slot not in slots or not stat:
+                continue
+            brand = makers.get(model['brand'])
+            if not brand or _item_key(brand) not in inv['brands']:
+                continue
+            rows.append(dict(item_id=260000 + model_id, uuid=f'disc-gear-{model_id}', quantity=1,
+                             name=model['name'], slot=slots[slot], brand=brand, rarity=rarity,
+                             attribute_names=[stat], attribute_values=[RARITY_ID[rarity]], no_sell=1))
+    if GEAR_IN_SHOP:
+        inv['catalogue']['Equipment'] = rows
+    else:
+        inv['ballplayer_only'] = rows
+
+
+def ballplayer_models(inv):
+    """The RTTS templates and art also cover models outside the DD catalogue."""
+    return list(inv.get('catalogue', {}).get('Equipment', ())) + inv.get('ballplayer_only', [])
+
+
 def inventory_data():
     """Disc indexes and catalogue records for the non-card item kinds (built once)."""
     global _inventory
@@ -7998,6 +8148,10 @@ def inventory_data():
                              'sock': 14, 'cleat': 3})
         for x in defs.findall("./items/item[@type_id='8']"):
             inv['perks'][_item_key(x.get('name'))] = dict(x.attrib)
+        try:
+            add_disc_gear(inv, defs)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            print(f'disc gear unavailable ({type(error).__name__})', file=sys.stderr)
         inv['stems'] = {f[:-5].upper() for f in os.listdir(os.path.join(disc, 'CROSS', 'LIVE')) if f.upper().endswith('.WEBP')}
         with open(os.path.join(disc, 'PS4', 'UI', 'FRONTEND', 'FRONTEND.TEX'), 'rb') as f:
             head = f.read(0x30)
@@ -8035,6 +8189,8 @@ def inventory_data():
                 with open(path, encoding='utf-8') as file:
                     definitions = json.load(file)
                 for n, r in enumerate(sorted(definitions, key=lambda r: r['uuid'])):
+                    if kind == 'Equipment' and n >= 10000:    # reserve 210000..219999 for imports
+                        break
                     item = dict(r, item_id=ITEM_ID_BASE[kind] + n, quantity=1, no_sell=0)
                     if kind == 'Equipment':
                         owned_record = have.get(r['uuid'], {}) if have is not None else {}
@@ -8053,6 +8209,8 @@ def inventory_data():
                                      'quantity': int(r.get('qty', 1)), 'no_sell': 1 if str(r.get('no_sell')) == 'True' else 0})
             inv['records'][kind] = rows
             if catalogue or rows or kind not in inv['catalogue']:
+                if kind == 'Equipment':
+                    catalogue = inv['catalogue'].get(kind, []) + catalogue
                 inv['catalogue'][kind] = catalogue or rows
     except Exception as e:
         print('inventory: catalogue records incomplete (%r)' % (e,))
@@ -8230,7 +8388,7 @@ def equip_registry():
         return inv[cache_key]
     empty = {'equipment':{}, 'uniforms':{}, 'stock_perks':{}, 'native_ids':set(),
              'version':None, 'xml':'<response/>', 'hidden':{}}
-    if not (inv.get('catalogue', {}).get('Equipment') or inv['records'].get('Equipment')):
+    if not (ballplayer_models(inv) or inv['records'].get('Equipment')):
         return empty
     try:
         info = build_equip_registry(inv)
@@ -8505,7 +8663,7 @@ def equipment_faces():
     index = equipment_face_index(os.path.dirname(EQUIP_STOCK), UPDATE_DIR)
     sources = index[0]
     registry = {'entries':[], 'files':{}, 'choices':{}}
-    records = {r['uuid']:r for r in inv.get('catalogue',{}).get('Equipment',[])}
+    records = {r['uuid']:r for r in ballplayer_models(inv)}
     records.update((r['uuid'],r) for r in inv['records'].get('Equipment',[]))
     ids = {stem:61000000+i for i,stem in enumerate(sorted(sources))}
     ready, failed = set(), set()
@@ -8610,10 +8768,9 @@ def build_equip_registry(inv):
 
     info = {'equipment': {}, 'uniforms': {}, 'native_ids': set(), 'hidden': {},
             'items': stock.find('items')}
-    all_rows = inv.get('catalogue', {})
     # Definitions include potentially grantable pack items. Owning a new pack item
     # changes the quantity response, never the meaning of a cached definition.
-    records = {r['uuid']:r for r in all_rows.get('Equipment', [])}
+    records = {r['uuid']:r for r in ballplayer_models(inv)}
     records.update((r['uuid'], r) for r in inv['records'].get('Equipment', []))
     for record in sorted(records.values(), key=lambda r: r['item_id']):
         is_bat_skin = _item_key(record.get('slot', '')) in ('batskin', 'batskins')
@@ -8665,7 +8822,8 @@ def build_equip_registry(inv):
         iid = int(record['item_id'])
         native = {k:face.get(k,'') for k in ('id','type_id','rarity_id','name','description',
                                              'texture_name','is_official')}
-        native.update(brand_id=face.get('brand_id','-1'), style_name=record['name'], is_new='0')
+        native.update(brand_id=face.get('brand_id','-1'), style_name=record['name'], is_new='0',
+                      supported_archetypes='')
         native.update(fields)
         ET.SubElement(info['items'], 'item', native)
         info['equipment'][record['uuid']] = Wearable(slot, fields, stats, matched)
@@ -8797,8 +8955,6 @@ def equip_templates(params):
     query = params_of(params)
     if not isinstance(query, dict) or query.get('mode') != 'templates':
         return '<response/>'
-    if 'Equipment' not in inventory_data()['records']:
-        return '<response/>'
     reg = equip_registry()
     return '<response/>' if query.get('version') == reg['version'] else reg['xml']
 
@@ -8814,9 +8970,25 @@ def equip_owned_rows(kind, state):
             if gains.get(r['uuid'], 0) > 0]
 
 
+def ballplayer_owned(state):
+    inv = inventory_data()
+    shop = state.get('pack_shop', {})
+    gained = shop.get('gained_items', {}).get('Equipment', {})
+    rewards = shop.get('ballplayer_items', {})
+    # DD also browses unearned catalogue entries in a disc install. Only
+    # actual gains belong in the Ballplayer quantity reply in that case.
+    rows = {} if CARD_SOURCE == 'disc' and COLLECTION != 'mine' else {
+        row['uuid']: row for row in equip_owned_rows('Equipment', state)}
+    for model in ballplayer_models(inv):
+        uid = model['uuid']
+        quantity = rows[uid]['quantity'] if uid in rows else gained.get(uid, 0)
+        quantity += rewards.get(uid, 0)
+        if quantity:
+            rows[uid] = dict(model, quantity=quantity, no_sell=1)
+    return list(rows.values())
+
+
 def equip_quantities(params):
-    if 'Equipment' not in inventory_data()['records']:
-        return '<response/>'
     reg = equip_registry()
     if reg['version'] is None:
         return '<response/>'
@@ -8828,7 +9000,7 @@ def equip_quantities(params):
     stock_rows = {e.get('id'):e for e in items.findall('item')}
     state = load_state()
     for kind in ('Equipment','Unlockable','Perk','Sponsorship'):
-        for row in equip_owned_rows(kind, state):
+        for row in ballplayer_owned(state) if kind == 'Equipment' else equip_owned_rows(kind, state):
             perk_id = reg['stock_perks'].get(row['uuid']) if kind == 'Perk' else None
             if perk_id and perk_id in stock_rows:
                 existing = stock_rows[perk_id]
@@ -12348,6 +12520,7 @@ def live_module():
             module._INHERITED_PROGRESS = progress_file
             spec.loader.exec_module(module)
             module.GAME_STAT_DIAGNOSTICS = GAME_STAT_DIAGNOSTICS
+            module.CHALLENGE_DISPLAY = CHALLENGE_DISPLAY
             module.ONLINE_OFF = ONLINE_OFF
             module.active_title_content()
             module.ACCOUNT_ID, module.USER_NAME, module.MINI_OWNERS = ACCOUNT_ID, USER_NAME, MINI_OWNERS
@@ -12428,7 +12601,15 @@ CHASE_TWO_ODDS = (('Diamond', 2), ('Gold', 1))
 SHOW_PACK = 510001
 SHOW_PACK_PROGRAM_NAME = 'Standard Player Pack'  # Preserve the program preview wire labels.
 
+# The purchasable two-piece pack must never pay the challenge duplicate bonus.
+CHALLENGE_PACK = 510045
+GEAR_ODDS = {'Bronze': (55, 250), 'Silver': (30, 500), 'Gold': (12, 1500), 'Diamond': (3, 5000)}
 SHOP_PACKS = {
+    CHALLENGE_PACK: ShopPack('RTTS Equipment Pack', 'PACK_EQUIPMENT', 'base', 0,
+                             (PackDraw(1, kind='Equipment'),),
+                             description='One new piece. Bronze 55%, Silver 30%, Gold 12%, Diamond 3%. '
+                                         'Completed tiers are skipped. All owned? Same odds for '
+                                         '250 / 500 / 1,500 / 5,000 Stubs.'),
     # Zero cost marks reward-only packs. They are granted directly and use the regular opener.
     510060: ShopPack('Bronze Exchange Player Pack', 'PACK_EXCHANGE_BRONZE', 'base', 0, (PackDraw(1, rarity='Bronze'),)),
     510061: ShopPack('Silver Exchange Player Pack', 'PACK_EXCHANGE_SILVER', 'base', 0, (PackDraw(1, rarity='Silver'),)),
@@ -13001,6 +13182,35 @@ def shop_item_pool(kind, inv):
     ]
 
 
+def challenge_pool():
+    inv = inventory_data()
+    if 'challenge_pool' not in inv:
+        registry = equip_registry()['equipment']
+        groups = {tier: [] for tier in GEAR_ODDS}
+        for row in ballplayer_models(inv):
+            wearable = registry.get(row['uuid'])
+            tier = row.get('rarity')
+            if wearable and wearable.matched and tier in groups and wearable.slot < 4:
+                groups[tier].append(row)
+        # Don't issue a pack with missing odds or artwork.
+        inv['challenge_pool'] = groups if all(groups.values()) and shop_picture_available(
+            SHOP_PACKS[CHALLENGE_PACK]) else None
+    return inv['challenge_pool']
+
+
+def challenge_draw(state):
+    groups = challenge_pool()
+    if not groups:
+        raise ShopRefusal('Equipment is unavailable. This pack remains owned.')
+    owned = {r['uuid'] for r in ballplayer_owned(state) if r['quantity'] > 0}
+    available = {tier: [row for row in rows if row['uuid'] not in owned] for tier, rows in groups.items()}
+    tiers = [tier for tier in available if available[tier]] or list(GEAR_ODDS)
+    tier = PACK_RANDOM.choices(tiers, weights=[GEAR_ODDS[t][0] for t in tiers])[0]
+    if available[tier]:
+        return [('Equipment', PACK_RANDOM.choice(available[tier]))], 0
+    return [], GEAR_ODDS[tier][1]
+
+
 def shop_reward_pools(pack, imported=None):
     pools = []
     featured = ()
@@ -13089,7 +13299,7 @@ def save_shop_state(state, shop):
         if receipts is not None:
             while len(receipts) > SHOP_RECEIPT_WINDOW:
                 del receipts[next(iter(receipts))]
-    save_state(state)
+    return save_state(state)
 
 
 def grant_owned_pack(shop, product_id):
@@ -13171,14 +13381,23 @@ def shop_open(state, shop, query):
     if owned[item_id] in choice_pack_products():
         raise ShopRefusal('Open that choice pack from the choice screen.')
     pack = SHOP_PACKS[owned[item_id]]
-    pack_pools = shop_reward_pools(pack)
-    if pack_pools is None:
-        raise ShopRefusal('The local reward pool for this pack is unavailable.')
-    draws = shop_draw_rewards(pack, *pack_pools)
+    bonus = 0
+    challenge = owned[item_id] == CHALLENGE_PACK
+    if challenge:
+        before = copy.deepcopy(state)
+        draws, bonus = challenge_draw(state)
+    else:
+        pack_pools = shop_reward_pools(pack)
+        if pack_pools is None:
+            raise ShopRefusal('The local reward pool for this pack is unavailable.')
+        draws = shop_draw_rewards(pack, *pack_pools)
     gained = Counter((kind, item['uuid']) for kind, item in draws)
     old_quantities = {}
     for kind in {kind for kind, _ in draws}:
-        owned_rows = cards(state) if kind == 'Player' else owned_inventory_rows(kind, state)
+        if challenge:
+            owned_rows = ballplayer_owned(state)
+        else:
+            owned_rows = cards(state) if kind == 'Player' else owned_inventory_rows(kind, state)
         old_quantities.update({(kind, item['uuid']): item['quantity'] for item in owned_rows})
     rows = []
     for kind, item in draws:
@@ -13188,23 +13407,34 @@ def shop_open(state, shop, query):
         if kind == 'Player':
             row = shop_revealed_card(item, quantity, is_new=not previous)
         else:
-            row = inventory_item(kind, item, quantity=quantity, is_new=int(not previous),
+            art = {}
+            if challenge:
+                art['texture_name'] = equipment_faces()['choices'][item['uuid']][0]
+            row = inventory_item(kind, item, quantity=quantity, is_new=int(not previous), **art,
                                  no_sell=1, quick_sell_value=0, marketplace_best_buy=0, anim_index=0,
                                  quantity_tab_index=0, set_name='', position=0, role=0,
                                  roster_player_id=0, team_id=0, rank=0, original_rank=0,
                                  series_year=0, legend=0)
         rows.append(row)
     reply = '<response><items>%s</items></response>' % ''.join(rows)
+    if bonus:
+        profile = state.setdefault('profile', {})
+        profile['stubs'] = profile.get('stubs', 0) + bonus
+        reply = f'<response><items earned_stubs="{bonus}"/></response>'
     for (kind, card_id), count in gained.items():
         if kind == 'Player':
             gains = shop.setdefault('gained_cards', {})
+        elif challenge:
+            gains = shop.setdefault('ballplayer_items', {})
         else:
             gains = shop.setdefault('gained_items', {}).setdefault(kind, {})
         gains[card_id] = gains.get(card_id, 0) + count
     del owned[item_id]
     # A recent repeat returns the exact same reveal without adding ownership again.
     shop.setdefault('opened_packs', {})[item_id] = reply
-    save_shop_state(state, shop)
+    if not save_shop_state(state, shop) and challenge:
+        progress_file.progress(STATE_FILE).take_back(before)
+        raise ShopRefusal('Equipment could not be saved. Please try again.')
     return reply
 
 
@@ -13356,6 +13586,13 @@ def shop_reply(name, params):
     if name == 'show_shop_product.view_platform_products':
         return envelope('<response><products/><redeemables/></response>'), 'made'
     if name == 'inventory.check_for_rewards':
+        if CHALLENGE_DISPLAY.get():
+            response = ET.Element('response')
+            fields = program_pack_fields(CHALLENGE_PACK)
+            fields.update(quantity=CHALLENGE_DISPLAY.get()[0], position=0, role=0,
+                          marketplace_best_buy=0, quick_sell_value=0)
+            mini_node(ET.SubElement(response, 'items'), 'item', **fields)
+            return envelope(mini_xml(response)), 'made'
         return envelope('<response><items/></response>'), 'made'
     # A new player's first game puts the Open Packs screen into the game's new-player flow, where it
     # asks through arena_tutorial.*. The packs are the same ones: answered empty, the screen showed
@@ -17187,8 +17424,15 @@ async def handle(reader, writer, log, opts, counter=[0]):
                         log(f'[c{cid}] game_data capture failed: {e!r}')
                 stat_diagnostics = []
                 diagnostic_token = GAME_STAT_DIAGNOSTICS.set(stat_diagnostics)
+                display_token = CHALLENGE_DISPLAY.set([])
                 try:
-                    note_client_missions(req['name'], req['params'], log)
+                    try:
+                        note_client_missions(req['name'], req['params'], log, display=CHALLENGE_DISPLAY.get())
+                    except Exception as error:
+                        if req['name'] in CHALLENGE_REQUESTS and any(n in req['params'] for n in CHALLENGE_IDS):
+                            log(f'Challenge claim could not be saved, withholding reply: {error!r}')
+                            return
+                        raise
                     friend_reply = None
                     if (not game_control[0] and req['name'] in ('player.get_friend_list', 'player.mlbts_get_friend_list')
                             and (h2h := head_to_head()) is not None):
@@ -17240,6 +17484,7 @@ async def handle(reader, writer, log, opts, counter=[0]):
                         text, kind = EMPTY_XML, 'empty after an error'
                 finally:
                     GAME_STAT_DIAGNOSTICS.reset(diagnostic_token)
+                    CHALLENGE_DISPLAY.reset(display_token)
                 if stat_diagnostics:
                     log(f'[c{cid}] game stats #{req["id"]}: ' + ' | '.join(stat_diagnostics))
                 if _reload['note']:
@@ -18075,6 +18320,13 @@ def main():
         except StateUnreadable as error:
             refuse_start(log, error)
         build_content(log)
+        equip_registry()  # prepare cached Ballplayer templates before sign-in
+        try:
+            pay_waiting_challenges(log)
+        except StateUnreadable as error:
+            refuse_start(log, error)
+        except Exception as error:
+            log(f'Challenge packs wait ({type(error).__name__})')
         try:
             log(f'cards: collection "{COLLECTION}", {len(cards())} cards with a roster player')
             if unlock_all_cards_enabled():

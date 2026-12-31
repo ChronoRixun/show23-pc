@@ -161,6 +161,8 @@ Check the newest `server-*.log` and `engine-*.log` from the install's `data/logs
 
 ## Credits
 
+- Fastball by samuel (sam110411, MIT) informed the idea of granting Road to the Show equipment packs from client mission IDs. The local receipt and inventory design draws on Show 26.
+
 - [mlb_pc](https://github.com/victorgbd/mlb_pc) by victorgbd and its contributors is the basis of the native game engine in [`engine/`](engine/README.md), which lists the changes for Show 23 and the projects mlb_pc builds on. The earlier home of that source was the `show23` branch and tags of the fork ChronoRixun/show24-pc (formerly `ChronoRixun/mlb_pc`).
 - [shadPS4](https://github.com/shadps4-emu/shadPS4) and its contributors: the native engine's renderer and shader recompiler are built on shadPS4 (through mlb_pc), and the 0.1.x releases ran the game on a shadPS4 build.
 - The launcher is adapted from Ultimate Legends, which descends from the CB Servers Launcher and the XLabs Launcher.
