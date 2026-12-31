@@ -4701,7 +4701,10 @@ def migrate_bullpens(state):
                              and [relief[0]['uuid'], relief[-1]['uuid']] == [starter[14], starter[21]])
             best_first = (all(a['ovr'] >= b['ovr'] for a, b in zip(relief, relief[1:]))
                           and relief[-1]['ovr'] < relief[0]['ovr'])
-            if starter_order or best_first:
+            if starter_order:
+                # Only the two ends change places. What the player did with the six between them stays.
+                squad['relief'] = [c['item_id'] for c in (relief[-1], *relief[1:-1], relief[0])]
+            elif best_first:
                 if 'draft' in record:
                     showdown_bullpen(record, relief)
                 else:

@@ -167,6 +167,7 @@ class BullpenSlots(unittest.TestCase):
         cases = (
             ('untouched', [19, 20, 21, 22, 23, 24, 25, 26], 19),
             ('star in the middle, closer slot untouched', [19, 20, 27, 22, 23, 24, 25, 26], 19),
+            ('only middle and setup swapped', [19, 24, 21, 22, 23, 20, 25, 26], 19),
             ('star moved into the closer slot', [19, 20, 26, 22, 23, 24, 25, 27], 27),
             ('star instead of the last card', [19, 20, 21, 22, 23, 24, 25, 27], 27),
             ('another starter card moved there', [19, 20, 21, 26, 23, 24, 25, 22], 22),
@@ -179,7 +180,7 @@ class BullpenSlots(unittest.TestCase):
                 server.save_state(dict(squad=saved, disc_starter=starter))
                 loaded = server.load_state()['squad']
                 self.assertEqual(self.roles(loaded)[closer], (2, 0, 2 if closer == 19 else 1))
-                self.assertEqual(loaded == saved, closer != 19)
+                self.assertEqual(loaded['relief'], [relief[7], *relief[1:7], relief[0]] if closer == 19 else relief)
 
     def test_player_swap_breaks_ranked_pattern(self):
         self.cards[18]['display_position'] = 'RP'
