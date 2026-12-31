@@ -62,9 +62,9 @@ int main() {
                         u32 seen = 0, lost = 0;
                         for (int s = 0; s < slots; ++s) {
                             const int b = s * 16 - from;
-                            if (b < 0 || b + 16 > int(count)) continue;
+                            if (b >= int(count) || b + 16 <= 0) continue;
                             seen |= 1u << s;
-                            if (owned[b] && s != slot && (title.slots >> s & 1)) lost |= 1u << s;
+                            if (owned[std::max(0, b)] && s != slot && (title.slots >> s & 1)) lost |= 1u << s;
                         }
                         const u32 changed = slot >= 0 && slot < slots ? 1u << slot : 0;
                         ++checks;
@@ -76,6 +76,13 @@ int main() {
             }
         }
     }
+    // A slot straddling a block boundary loses its tail if the game touches the next block.
+    std::vector<u8> old(224), changed = old;
+    changed[5 * 16 + 9] = 1;
+    const auto split = Judge(0x1038, Titles[3], 0x1038, old.data(), changed.data(), old.size());
+    CHECK(split.lost & Slots({4}));
+    CHECK(!Judge(0x1038, Titles[3], 0x1038, old.data(), changed.data(), old.size(), true).lost);
+
     // Only the light shader of a title is noted, with any upper half; another size is told, not watched.
     // Show 21's buffer has 240 bytes: with Show 24's 224 it was never watched in any game (12-26).
     const u32 Bytes = Titles[1].bytes;
@@ -87,15 +94,18 @@ int main() {
     Note(0xc494757300000000ull | Titles[1].shader, 0x8036751820, Bytes);
     Note(0xc494757300000000ull | Titles[1].shader, 0x8036751820, Bytes);
     Note(Titles[1].shader, 0x803674bc10, Bytes);
-    CHECK(num_places == 2 && places[0].title == &Titles[1] && places[1].address == 0x803674bc10);
+    CHECK(num_places == 2 && places[0].title == &Titles[1] && places[0].address == 0x803674bc10 &&
+          places[1].address == 0x8036751820);
     std::vector<u8> before(Bytes, 1), now = before;
     now[5 * 16] = 9;
-    std::puts("Expected: three lines (lost, nothing lost, lost in the other copy)");
-    Merged(0x8036751820, before.data(), now.data(), Bytes);
-    Merged(0x8036751820, before.data(), now.data(), Bytes);    // the same again: no line
-    Merged(0x8036751820, before.data(), before.data(), Bytes);
-    Merged(0x803674bc10, before.data(), now.data(), Bytes);
-    Merged(0x8036759000, before.data(), now.data(), Bytes);    // somewhere else: no line
+    const auto ignore = [](auto...) {};
+    const auto merge = [&](u64 address, const std::vector<u8>& data) {
+        Merged(address, before.data(), data.data(), Bytes, ignore, ignore);
+    };
+    merge(0x8036751820, now);
+    merge(0x8036751820, before);
+    merge(0x803674bc10, now);
+    merge(0x8036759000, now);    // somewhere else: no line
     for (u64 i = 0; i < 20; ++i) Note(Titles[1].shader, 0x9000000000 + i * 0x1000, Bytes);
     CHECK(num_places == places.size());
     for (const auto& a : Titles) for (const auto& b : Titles) CHECK(&a == &b || a.shader != b.shader);

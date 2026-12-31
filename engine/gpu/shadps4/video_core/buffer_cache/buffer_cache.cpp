@@ -960,6 +960,7 @@ namespace {
 /// allocator faulted at 0xd9c59b), while the GPU read the same mixture and hung (device lost).
 /// The guest writes whole objects, so a change anywhere in an aligned 64-byte block (one cache
 /// line; GPU buffers are at least that aligned) makes the whole block the guest's.
+/// The stadium light's constants are the exception: each 16-byte slot has its own owner.
 /// fn(begin, end, guest_owned) gets the runs of shadow.bytes, as offsets.
 constexpr u64 ShadowBlockBytes = 64;
 std::atomic<u64> shadow_equal_bytes_claimed{0};
@@ -969,14 +970,10 @@ template <typename Shadow, typename Fn>
 void ForEachShadowRun(const Shadow& shadow, Fn&& fn) {
     const auto* guest = reinterpret_cast<const u8*>(shadow.start);
     const size_t count = shadow.bytes.size();
-    LightConstants::Merged(shadow.start, shadow.bytes.data(), guest, count); // only looks
     size_t run_begin = 0;
     bool run_owned = false;
     u64 equal_claimed = 0;
-    for (size_t i = 0; i < count;) {
-        const size_t end = std::min<size_t>(
-            count, Common::AlignUp(shadow.start + i + 1, ShadowBlockBytes) - shadow.start);
-        const bool owned = std::memcmp(guest + i, shadow.bytes.data() + i, end - i) != 0;
+    const auto claim = [&](size_t i, size_t end, bool owned) {
         if (owned) {
             for (size_t k = i; k < end; ++k) {
                 equal_claimed += guest[k] == shadow.bytes[k];
@@ -987,8 +984,22 @@ void ForEachShadowRun(const Shadow& shadow, Fn&& fn) {
             run_begin = i;
         }
         run_owned = owned;
-        i = end;
-    }
+    };
+    const auto legacy = [&](size_t begin, size_t limit) {
+        // For a block cut by a light buffer, decide ownership from the whole original
+        // block but apply it only to the bytes outside the light.
+        size_t lo = std::max(shadow.start, Common::AlignDown(shadow.start + begin, ShadowBlockBytes))
+                    - shadow.start;
+        for (size_t i = begin; i < limit;) {
+            const size_t end = std::min<size_t>(
+                count, Common::AlignUp(shadow.start + i + 1, ShadowBlockBytes) - shadow.start);
+            const bool owned = std::memcmp(guest + lo, shadow.bytes.data() + lo, end - lo) != 0;
+            claim(i, std::min(limit, end), owned);
+            lo = end;
+            i = end;
+        }
+    };
+    LightConstants::Merged(shadow.start, shadow.bytes.data(), guest, count, legacy, claim);
     if (count != 0) {
         fn(run_begin, count, run_owned);
     }
