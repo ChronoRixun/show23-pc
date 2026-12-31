@@ -10250,12 +10250,18 @@ def weekly_players(path, stamp, art_path, art_stamp):
     return players, pictures
 
 
+def file_stamp(path):
+    # Two writes in a row can have the same time on Windows, so the size counts as well.
+    status = os.stat(path)
+    return status.st_mtime_ns, status.st_size
+
+
 def weekly_matchup(day):
-    entries = weekly_entries(WEEKLY_CONTENT, os.stat(WEEKLY_CONTENT).st_mtime_ns)
+    entries = weekly_entries(WEEKLY_CONTENT, file_stamp(WEEKLY_CONTENT))
     prepare_disc_roster()
     path = derived_roster_path('disc-cards.json')
     art = derived_roster_path('disc-art.json')
-    players, pictures = weekly_players(path, os.stat(path).st_mtime_ns, art, os.stat(art).st_mtime_ns)
+    players, pictures = weekly_players(path, file_stamp(path), art, file_stamp(art))
     chosen = weekly_challenge.matchup(entries, day, players)
     if chosen and any(str(card['roster_player_id']) not in pictures for card in chosen[1:]):
         weekly_failure('missing card picture')
