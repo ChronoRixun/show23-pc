@@ -580,9 +580,9 @@ void Menu() {
     if (const char* problem = light_spread_problem()) {
         ImGui::TextWrapped("Stadium lighting: %s", problem);
     } else {
-        Checkbox("Spread out stadium lighting (restart needed)", s.light_spread);
-        ImGui::TextWrapped("The game prepares the light over several frames. On a GeForce RTX 5060 Ti, "
-                           "we saw fewer pauses over 200 ms when a new batter stepped up.");
+        Checkbox("Shorten the freeze when a new batter comes up (restart needed)", s.light_spread);
+        ImGui::TextWrapped("The game prepares the stadium light bit by bit instead of all at once. "
+                           "Tested on an RTX 5060 Ti. Not used in online games.");
     }
 
     // No game-effect, cheat or model-detail toggles here: those were Bloodborne patches
