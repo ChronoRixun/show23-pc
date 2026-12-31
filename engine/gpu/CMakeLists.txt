@@ -558,6 +558,14 @@ if (WIN32)
     target_link_libraries(pascal-interp-test PRIVATE onecore)
 endif()
 
+add_executable(undef-vectors-test EXCLUDE_FROM_ALL ../tests/test_undef_vectors.cpp ../tests/test_gpu_runtime_stubs.cpp)
+target_include_directories(undef-vectors-test PRIVATE shim shadps4 third_party/gcn/include)
+target_link_libraries(undef-vectors-test PRIVATE bbgpu)
+add_test(NAME test_undef_vectors COMMAND undef-vectors-test)
+if (WIN32)
+    target_link_libraries(undef-vectors-test PRIVATE onecore)
+endif()
+
 add_executable(upscaler-support-test EXCLUDE_FROM_ALL ../tests/test_upscaler_support.cpp
     shim/bbport_settings.cpp)
 target_include_directories(upscaler-support-test PRIVATE shim)
