@@ -12,6 +12,7 @@
 #include "gpu/bbgpu.h"
 #include "save_requests.h"
 #include "game_log.h"
+#include "runtime_light_spread.h"
 #ifdef _WIN32
 #include "red_zone.h"
 #endif
@@ -1794,6 +1795,8 @@ int main(int argc, char **argv) {
         memcpy(image + relocs[i].target, &value, 8);
     }
     if (patch_file) apply_patches(patch_file, segments, ns, relocs, nr);
+    if (gpu_enabled && light_spread_install(image,size,title_serial,title_version))
+        bbgpu_light_log(light_spread_event);
     install_guest_hooks(segments, ns);
     {
         uint64_t image_end=0;

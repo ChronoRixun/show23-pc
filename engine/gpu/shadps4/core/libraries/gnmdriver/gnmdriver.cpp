@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "bbport_waitstats.h"
+#include "bbport_light.h"
 #include "gnm_error.h"
 #include "gnmdriver.h"
 
@@ -29,6 +30,10 @@
 extern Frontend::WindowSDL* g_window;
 std::unique_ptr<Vulkan::Presenter> presenter;
 std::unique_ptr<AmdGpu::Liverpool> liverpool;
+
+extern "C" void bbgpu_light_log(void (*event)(int)) {
+    bb_light_event = event;
+}
 
 namespace Libraries::GnmDriver {
 
@@ -2326,6 +2331,7 @@ s32 PS4_SYSV_ABI sceGnmSubmitAndFlipCommandBuffersForWorkload(
             frame = flips_submitted.fetch_add(1, std::memory_order_relaxed) + 1;
         }
     }
+    if (bb_light_event && frame && buf_idx != 0xffffffffu) bb_light_event(1);
     if (max_ahead && frame > max_ahead) {
         // Bounded: a flip the GPU side never reaches must not hang the game.
         VideoOut::WaitEopFlipsReached(frame - max_ahead, 2000);
@@ -2364,6 +2370,7 @@ s32 PS4_SYSV_ABI sceGnmSubmitCommandBuffersForWorkload(u32 workload, u32 count,
     }
 
     std::scoped_lock lk{m_submit_lock};
+    if (bb_light_event) bb_light_event(0);
     WaitGpuIdle();
 
     return PerformSubmit(count, const_cast<const u32**>(dcb_gpu_addrs), dcb_sizes_in_bytes,
