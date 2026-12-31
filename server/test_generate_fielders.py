@@ -76,31 +76,41 @@ class Fielders(unittest.TestCase):
 
 
 class Button(unittest.TestCase):
-    def test_generate_fills_the_whole_squad_without_a_double(self):
-        with tempfile.TemporaryDirectory() as folder:
-            pool = natural() + [card(20, 'RF', 82, 'LF'), card(21, 'RF', 92, 'LF'), card(22, '1B', 85), card(23, '1B', 84)]
-            pool += [card(30 + i, 'C', 50) for i in range(4)] + [card(40 + i, 'SP', 70 + i) for i in range(6)]
-            pool += [card(50 + i, 'RP', 60 + i) for i in range(8)] + [card(60, 'CP', 61)]
-            for c in pool:
-                c.update(uuid=f"{c['item_id']:032x}", team_id=1, rarity='Gold', series='Live')
-            mocks = patch.multiple(
+    def generate(self, *extra):
+        pool = natural() + [card(30 + i, 'C', 50) for i in range(4)] + [card(40 + i, 'SP', 70 + i) for i in range(6)]
+        pool += [card(50 + i, 'RP', 60 + i) for i in range(8)] + [card(60, 'CP', 61), *extra]
+        for c in pool:
+            c.update(uuid=f"{c['item_id']:032x}", team_id=1, rarity='Gold', series='Live')
+        with tempfile.TemporaryDirectory() as folder, patch.multiple(
                 server, STATE_FILE=str(Path(folder, 'state.json')), cards=lambda state=None: pool, all_cards=lambda: pool,
                 playable_cards=lambda state=None: pool, unlock_all_cards_enabled=lambda: False, live_module=lambda: None,
                 player_art=lambda: {'override': {}}, player_fields=lambda c: {}, player_looks=lambda c: '',
-                player_ratings=lambda c: '', looks_fields=lambda: [])
-            with mocks:
-                try:
-                    team = dict(server._cpu_team(server.DD_TEAM_ID, 'ABC', 'City', 'Club'))
-                    server.save_state(dict(arena_team=team, bullpen_slots=1))
-                    _, answer = server.reply_body('arena_squad.generate_lineup', 'empty', json.dumps(dict(squad_type=0)))
-                    self.assertEqual(answer, 'squad saved')
-                    squad = server.load_state()['squad']
-                finally:
-                    server.progress_file.forget()
-        ids = server.squad_ids(squad)
-        self.assertEqual((len(ids), len(set(ids))), (26, 26))
-        self.assertLessEqual({20, 21}, {item for item, position in squad['lineup'] if position in (PLACES['LF'], PLACES['RF'])})
-        self.assertEqual(len(squad['bench']), 4)
+                player_ratings=lambda c: '', looks_fields=lambda: []):
+            try:
+                server.save_state(dict(arena_team=dict(server._cpu_team(server.DD_TEAM_ID, 'ABC', 'City', 'Club')), bullpen_slots=1))
+                _, answer = server.reply_body('arena_squad.generate_lineup', 'empty', json.dumps(dict(squad_type=0)))
+                self.assertEqual(answer, 'squad saved')
+                squad = server.load_state()['squad']
+            finally:
+                server.progress_file.forget()
+        self.assertEqual([len(squad[group]) for group in ('lineup', 'bench', 'starters', 'relief')], [9, 4, 5, 8])
+        names = {c['item_id']: c['name'] for c in pool}
+        self.assertEqual(len({names[item] for item in server.squad_ids(squad)}), 26)
+        return squad
+
+    def test_generate_fills_the_whole_squad_without_a_double(self):
+        squad = self.generate(card(20, 'RF', 82, 'LF'), card(21, 'RF', 92, 'LF'), card(22, '1B', 85), card(23, '1B', 84))
+        corners = {item for item, position in squad['lineup'] if position in (PLACES['LF'], PLACES['RF'])}
+        self.assertEqual(corners, {20, 21})
+        self.assertEqual(squad['starters'], [45, 44, 43, 42, 41])
+        self.assertEqual(squad['relief'][7], 60)
+
+    def test_nobody_bats_and_pitches_in_one_squad(self):
+        # Found by Show 24: a second position frees DH for a batter whose namesake was already in the bullpen.
+        squad = self.generate(card(20, 'CF', 92), card(21, 'CF', 89, 'LF'), card(22, 'C', 90),
+                              card(23, 'C', 85, name='Same Name'), card(24, 'RP', 80, name='Same Name'))
+        self.assertIn(23, [item for item, _ in squad['lineup']])
+        self.assertNotIn(24, squad['relief'])
 
 
 if __name__ == '__main__':

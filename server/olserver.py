@@ -5183,18 +5183,23 @@ def manage_squad(name, params):
         squad = default_squad(pool)
         fielders = best_fielders(pool)
         if fielders:
-            cards_by_id = {card['item_id']: card for card in pool}
-            names = {cards_by_id[item]['name'] for item in squad['starters'] + squad['relief']}
-            names.update(card['name'] for card, _ in fielders)
+            # The nine first, then pitchers and bench as in pick_squad: nobody twice, not as batter and pitcher either.
+            names = {card['name'] for card, _ in fielders}
+
+            def take(count, test):
+                chosen = []
+                for card in pool:
+                    if len(chosen) < count and test(card) and card['name'] not in names:
+                        names.add(card['name'])
+                        chosen.append(card)
+                return chosen
+
             squad['lineup'] = [[card['item_id'], position] for card, position in sorted(
                 fielders, key=lambda row: -(row[0].get('contact_right', 0) + row[0].get('power_right', 0)))]
-            squad['bench'] = []
-            for card in pool:
-                if len(squad['bench']) == 4:
-                    break
-                if card.get('is_hitter') and card['name'] not in names:
-                    names.add(card['name'])
-                    squad['bench'].append(card['item_id'])
+            for group, picked in (('starters', take(5, lambda card: card['display_position'] == 'SP')),
+                                  ('relief', bullpen_slots(take(8, lambda card: card['display_position'] in ('RP', 'CP')))),
+                                  ('bench', take(4, lambda card: card.get('is_hitter')))):
+                squad[group] = [card['item_id'] for card in picked]
         _dd_roster_ids(squad)
         return squad
 
