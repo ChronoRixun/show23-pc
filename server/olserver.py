@@ -4693,9 +4693,15 @@ def migrate_bullpens(state):
                 continue
             if legacy_bullpen(relief)[0] is relief[-1]:
                 continue
-            cp_first = relief[0]['display_position'] == 'CP' and relief[-1]['display_position'] == 'RP'
-            best_first = all(a['ovr'] >= b['ovr'] for a, b in zip(relief, relief[1:]))
-            if cp_first or best_first:
+            # Nobody has chosen a closer if the last slot still holds the starter squad's card there and its
+            # natural closer is still first, or if a best-first order (Generate) is intact. A better pitcher
+            # put last by the player breaks both, so his choice stays.
+            starter = state.get('disc_starter')
+            starter_order = (isinstance(starter, list) and len(starter) > 21
+                             and [relief[0]['uuid'], relief[-1]['uuid']] == [starter[14], starter[21]])
+            best_first = (all(a['ovr'] >= b['ovr'] for a, b in zip(relief, relief[1:]))
+                          and relief[-1]['ovr'] < relief[0]['ovr'])
+            if starter_order or best_first:
                 if 'draft' in record:
                     showdown_bullpen(record, relief)
                 else:

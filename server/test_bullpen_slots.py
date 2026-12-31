@@ -135,11 +135,11 @@ class BullpenSlots(unittest.TestCase):
         self.assertEqual(self.roles(saved)[19], (2, 0, 2))
 
     def test_ranked_legacy_pens_keep_all_roles(self):
-        for closer, tied, expected in ((22, False, 22), (None, False, 19), (None, True, 19)):
-            with self.subTest(closer=closer, tied=tied):
+        for closer, expected in ((22, 22), (None, 19)):
+            with self.subTest(closer=closer):
                 for card in self.cards[18:]:
                     card['display_position'] = 'CP' if card['item_id'] == closer else 'RP'
-                    card['ovr'] = 72 if tied else 90 - card['item_id']
+                    card['ovr'] = 90 - card['item_id']
                 # Beta.6 saved the ranked picks directly, before assigning roles.
                 pool = sorted(self.cards, key=lambda card: -card['ovr'])
                 relief = server.pick_squad(pool)[4]
@@ -150,6 +150,36 @@ class BullpenSlots(unittest.TestCase):
                 self.assertEqual(migrated['relief'][7], expected)
                 self.assertEqual(self.roles(migrated), before)
                 self.assertEqual(server.load_state()['squad'], migrated)
+
+    def test_equal_ratings_show_no_order_so_the_pen_stays(self):
+        for card in self.cards[18:]:
+            card['ovr'] = 72
+        server.save_state(dict(squad=self.old))
+        self.assertEqual(server.load_state()['squad'], self.old)
+
+    def test_a_closer_chosen_by_the_player_stays(self):
+        # The starter's old order was the natural closer, then seven relievers of nearly the same rating.
+        for card in self.cards[18:]:
+            card['ovr'] = 64
+        self.cards.append(dict(self.cards[25], item_id=27, roster_player_id=27, uuid=f'{27:032x}', name='Star', ovr=91))
+        starter = [card['uuid'] for card in self.cards[:26]]
+        starter = starter[:8] + starter[8:9] + starter[13:26] + starter[9:13]
+        cases = (
+            ('untouched', [19, 20, 21, 22, 23, 24, 25, 26], 19),
+            ('star in the middle, closer slot untouched', [19, 20, 27, 22, 23, 24, 25, 26], 19),
+            ('star moved into the closer slot', [19, 20, 26, 22, 23, 24, 25, 27], 27),
+            ('star instead of the last card', [19, 20, 21, 22, 23, 24, 25, 27], 27),
+            ('another starter card moved there', [19, 20, 21, 26, 23, 24, 25, 22], 22),
+        )
+        for name, relief, closer in cases:
+            with self.subTest(name):
+                self.path.unlink(missing_ok=True)
+                server.progress_file.forget()
+                saved = dict(self.old, relief=relief)
+                server.save_state(dict(squad=saved, disc_starter=starter))
+                loaded = server.load_state()['squad']
+                self.assertEqual(self.roles(loaded)[closer], (2, 0, 2 if closer == 19 else 1))
+                self.assertEqual(loaded == saved, closer != 19)
 
     def test_player_swap_breaks_ranked_pattern(self):
         self.cards[18]['display_position'] = 'RP'
