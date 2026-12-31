@@ -9991,7 +9991,7 @@ def weekly_reply(name, params):
             picture = weekly_challenge.picture_name(day)
             if picture not in art['names']:
                 picture = ''
-            answer = weekly_challenge.current(state, day, chosen, user, picture)
+            answer = weekly_challenge.current(state, day, chosen, picture)
         elif name == 'challenge.view_leaderboard':
             answer = weekly_challenge.board(state, day, user)
         else:

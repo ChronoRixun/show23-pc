@@ -20,6 +20,8 @@ import xml.etree.ElementTree as ET
 
 FIRST_MONDAY = datetime.date(2026, 12, 28)      # the week of the first matchup in the list
 KEPT_WEEKS = 60
+# During a round the game shows this row under the player's running score (0xafa617), so the name says what it is.
+BEST_NAME = 'Your best'
 STRIKES = 9
 NUMBERS = ('points', 'hits', 'pitches', 'longest_hit', 'strikes', 'high_momentum', 'streak', 'perfect_perfects',
            'perfect_streak', 'high_points', 'home_runs')
@@ -238,7 +240,7 @@ def ratings(batter, pitcher):
             (('OVR', batter.get('ovr')), ('CON', batter.get(f'contact_{side}')), ('POW', batter.get(f'power_{side}'))))
 
 
-def current(state, day, chosen, user, picture=''):
+def current(state, day, chosen, picture=''):
     """The answer to challenge.current. Without a picture the box stays dark, as it is without the attribute."""
     entry, batter, pitcher = chosen
     number = week_number(day)
@@ -271,7 +273,7 @@ def current(state, day, chosen, user, picture=''):
             is_current='Y', offset=0)
     top = element(challenge, 'leaderboard_top_ten')
     if week['best'] is not None and week['best']['points']:     # else the intro names a leader with 0 points
-        element(top, 'challenger', level=1, **own_row(user, week, rank=1, pitches=False))
+        element(top, 'challenger', level=1, **own_row(BEST_NAME, week, rank=1, pitches=False))
     return text_of(root)
 
 
@@ -282,7 +284,7 @@ def board(state, day, user):
     rows = element(root, 'leaderboard')
     element(root, 'leaderboard_columns')
     if week['best'] is not None:
-        element(rows, 'player', **own_row(user, week, rank=1))
+        element(rows, 'player', **own_row(BEST_NAME, week, rank=1))
         element(root, 'my_stats', **own_row(user, week, rank=1, pitches=False))
     else:
         element(root, 'my_stats')
@@ -315,7 +317,8 @@ def document(title, entry):
             f'One batter, one pitcher^n^You bat until you have {STRIKES} strikes. Three strikes are an out.',
             'Points^n^Hits score points. The Multiplier in the bar at the top is applied to them.',
             "This week's bonuses^n^" + '^n^'.join(f"{b['name']}: {b['text']} ({b['points']} points)" for b in entry['bonuses']),
-            'Tries^n^Play as often as you like. Only your best finished round of the week counts.',
+            'Tries^n^Play as often as you like. Only your best finished round of the week counts. '
+            'The leaderboard inside a round is brought up to date when you leave the challenge.',
             'Leaving a round^n^You can leave in the middle and go on later. That costs one strike.',
             'A new matchup every Monday^n^The leaderboard is your own: scores stay on this PC. There are no prizes.')
     elif title == 'Challenge of the Week Tips':

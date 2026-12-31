@@ -182,9 +182,10 @@ class WeeklyTests(unittest.TestCase):
         for name in ('challenge.view_leaderboard', 'leaderboard.view_challenge'):
             board = self.request(name)
             self.assertEqual(len(board.findall('leaderboard/player')), 1)
-            for row in (board.find('leaderboard/player'), board.find('my_stats')):
-                self.assertEqual([row.get(key) for key in ('username', 'points', 'rank', 'hits')],
-                                 ['Me & You', '500', '1', '2'])
+            listed = 'Your best' if name == 'challenge.view_leaderboard' else 'Me & You'     # the first is shown in a round
+            for row, who in ((board.find('leaderboard/player'), listed), (board.find('my_stats'), 'Me & You')):
+                self.assertEqual([row.get(key) for key in ('username', 'points', 'rank', 'hits')], [who, '500', '1', '2'])
+        self.assertEqual(self.current().find('leaderboard_top_ten/challenger').get('username'), 'Your best')
         self.assertEqual(board.find('leaderboard').get('total'), '1')
         self.assertEqual([col.get('name') for col in board.findall('leaderboard_columns/column')],
                          ['rank', 'points', 'hits'])
