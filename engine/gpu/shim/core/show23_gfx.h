@@ -101,6 +101,7 @@ inline constexpr u32 CacheTableFlag = 0x20000000u;
 inline constexpr u32 CacheXfbFlag = 0x10000000u;
 inline constexpr u32 CacheAtomicCasFlag = 0x08000000u;
 inline constexpr u32 CacheSkinningMorphFlag = 0x04000000u;
+inline constexpr u32 CacheSharedIndexFlag = 0x02000000u; // shared memory kept in a buffer, addressed by value
 inline constexpr u32 CacheFlagMask = 0xff000000u;
 
 } // namespace Show23Gfx

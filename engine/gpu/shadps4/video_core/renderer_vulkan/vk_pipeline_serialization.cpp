@@ -65,7 +65,13 @@ static u32 Show23GfxFlags(const Shader::Info& info) {
     return flags;
 }
 static u32 BinaryVersionFor(const Shader::Info& info) {
-    return BinaryVersionFor(info.pgm_hash) | Show23GfxFlags(info);
+    // Shared memory in a buffer was addressed by byte instead of by value until 2026-12-31. Only the
+    // shaders that use it (in Show 23 the cube probe e5a9a36c) are compiled again.
+    const bool shared = std::ranges::any_of(info.buffers, [](const auto& buffer) {
+        return buffer.buffer_type == Shader::BufferType::SharedMemory;
+    });
+    return BinaryVersionFor(info.pgm_hash) | Show23GfxFlags(info) |
+           (shared ? Show23Gfx::CacheSharedIndexFlag : 0u);
 }
 /// bbport (BilalReloaded): the cache name of a shader's SPIR-V. Shaders that gained multi-wave
 /// LDS barriers get a new name, so their binaries cached before the fix are not found and only
