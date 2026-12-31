@@ -1792,8 +1792,21 @@ def validate_authored_programs(programs, missions, invalid, moments=None, *, bro
             raise invalid(f'{label} must contain 1 to 255 stages')
         stage_ids, goal_ids = set(), set()
         points = 0
-        for stage in stages:
+        previous_tab = -1
+        for position, stage in enumerate(stages):
             stage_fields = {'id', 'name', 'goals'}
+            if isinstance(stage, dict) and 'tab' in stage:
+                stage_fields.add('tab')
+                tab = stage['tab']
+                if not parallel or type(tab) is not int or tab < 0 or tab not in (previous_tab, previous_tab + 1):
+                    raise invalid(f'{label} tab numbers require parallel goals and must be consecutive from 0')
+            else:
+                tab = position
+                if tab != previous_tab + 1:
+                    raise invalid(f'{label} specify tab on every group after sharing a tab')
+            if tab >= 6:
+                raise invalid(f'{label} exceeds the 6 program tabs. Group parallel goals with the same tab')
+            previous_tab = tab
             if moments is not None and isinstance(stage, dict) and 'moment_goal' in stage:
                 stage_fields.add('moment_goal')
             if (not content_record(stage, stage_fields) or not content_positive(stage['id'])
@@ -2070,6 +2083,12 @@ def authored_texture(key):
     return ''
 
 
+def authored_current_tab(program, current):
+    # Settlement still uses group indices and the past-the-end completion sentinel.
+    current = min(current, len(program['stages']) - 1)
+    return program['stages'][current].get('tab', current)
+
+
 def authored_program_fields(program, saved, missions):
     points, current = authored_program_status(program, saved, missions)
     tiers = program['tiers']
@@ -2084,7 +2103,7 @@ def authored_program_fields(program, saved, missions):
                   texture_name_bkg=authored_texture(program['texture_name_bkg']),
                   tickets_earned=points, total_program_tickets=total, max_program_tickets=total,
                   max_tickets=total, percent_complete=points * 100 // total, is_complete=int(points == total),
-                  current_stage=min(current, len(program['stages']) - 1),
+                  current_stage=authored_current_tab(program, current),
                   current_level=max(1, reached), next_level=next_level,
                   xp_to_next_level=tiers[next_level - 1]['threshold'] - points,
                   xp_earned=points, xp_earned_apao34n_=points, reward_unlocks_aaaa0aaa_yvx=reached,
@@ -2118,7 +2137,9 @@ def authored_program_goals(parent, program, saved, missions, current_stage, *, i
     mini_mode = 'Play vs. CPU or Mini Seasons'
     exchange_goals = [goal for stage in program['stages'] for goal in stage['goals']
                       if missions[goal['mission_id']]['evaluator'] == 'set_exchange']
+    previous_tab = -1
     for index, definition in enumerate(program['stages']):
+        tab = definition.get('tab', index)
         showdown_stage = all(missions[goal['mission_id']]['evaluator'] == 'showdown_final'
                              for goal in definition['goals'])
         mini_goals = {goal['mission_id'] for goal in definition['goals']
@@ -2127,8 +2148,10 @@ def authored_program_goals(parent, program, saved, missions, current_stage, *, i
                             for goal in definition['goals'])
         mode = 'Showdown' if showdown_stage else 'Mini Seasons' if voucher_stage else mini_mode if mini_goals else cpu_mode
         where = 'the modes listed on each goal' if 0 < len(mini_goals) < len(definition['goals']) else mode
-        stage = mini_node(stages, 'stage', stage=index,
-                          is_unlocked=int(program.get('parallel_goals') or index <= current_stage))
+        if tab != previous_tab:
+            stage = mini_node(stages, 'stage', stage=tab,
+                              is_unlocked=int(program.get('parallel_goals') or tab <= current_stage))
+            previous_tab = tab
         goals = mini_node(stage, 'goals', id=definition['id'], name=definition['name'],
                           description=f'Complete {definition["name"]} goals in {where}.',
                           type=2, is_group=1, is_complete=1, type_tab=0, tickets=0, mode_name=mode)
@@ -2164,10 +2187,12 @@ def authored_program_goals(parent, program, saved, missions, current_stage, *, i
                 goals.set('is_complete', '0')
         # The action checks stage == current_stage. Parallel program exchanges
         # are always on that stage's detail, with one canonical postgame row.
-        shown_exchanges = (exchange_goals if index == current_stage else []) if include_moments else [
+        shown_exchanges = (exchange_goals if tab == current_stage else []) if include_moments else [
             goal for goal in definition['goals'] if missions[goal['mission_id']]['evaluator'] == 'set_exchange']
         if shown_exchanges:
             add_set_exchange_goals(stage, program, saved, shown_exchanges, missions)
+            if include_moments:
+                exchange_goals = []
         if include_moments and 'moment_goal' in definition:
             link = definition['moment_goal']
             moment = active_title_content().moments[link['moment_id']]
@@ -4542,7 +4567,7 @@ def all_progress(params):
         points, current = authored_program_status(definition, saved, content.missions)
         row = mini_node(response, 'program', id=definition['id'], name=definition['name'],
                         tickets_earned=points, total_program_tickets=definition['total_points'])
-        authored_program_goals(row, definition, saved, content.missions, current)
+        authored_program_goals(row, definition, saved, content.missions, authored_current_tab(definition, current))
     return mini_xml(response)
 
 

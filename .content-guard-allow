@@ -22,7 +22,7 @@ MEDIA 154137efe55cb0f39a8f58fb715b0b5b585c240db08aa3a109a8816248e938ef engine/la
 IP 06c9044feda9acaa8a51c820c734cb77ac482a6947421138d5e638cae82773ce engine/tests/test_show23_shadnet.cpp # synthetic shadNet test endpoint
 IP 9fc10db624b5fa48f533ea0eeb3c118924730d9ff6e506621e14c1a3bd28c6d2 engine/tests/test_show23_versus.cpp # synthetic head-to-head test endpoint
 IP a9da239af6bf3233ed57c6138ce88ce2d4a3be2d6eea4e2d2f910a39262caf7a pvp-service/tests/test_relay.py # synthetic relay ACL test addresses
-GAME_TEXT ea6727d73338ed0720c807e76116c85e84b9a515b2cb71b11c2580b6fd0316dd server/content/CUSA35521/r20/programs.json # authored local-server program descriptions and interoperability identifiers
-GAME_TEXT db2c9d448df37b69c2ee763bcf0df0ffedb5689cc5d8f93cbf7ef6732033c19a server/content/CUSA35521/r25/programs.json # authored local-server program descriptions and interoperability identifiers
-GAME_TEXT db2c9d448df37b69c2ee763bcf0df0ffedb5689cc5d8f93cbf7ef6732033c19a server/content/CUSA35521/r26/programs.json # authored local-server program descriptions and interoperability identifiers
+GAME_TEXT 1d9d04bb48841bf6ec9ed6312348b97e7593d4770021c3d769eb012bf33f3a39 server/content/CUSA35521/r20/programs.json # authored local-server program descriptions and interoperability identifiers
+GAME_TEXT 5c8236db2f4a685cbf56bfc041117910577b2a8d86e8fa5cb1f83ae346b4ed05 server/content/CUSA35521/r25/programs.json # authored local-server program descriptions and interoperability identifiers
+GAME_TEXT 5c8236db2f4a685cbf56bfc041117910577b2a8d86e8fa5cb1f83ae346b4ed05 server/content/CUSA35521/r26/programs.json # authored local-server program descriptions and interoperability identifiers
 GAME_TEXT e880694094e3cd1b1807a0e09ab7ba55f7106b8e62042e804970b3fcdc552be5 server/content/CUSA35521/r7/programs.json # authored local-server program descriptions and interoperability identifiers
