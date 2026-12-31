@@ -5140,13 +5140,61 @@ def squad_menu(state, squad):
     return mini_xml(rows) + mini_xml(options)
 
 
+def best_fielders(pool):
+    """The nine with the highest ratings together, as (card, position), or None if a position stays empty.
+
+    A second position costs three points and loses ties (the rule of Show 21), and nobody plays where he can't."""
+    players = {}
+    for card in pool:
+        if not card.get('is_hitter'):
+            continue
+        others = {text.strip() for text in str(card.get('display_secondary_positions') or '').split(',')}
+        for position, text in SLOT_TEXT.items():
+            primary = card['display_position'] == text
+            if text != 'DH' and not primary and text not in others:
+                continue
+            # Equal in all: rather everybody in his main position, then rather the better player in the field than at DH.
+            value = card['ovr'] * 100000
+            if text != 'DH':
+                value += card['ovr'] + (1000 if primary else -300000)
+            places = players.setdefault(card['name'], {})
+            if position not in places or value > places[position][0]:
+                places[position] = value, card
+    # Nine places need no more than the nine best players of each.
+    needed = {name for position in SLOT_TEXT for name in sorted(
+        (name for name in players if position in players[name]), key=lambda name: -players[name][position][0])[:9]}
+    chosen = {0: (0, ())}
+    for name in (name for name in players if name in needed):
+        for filled, (total, nine) in list(chosen.items()):
+            for position, (value, card) in players[name].items():
+                mask = 1 << position
+                if not filled & mask and total + value > chosen.get(filled | mask, (-1,))[0]:
+                    chosen[filled | mask] = total + value, (*nine, (card, position))
+    return chosen.get(sum(1 << position for position in SLOT_TEXT), (0, None))[1]
+
+
 def manage_squad(name, params):
     """A rejected action returns the current lineup with success status. The page uses bail_screen."""
     state = load_state()
     roster = active_saved_squad(state) or default_squad(playable_cards(state))
 
     def best(pool):
-        squad = default_squad(sorted((c for c in pool if c['quantity'] > 0), key=lambda card: -card['ovr']))
+        pool = sorted((c for c in pool if c['quantity'] > 0), key=lambda card: -card['ovr'])
+        squad = default_squad(pool)
+        fielders = best_fielders(pool)
+        if fielders:
+            cards_by_id = {card['item_id']: card for card in pool}
+            names = {cards_by_id[item]['name'] for item in squad['starters'] + squad['relief']}
+            names.update(card['name'] for card, _ in fielders)
+            squad['lineup'] = [[card['item_id'], position] for card, position in sorted(
+                fielders, key=lambda row: -(row[0].get('contact_right', 0) + row[0].get('power_right', 0)))]
+            squad['bench'] = []
+            for card in pool:
+                if len(squad['bench']) == 4:
+                    break
+                if card.get('is_hitter') and card['name'] not in names:
+                    names.add(card['name'])
+                    squad['bench'].append(card['item_id'])
         _dd_roster_ids(squad)
         return squad
 
