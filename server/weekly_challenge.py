@@ -270,7 +270,7 @@ def current(state, day, chosen, user, picture=''):
     element(lists, 'item', start_date=first.strftime('%m/%d/%Y'), end_date=(first + datetime.timedelta(days=6)).strftime('%m/%d/%Y'),
             is_current='Y', offset=0)
     top = element(challenge, 'leaderboard_top_ten')
-    if week['best'] is not None:
+    if week['best'] is not None and week['best']['points']:     # else the intro names a leader with 0 points
         element(top, 'challenger', level=1, **own_row(user, week, rank=1, pitches=False))
     return text_of(root)
 
@@ -305,6 +305,29 @@ def page(state, day, user, account):
         row = own_row(user, week, rank=1)
         element(rows, 'player', player_id=account, platform='PS4', platform_id=account, platform_acct_id=account, **row)
         mine.attrib.update({name: str(value) for name, value in row.items()})      # the line under the list
+    return text_of(root)
+
+
+def document(title, entry):
+    """The answer to document.view_by_title in the category COTW: the two text pages of the challenge."""
+    if title == 'Challenge of the Week Rules and Policy':
+        heading, parts = 'Rules', (
+            f'One batter, one pitcher^n^You bat until you have {STRIKES} strikes. Three strikes are an out.',
+            'Points^n^Hits score points. The Multiplier in the bar at the top is applied to them.',
+            "This week's bonuses^n^" + '^n^'.join(f"{b['name']}: {b['text']} ({b['points']} points)" for b in entry['bonuses']),
+            'Tries^n^Play as often as you like. Only your best finished round of the week counts.',
+            'Leaving a round^n^You can leave in the middle and go on later. That costs one strike.',
+            'A new matchup every Monday^n^The leaderboard is your own: scores stay on this PC. There are no prizes.')
+    elif title == 'Challenge of the Week Tips':
+        heading, parts = 'Gameplay Tips', (
+            'Read the bonuses first^n^They are different every week, and one of them may fit the way you hit.',
+            'Wait for your pitch^n^Only strikes end the round. A pitch outside the zone costs you nothing if you let it go.',
+            'Build up the Multiplier^n^Every ball you let go raises it. An out sets it back to 1.',
+            'Show Hits^n^After a round, Show Hits draws every ball you hit in that round.')
+    else:
+        return None
+    root = ET.Element('response')
+    element(root, 'document', title=heading).text = '^n^^n^'.join(parts)
     return text_of(root)
 
 

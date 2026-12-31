@@ -150,6 +150,28 @@ class WeeklyTests(unittest.TestCase):
             self.post(upload(9, 14, 250, True))
         self.assertEqual(self.current().find('leaderboard_top_ten/challenger').get('points'), '250')
 
+    def test_text_pages(self):
+        for title, words in (('Rules and Policy', ('9 strikes', 'every Monday')), ('Tips', ('Multiplier', 'Show Hits'))):
+            body, kind = server.reply_body('document.view_by_title', 'empty', json.dumps(
+                dict(document_category='COTW', title='Challenge of the Week ' + title)))
+            page = ET.fromstring(body).find('response/document')
+            self.assertEqual(kind, 'weekly challenge: text page')
+            self.assertTrue(page.get('title'))
+            for word in words:
+                self.assertIn(word, page.text)
+            if title != 'Tips':
+                for parlay in self.current().iter('parlay'):
+                    self.assertIn(f"{parlay.get('name')}: {parlay.get('description')} ({parlay.get('points')} points)", page.text)
+        for other in ('{"document_category":"COTW","title":"x"}', '{"document_category":"OTHER","title":"y"}', '[]', '{'):
+            self.assertIsNone(ET.fromstring(server.reply_body('document.view_by_title', 'empty', other)[0]).find('.//document'))
+
+    def test_no_leader_with_zero_points(self):
+        self.post(upload(), upload(9, 17, 0, True))
+        self.assertIsNone(self.current().find('leaderboard_top_ten/challenger'))
+        self.assertEqual(self.request('challenge.view_leaderboard').find('leaderboard/player').get('attempts'), '1')
+        self.post(upload(), upload(9, 20, 700, True, hits=1))
+        self.assertEqual(self.current().find('leaderboard_top_ten/challenger').get('points'), '700')
+
     def test_both_boards(self):
         for name in ('challenge.view_leaderboard', 'leaderboard.view_challenge'):
             empty = self.request(name)

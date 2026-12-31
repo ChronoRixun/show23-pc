@@ -9891,6 +9891,11 @@ WEEKLY_CONTENT = MISSION_CONTENT_DIR.parent / 'weekly' / 'challenges.json'
 WEEKLY_NAMES = ('challenge.current', 'challenge.post_stats', 'challenge.view_leaderboard', 'leaderboard.view_challenge')
 
 
+def weekly_document(name, params):
+    query = params_of(params) if name == 'document.view_by_title' else None
+    return query.get('title') if isinstance(query, dict) and query.get('document_category') == 'COTW' else None
+
+
 def weekly_today():
     return datetime.date.today()
 
@@ -9967,6 +9972,9 @@ def weekly_reply(name, params):
         art = active_weekly_art(day)
         if art.get('unavailable'):
             return EMPTY_XML, 'weekly challenge: unavailable'
+        if name == 'document.view_by_title':
+            answer = weekly_challenge.document(weekly_document(name, params), chosen[0])
+            return (envelope(answer), 'weekly challenge: text page') if answer else (EMPTY_XML, 'weekly challenge: no such page')
         state = load_state(migrate_team=False)
         if name == 'challenge.post_stats':
             what = weekly_challenge.take_upload(state, day, chosen[1]['roster_player_id'],
@@ -14719,7 +14727,7 @@ def reply_body(name, mode, params='', game_data=None):
     live = live_module()
     if live is not None:
         return live.reply_body(name, mode, params, game_data)
-    if name in WEEKLY_NAMES:
+    if name in WEEKLY_NAMES or weekly_document(name, params) is not None:
         return weekly_reply(name, params)
     if name == 'mlb_game.create' and game_data is not None:
         try:
