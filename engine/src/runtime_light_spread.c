@@ -3,6 +3,7 @@
  * even when the stage number stays the same. DrawSync can be skipped. */
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_light_spread.h"
+#include <inttypes.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -211,16 +212,18 @@ void light_spread_event(int flip) {
                s.first && s.last>=s.first ? (s.last-s.first)*1000 : 0,ms,s.shown,s.spare,s.asked);
 }
 
-/* Entire functions through alignment padding. Compare before any code edits. */
+/* Hash whole functions including padding at the install point. link_modules.py
+ * already changed FS loads to GS in boot-linked.bin. Windows adjusts the
+ * displacement later, in patch_tcb_loads. Do not accept the raw ELF form. */
 static const struct { uint32_t at, size; uint64_t hash; } known[]={
-    {0x1250b00,0x1290,0x4939dcb4ec48a6b8ULL}, {ASK,0x110,0x535349d94506a57aULL},
-    {0x146d590,0x190,0x7650295e6c2acd31ULL}, {0x1484ca0,0xd130,0x061fb6aebb7aec7fULL},
-    {SUBMIT,0x15e0,0xeb94a21fa41504d1ULL}, {WAIT,0x280,0x60b147cca93788a3ULL},
+    {0x1250b00,0x1290,0xf860fd4e654a80caULL}, {ASK,0x110,0x535349d94506a57aULL},
+    {0x146d590,0x190,0x7650295e6c2acd31ULL}, {0x1484ca0,0xd130,0x0b25b96ba62f7b24ULL},
+    {SUBMIT,0x15e0,0x3da23f7973251e36ULL}, {WAIT,0x280,0x49b257fe505dc3a2ULL},
     {0xf7e240,0x670,0xd41f6038ab5e9734ULL},
     {0x1244b60,0x30,0x5ff1bfc83f9a4619ULL}, {0x1244b90,0x30,0x323928efa4761cd3ULL},
     {0x1244bc0,0x30,0x80506b4f9d60a88cULL}, {0x1244bf0,0x30,0x2d05fdc32c11321fULL},
-    {0x126a5d0,0x6b0,0x9a787612aff6c45fULL}, {0x1244c20,0x30,0x5cd67f5cf768d8baULL},
-    {SET_MODE,0x180,0x0cfd5a99d0d5f40eULL},
+    {0x126a5d0,0x6b0,0x0568b7fe9a14a36cULL}, {0x1244c20,0x30,0x5cd67f5cf768d8baULL},
+    {SET_MODE,0x180,0x590e6f9a1340b811ULL},
 };
 static uint64_t hash(const unsigned char *p, size_t n) {
     uint64_t h=0xcbf29ce484222325ULL;
@@ -246,11 +249,17 @@ int light_spread_install(unsigned char *image, uint64_t size, const char *serial
         puts("Light23 OFF, expected Show 23 01.00");
         return 0;
     }
+    int mismatch=0;
     for (size_t i=0;i<sizeof(known)/sizeof(*known);++i) {
-        if (hash(image+known[i].at,known[i].size)!=known[i].hash) {
-            printf("Light23 OFF, unexpected function at 0x%x\n",known[i].at);
-            return 0;
-        }
+        const uint64_t found=hash(image+known[i].at,known[i].size);
+        if (found==known[i].hash) continue;
+        printf("%s 0x%x expected %016" PRIx64 " found %016" PRIx64,
+               mismatch ? "," : "Light23 OFF, unexpected function",known[i].at,known[i].hash,found);
+        mismatch=1;
+    }
+    if (mismatch) {
+        putchar('\n');
+        return 0;
     }
     base=image;
     spread=enabled;

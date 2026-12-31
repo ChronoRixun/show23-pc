@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* CLANG64: clang -std=c11 -O2 -Wall -Wextra -Werror -pthread tests/test_light_spread.c -o out/light-test.exe
- * Run with the prepared Show 23 01.00 eboot.elf. Read only the code segment
- * into private memory. No game startup, files or services. */
+ * Run with Show 23 01.00 boot-linked.bin. Use private copies of the linked
+ * image. No game startup or services. */
 #include "../src/runtime_light_spread.c"
 #include <windows.h>
 #include <assert.h>
 
-enum { IMAGE_SIZE = CLOCK+4, TEXT = 0x228eac4, MANAGER_SIZE = 0x19d0 };
+enum { MANAGER_SIZE = 0x19d0 };
+static size_t image_size;
 static unsigned char *image, *original, manager[MANAGER_SIZE];
 static void put(unsigned char *p, uint32_t x) { memcpy(p,&x,4); }
 static void hour(unsigned char *p, float x) { memcpy(p,&x,4); }
@@ -160,7 +161,7 @@ static void check_spread(void) {
     puts("PASS batter boundaries and stock bypasses");
 }
 static int install(void) {
-    return light_spread_install(image,IMAGE_SIZE,"CUSA35521","01.00",saved,in_match);
+    return light_spread_install(image,image_size,"CUSA35521","01.00",saved,in_match);
 }
 static void check_log(void) {
     Request request=(Request)target(BATTER);
@@ -205,37 +206,65 @@ int main(int argc, char **argv) {
     setvbuf(stdout,NULL,_IONBF,0);
     assert(argc==2 || argc==3);
     FILE *f=fopen(argv[1],"rb");
-    image=VirtualAlloc(NULL,IMAGE_SIZE,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE);
-    original=VirtualAlloc(NULL,IMAGE_SIZE,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE);
-    assert(f && image && original && !fseek(f,0x4000,SEEK_SET));
-    assert(fread(original,1,TEXT,f)==TEXT);
+    /* BBPROBE5 ends in the relocation array and the prepared image.
+     * No resolver address can matter to a hash unless its write overlaps. */
+    uint64_t header[7];
+    assert(f && fread(header,1,sizeof(header),f)==sizeof(header) && !memcmp(header,"BBPROBE5",8));
+    image_size=header[1];
+    const uint64_t count=header[4];
+    assert(image_size>=CLOCK+4 && image_size<=512*1024*1024 && count<=1000000);
+    assert(!fseek(f,-(long)(image_size+count*32),SEEK_END));
+    for (uint64_t i=0;i<count;++i) {
+        uint64_t reloc[4];
+        assert(fread(reloc,1,sizeof(reloc),f)==sizeof(reloc) && reloc[0]<=image_size-8);
+        for (size_t j=0;j<sizeof(known)/sizeof(*known);++j)
+            assert(reloc[0]+8<=known[j].at || reloc[0]>=known[j].at+known[j].size);
+    }
+    image=VirtualAlloc(NULL,image_size,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE);
+    original=VirtualAlloc(NULL,image_size,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE);
+    assert(image && original && fread(original,1,image_size,f)==image_size && fgetc(f)==EOF);
     fclose(f);
-    memcpy(image,original,IMAGE_SIZE);
+    memcpy(image,original,image_size);
     assert(!_putenv_s("BB_LIGHT_SPREAD",""));
     assert(!_putenv_s("BB_LIGHT_SPREAD_LOG",""));
-    assert(!install() && !memcmp(image,original,IMAGE_SIZE));
+    assert(!install() && !memcmp(image,original,image_size));
     assert(!_putenv_s("BB_LIGHT_SPREAD","yes"));
-    assert(!install() && !memcmp(image,original,IMAGE_SIZE));
+    assert(!install() && !memcmp(image,original,image_size));
     saved=1;
     assert(!_putenv_s("BB_LIGHT_SPREAD","0"));
-    assert(!install() && !memcmp(image,original,IMAGE_SIZE));
+    assert(!install() && !memcmp(image,original,image_size));
     assert(!_putenv_s("BB_LIGHT_SPREAD",""));
     assert(!_putenv_s("BB_LIGHT_SPREAD_LOG","1"));
-    assert(!light_spread_install(image,IMAGE_SIZE,"CUSA35521","01.21",saved,in_match));
-    assert(!light_spread_install(image,TEXT,"CUSA35521","01.00",saved,in_match));
+    assert(!light_spread_install(image,image_size,"CUSA35521","01.21",saved,in_match));
+    assert(!light_spread_install(image,CLOCK,"CUSA35521","01.00",saved,in_match));
     for (size_t i=0;i<sizeof(known)/sizeof(*known);++i) {
         const unsigned last=known[i].at+known[i].size-1;
         image[last]^=1;
         assert(!install());
         image[last]^=1;
-        assert(!memcmp(image,original,IMAGE_SIZE));
+        assert(!memcmp(image,original,image_size));
     }
+    /* Regression: accept the real GS loads, reject the pre-link FS form.
+     * Change all six affected functions together to exercise the full diagnostic. */
+    if (install()!=1) {
+        fputs("FAIL prepared boot-linked.bin rejected before game startup\n",stderr);
+        return 4;
+    }
+    const unsigned loads[]={0x1251424,0x12514c7,0x1484e1b,0x706957,0x7051ea,0x126a723,0x144fdbf};
+    memcpy(image,original,image_size);
+    for (size_t i=0;i<sizeof(loads)/sizeof(*loads);++i) {
+        assert(image[loads[i]]==0x65);
+        image[loads[i]]=0x64;
+    }
+    assert(!install());
+    for (size_t i=0;i<sizeof(loads)/sizeof(*loads);++i) image[loads[i]]=0x65;
+    assert(!memcmp(image,original,image_size));
     saved=0;
     assert(install()==1);
     assert(!memcmp(image+PLAY,original+PLAY,AFTER-PLAY));
     check_log();
     puts("PASS lighting log");
-    memcpy(image,original,IMAGE_SIZE);
+    memcpy(image,original,image_size);
     saved=0;
     assert(!_putenv_s("BB_LIGHT_SPREAD","1"));
     assert(!_putenv_s("BB_LIGHT_SPREAD_LOG","1"));
@@ -247,7 +276,7 @@ int main(int argc, char **argv) {
     light_spread_event(1);
     puts("PASS lighting log with spread");
     assert(!_putenv_s("BB_LIGHT_SPREAD",""));
-    memcpy(image,original,IMAGE_SIZE);
+    memcpy(image,original,image_size);
     assert(!_putenv_s("BB_LIGHT_SPREAD_LOG","0"));
     saved=1;
     if (argc==3) {
