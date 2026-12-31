@@ -159,7 +159,9 @@ inline void Note(u64 shader_hash, u64 address, u64 size) {
         std::move_backward(pos, last, last + 1);
         *pos = {address, match, next_age++, Logging() ? std::make_shared<Kinds>() : nullptr};
         ++last;
-        if (Logging()) {
+        static unsigned found = 0; // a place forgotten and found again every frame must not fill the log
+        if (Logging() && found < 24) {
+            ++found;
             std::printf("Light constants (%s): %u bytes at 0x%llx, +0x%02x in the 64-byte block\n",
                         match->name, match->bytes, static_cast<unsigned long long>(address),
                         u32(address % BlockBytes));
