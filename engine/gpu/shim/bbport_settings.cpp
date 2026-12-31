@@ -29,7 +29,6 @@ constexpr struct {
 int saved_upscaler = UpscalerFsr3;
 bool upscaler_override = false;
 bool fsr4_guard_applied = false;
-bool light_spread = false;
 std::atomic<bool> fsr4_guard_warning{false};
 std::atomic<bool> fsr4_guard_notice{false};
 
@@ -151,8 +150,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.debug_view = std::clamp(i, 0, DebugViewCount - 1);
     } else if (key == "show_fps") {
         v.show_fps = i != 0;
-    } else if (key == "light_spread") {
-        light_spread = value == "1";
+    } else if (key == "light_spread" && (value == "0" || value == "1")) {
+        v.light_spread = value == "1";
     } else if (key == "fsr4_guard_applied") {
         fsr4_guard_applied = i != 0;
     } else if (key == "fsr4_auto_exposure") {
@@ -194,12 +193,12 @@ Values& Get() {
 }
 
 extern "C" int bbgpu_light_spread(void) {
-    return light_spread;
+    return Get().light_spread;
 }
 
 void Load() {
-    light_spread = false;
     auto& v = Get();
+    v.light_spread = true;
     v.upscaler = UpscalerFsr3;
     v.present_mode = PresentAuto;
     upscaler_override = false;
@@ -247,6 +246,7 @@ void Load() {
     v.startup_preset = v.preset;
     v.startup_upscaler = v.upscaler;
     v.startup_object_motion = v.object_motion;
+    v.startup_light_spread = v.light_spread;
     for (int e = 0; e < EffectCount; ++e) {
         v.startup_effects[e] = v.effects[e];
     }
@@ -400,8 +400,8 @@ void Save() {
                  OutputWidths[v.output_res], OutputHeights[v.output_res]);
     std::fprintf(file, "frame_gen=%s\nframe_gen_multiplier=%d\n", FrameGenName(v.frame_gen),
                  v.frame_gen_multiplier.load());
-    if (light_spread) {
-        std::fputs("light_spread=1\n", file);
+    if (!v.light_spread) {
+        std::fputs("light_spread=0\n", file);
     }
     if (fsr4_guard_applied) {
         std::fputs("fsr4_guard_applied=1\n", file);

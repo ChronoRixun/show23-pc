@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "bbport_settings.h"
+#include "../gpu/bbgpu.h"
 
 #include <cassert>
 #include <cstdio>
@@ -9,6 +10,9 @@
 #include <string_view>
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    _set_error_mode(_OUT_TO_STDERR);
+#endif
     if (argc != 2) {
         std::fprintf(stderr, "usage: present-mode-test <scratch ini path>\n");
         return 2;
@@ -25,6 +29,42 @@ int main(int argc, char** argv) {
     int checks = 0;
 #define CHECK(condition) do { assert(condition); ++checks; } while (false)
     auto& settings = Get();
+    std::remove(path);
+    Load();
+    if (!bbgpu_light_spread()) {
+        std::fputs("Missing light_spread should enable stadium lighting\n", stderr);
+        return 3;
+    }
+    auto light_key = [&] {
+        std::ifstream file{path};
+        CHECK(file.good());
+        for (std::string line; std::getline(file, line);) {
+            if (line.starts_with("light_spread=")) return line;
+        }
+        return std::string{};
+    };
+    std::ofstream{path} << "show_fps=1\r\npresent_mode=fifo\r\n";
+    Load();
+    CHECK(bbgpu_light_spread() && settings.startup_light_spread);
+    Save();
+    CHECK(light_key().empty());
+    settings.light_spread = false;
+    Save();
+    CHECK(settings.startup_light_spread && light_key() == "light_spread=0");
+    Load();
+    CHECK(!bbgpu_light_spread() && !settings.startup_light_spread);
+    Save();
+    CHECK(light_key() == "light_spread=0");
+    settings.light_spread = true;
+    Save();
+    CHECK(!settings.startup_light_spread && light_key().empty());
+    Load();
+    CHECK(bbgpu_light_spread() && settings.startup_light_spread);
+    std::ofstream{path} << "light_spread=1\n";
+    Load();
+    CHECK(bbgpu_light_spread());
+    std::remove(path);
+
     auto round_trip = [&](PresentMode value, const char* key) {
         const auto startup = settings.startup_present_mode;
         settings.present_mode = value;
