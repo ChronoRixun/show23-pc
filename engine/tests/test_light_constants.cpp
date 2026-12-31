@@ -113,14 +113,14 @@ int main() {
     CHECK(!Logging() || places[1].told->size() == 7);
     Note(Titles[1].shader, 0x1000, Bytes);
     CHECK(!Logging() || places[2].told->size() == 7);
-    Note(0x12340000, 0x1000, 1);
+    Note(0x12340000, 0x0fff, 2);
     for (u64 i = 0; i < 20; ++i) Note(Titles[1].shader, 0x9000000000 - i * 0x1000, Bytes);
     CHECK(num_places == places.size());
     CHECK(places.front().address == 0x9000000000 - 19 * 0x1000);
     CHECK(places.back().address == 0x9000000000 - 12 * 0x1000);
     for (u32 i = 0; i < 10; ++i) {
         Note(Titles[1].shader, 0x1000, Bytes);
-        Note(0x12340000 + i, 0x1000, 1);
+        Note(0x12340000 + i, 0x0fff, 2);
     }
     CHECK(num_places == places.size() - 1);
     for (const auto& a : Titles) for (const auto& b : Titles) CHECK(&a == &b || a.shader != b.shader);

@@ -153,6 +153,18 @@ void Reuse(const Title& title, bool off) {
     }
     Note(title.shader, base, title.bytes);
     Check(num_places == 1, "light shader can reclaim the place");
+    // Show 23's real order (trace of 2026-11-22, PC B's ten loads of 2026-12-31): other shaders write the
+    // same constants right after the light shader, then the game changes slot 5.
+    for (const u32 other : {0xe7537687u, 0xf20b11ccu, 0xb974d7f3u}) {
+        Note(other, base, title.bytes);
+        Check(num_places == 1, "a shader that fills the same constants keeps the place");
+    }
+    Note(0x6ac606b3, base + 5 * 16, 16);
+    Check(num_places == 1, "a shader that fills one slot keeps the place");
+    guest = before;
+    guest[at + 5 * 16] = 1;
+    Apply(before, at, at + title.bytes, title, off ? std::initializer_list<size_t>{}
+                                                   : std::initializer_list<size_t>{at});
     Note(0x12345678, base - 1, 2);
     Check(num_places == 0, "overlap from below forgets the place");
 }

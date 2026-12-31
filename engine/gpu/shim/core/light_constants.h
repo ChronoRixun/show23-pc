@@ -97,10 +97,12 @@ inline void Note(u64 shader_hash, u64 address, u64 size) {
         return;
     }
     const Title* match = nullptr;
+    bool light_shader = false;
     for (const auto& title : Titles) {
         if (title.shader != u32(shader_hash)) {
             continue;
         }
+        light_shader = true;
         if (size == title.bytes) {
             match = &title;
         } else if (Logging()) {
@@ -131,13 +133,23 @@ inline void Note(u64 shader_hash, u64 address, u64 size) {
     if (first != end && first->address == address && first->title == match) {
         return;
     }
+    // Other shaders fill slots of these constants too and bind the same buffer or a part of it (Show 23:
+    // e7537687, f20b11cc and b974d7f3 all 224 bytes, 6ac606b3 16 of them). Only a write that goes beyond
+    // the buffer means that the memory now holds something else. Until 2026-12-31 every such write made
+    // the place forgotten, and the light was lost as before, without a line.
+    if (first != end && !light_shader && address >= first->address &&
+        address + size <= first->address + first->title->bytes) {
+        return;
+    }
 
     std::scoped_lock lock{places_mutex};
     auto last = std::remove_if(first, end, overlaps);
     if (!match && last != end && Logging()) {
         static std::set<u32> writers;
         if (writers.size() < 8 && writers.insert(u32(shader_hash)).second) {
-            std::printf("Light constants: shader %08x overwrote a place, forgotten\n", u32(shader_hash));
+            std::printf("Light constants: shader %08x wrote %llu bytes at 0x%llx, beyond the light buffer; "
+                        "place forgotten\n", u32(shader_hash), static_cast<unsigned long long>(size),
+                        static_cast<unsigned long long>(address));
         }
     }
     if (match && last == places.end()) {
