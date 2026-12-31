@@ -102,12 +102,27 @@ int main() {
     const auto merge = [&](u64 address, const std::vector<u8>& data) {
         Merged(address, before.data(), data.data(), Bytes, ignore, ignore);
     };
-    merge(0x8036751820, now);
+    for (int i = 0; i < 1000; ++i) merge(0x8036751820, now);
+    CHECK(!Logging() || places[1].told->size() == 1);
     merge(0x8036751820, before);
     merge(0x803674bc10, now);
     merge(0x8036759000, now);    // somewhere else: no line
-    for (u64 i = 0; i < 20; ++i) Note(Titles[1].shader, 0x9000000000 + i * 0x1000, Bytes);
+    for (u32 i = 0; i < 8; ++i) Log(places[1], {0x7fff, 1u << i, 0});
+    CHECK(!Logging() || places[1].told->size() == 6);
+    for (int i = 0; i < 2; ++i) Log(places[1], {0x7fff, Slots({5}), Slots({4})});
+    CHECK(!Logging() || places[1].told->size() == 7);
+    Note(Titles[1].shader, 0x1000, Bytes);
+    CHECK(!Logging() || places[2].told->size() == 7);
+    Note(0x12340000, 0x1000, 1);
+    for (u64 i = 0; i < 20; ++i) Note(Titles[1].shader, 0x9000000000 - i * 0x1000, Bytes);
     CHECK(num_places == places.size());
+    CHECK(places.front().address == 0x9000000000 - 19 * 0x1000);
+    CHECK(places.back().address == 0x9000000000 - 12 * 0x1000);
+    for (u32 i = 0; i < 10; ++i) {
+        Note(Titles[1].shader, 0x1000, Bytes);
+        Note(0x12340000 + i, 0x1000, 1);
+    }
+    CHECK(num_places == places.size() - 1);
     for (const auto& a : Titles) for (const auto& b : Titles) CHECK(&a == &b || a.shader != b.shader);
 
     std::printf("Light constants: %u of %u checks passed\n", checks - failed, checks);

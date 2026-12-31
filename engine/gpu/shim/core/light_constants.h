@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <string>
@@ -53,9 +54,14 @@ inline constexpr Title Titles[] = {
 
 inline constexpr u64 SlotBytes = 16, BlockBytes = 64;
 
+using Kinds = std::set<std::array<u32, 4>>;
+
 struct Place {
     u64 address{};
     const Title* title{};
+    u64 age{};
+    // Snapshots share the history of this lifetime, even when the table moves the place.
+    std::shared_ptr<Kinds> told;
 };
 
 inline std::array<Place, 8> places;
@@ -128,15 +134,30 @@ inline void Note(u64 shader_hash, u64 address, u64 size) {
 
     std::scoped_lock lock{places_mutex};
     auto last = std::remove_if(first, end, overlaps);
-    if (match && last == places.end() && Logging()) {
-        std::printf("Light constants (%s): PLACE TABLE FULL, SLOT MERGE OFF AT 0x%llx\n",
-                    match->name, static_cast<unsigned long long>(address));
+    if (!match && last != end && Logging()) {
+        static std::set<u32> writers;
+        if (writers.size() < 8 && writers.insert(u32(shader_hash)).second) {
+            std::printf("Light constants: shader %08x overwrote a place, forgotten\n", u32(shader_hash));
+        }
     }
-    if (match && last != places.end()) {
+    if (match && last == places.end()) {
+        const auto oldest = std::min_element(places.begin(), last,
+                                             [](const Place& a, const Place& b) { return a.age < b.age; });
+        static unsigned reports = 0;
+        if (Logging() && reports < 4) {
+            ++reports;
+            std::printf("Light constants: PLACE TABLE FULL, replacing oldest at 0x%llx\n",
+                        static_cast<unsigned long long>(oldest->address));
+        }
+        std::move(oldest + 1, last, oldest);
+        --last;
+    }
+    if (match) {
+        static u64 next_age = 0;
         const auto pos = std::lower_bound(places.begin(), last, address,
                                           [](const Place& p, u64 at) { return p.address < at; });
         std::move_backward(pos, last, last + 1);
-        *pos = {address, match};
+        *pos = {address, match, next_age++, Logging() ? std::make_shared<Kinds>() : nullptr};
         ++last;
         if (Logging()) {
             std::printf("Light constants (%s): %u bytes at 0x%llx, +0x%02x in the 64-byte block\n",
@@ -197,6 +218,11 @@ inline std::string List(u32 mask) {
 
 inline void Log(const Place& place, const Result& r) {
     const u32 kept = place.title->slots & r.seen & ~r.changed & ~r.lost;
+    // The buffer cache serializes merges. Losses can exceed the six ordinary entries.
+    if (!place.told || (!r.lost && place.told->size() >= 6) ||
+        !place.told->insert({r.seen, r.changed, r.lost, kept}).second) {
+        return;
+    }
     std::printf("Light merge (%s): 0x%llx, +0x%02x: slots %s changed by the game; GPU kept slots %s; %s%s\n",
                 place.title->name, static_cast<unsigned long long>(place.address),
                 u32(place.address % BlockBytes), List(r.changed).c_str(), List(kept).c_str(),
