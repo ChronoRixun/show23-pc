@@ -13,6 +13,7 @@
 typedef uint64_t (SYSV *Request)(unsigned char *, uint32_t);
 typedef uint64_t (SYSV *Command)(uint32_t);
 enum {
+    PLAY = 0x126a7cd, AFTER = 0x126a7fa, UPDATE_CLOCK = 0xf7e240, SELECT_LIGHT = 0x146d590,
     BATTER = 0x12514a4, ASK = 0x146d480, KICK = 0x14859e0, SUBMIT = 0x7068f0,
     BEGIN = 0x14853d9, SET_MODE = 0x144fda0,
     SYNC = 0x1485a21, WAIT = 0x7051c0, MANAGER = 0x2d54b38, CLOCK = 0x2f87320,
@@ -50,10 +51,92 @@ static void snapshot(Sample *s, const unsigned char *m) {
     s->part=word(m+PART);
 }
 
+/* Only the game-state calls own this record. A renderer swap, another hour,
+ * another park or a reload invalidates it. No pointer in the record is followed. */
+static int spread, logging;
+static int (*online)(void);
+static struct {
+    unsigned char *manager;
+    uintptr_t owner;
+    uint32_t park, shown;
+    float target;
+} pass;
+static uintptr_t owner_of(const unsigned char *m) {
+    uintptr_t p;
+    memcpy(&p,m+8,sizeof(p));
+    return p;
+}
+static int normal(const unsigned char *m) {
+    return online && !online() && word(m+0x288) && !m[0x1531] && !fixed(m);
+}
+static int recent(float now, float then) {
+    return now<24 && then>=0 && then<=now && now-then<=0.25f;
+}
+static int ours(unsigned char *m, float now) {
+    const uint32_t shown=word(m+SHOWN);
+    return pass.manager==m && pass.owner==owner_of(m) && pass.park==word(m+PARK) &&
+           pass.shown==shown && pass.target==real(m+HOURS+4*(1-shown)) &&
+           recent(now,pass.target);
+}
+static void store32(unsigned char *p, uint32_t value) { memcpy(p,&value,4); }
+/* Exactly the four writes after the game's two hour comparisons. Leave
+ * the substep alone, as the renderer resets it when stage zero starts. */
+static void start_slow(unsigned char *m, float now, int remember) {
+    const uint32_t shown=word(m+SHOWN), offset=4*(1-shown);
+    memcpy(m+HOURS+offset,&now,4);
+    store32(m+0x604+offset,word(m+0x600));
+    store32(m+STAGE,0);
+    store32(m+FLAGS,0xec01);
+    pass.manager=remember ? m : NULL;
+    pass.owner=owner_of(m);
+    pass.park=word(m+PARK);
+    pass.shown=shown;
+    pass.target=now;
+}
+static void SYSV end_play(unsigned char *m, float now) {
+    const uint32_t flags=word(m+FLAGS);
+    const int eligible=normal(m);
+    if (eligible && (flags==READY || flags==0xec01 || flags==0xec05) && ours(m,now)) return;
+    start_slow(m,now,eligible);
+}
+
+typedef uint64_t (SYSV *Start)(unsigned char *, uint32_t, float, float);
+static uint64_t request_light(unsigned char *m, uint32_t force) {
+    const Request original=(Request)(base+ASK);
+    if (!spread) return original(m,force);
+    const uint32_t flags=word(m+FLAGS);
+    if (force || !m[0xa4d] || !normal(m) ||
+        (flags && flags!=READY && flags!=0xec01 && flags!=0xec05)) {
+        pass.manager=NULL;
+        return original(m,force);
+    }
+    /* Same clock update and request acknowledgement as 0x146d480.
+     * Use the game's own selector for a swap or a synchronous fallback,
+     * so the related buffers and both generation counters stay in sync. */
+    ((Command)(base+UPDATE_CLOCK))(1);
+    m[0xa4d]=0;
+    const float now=real(base+CLOCK)/3600.f, second=real(m+0x600);
+    const uint32_t i=word(m+SHOWN);
+    const float shown=real(m+HOURS+i*4), spare=real(m+HOURS+(1-i)*4);
+    const Start select_light=(Start)(base+SELECT_LIGHT);
+    if ((flags && (!ours(m,now) || spare<shown)) ||
+        !recent(now,flags==READY ? spare : shown) || !(shown>=0 && shown<=now)) {
+        pass.manager=NULL;
+        return select_light(m,0,now,second);
+    }
+    if (flags&RUNNING) return 0;
+    pass.manager=NULL;
+    if (flags==READY) select_light(m,0,spare,second);
+    else if (now==spare) return select_light(m,0,now,second);
+    if (now!=real(m+HOURS+4*word(m+SHOWN))) start_slow(m,now,1);
+    return 0; /* BatterUp discards RAX. */
+}
+
 static uint64_t SYSV batter(unsigned char *m, uint32_t force) {
+    if (!logging) return request_light(m,force);
     Sample s={.batter=1};
     snapshot(&s,m);
-    const uint64_t result=((Request)(base+ASK))(m,force);
+    const uint64_t result=request_light(m,force);
     s.asked=fixed(m) ? real(m+0x1018) : real(base+CLOCK)/3600.f;
     s.action=word(m+STAGE)==0 ? "restart" : "finish";
     pthread_mutex_lock(&lock);
@@ -136,6 +219,7 @@ static const struct { uint32_t at, size; uint64_t hash; } known[]={
     {0xf7e240,0x670,0xd41f6038ab5e9734ULL},
     {0x1244b60,0x30,0x5ff1bfc83f9a4619ULL}, {0x1244b90,0x30,0x323928efa4761cd3ULL},
     {0x1244bc0,0x30,0x80506b4f9d60a88cULL}, {0x1244bf0,0x30,0x2d05fdc32c11321fULL},
+    {0x126a5d0,0x6b0,0x9a787612aff6c45fULL}, {0x1244c20,0x30,0x5cd67f5cf768d8baULL},
     {SET_MODE,0x180,0x0cfd5a99d0d5f40eULL},
 };
 static uint64_t hash(const unsigned char *p, size_t n) {
@@ -151,9 +235,13 @@ static void redirect(unsigned at, unsigned pad, uintptr_t target) {
     const int32_t delta=(int32_t)pad-(int32_t)at-5;
     memcpy(base+at+1,&delta,4);
 }
-int light_spread_install(unsigned char *image, uint64_t size, const char *serial, const char *version) {
+int light_spread_install(unsigned char *image, uint64_t size, const char *serial, const char *version,
+                         int saved, int (*in_match)(void)) {
     const char *env=getenv("BB_LIGHT_SPREAD_LOG");
-    if (!env || strcmp(env,"1")) return 0;
+    const int log_on=env && !strcmp(env,"1");
+    env=getenv("BB_LIGHT_SPREAD");
+    const int enabled=env && (!strcmp(env,"1") || !strcmp(env,"0")) ? *env=='1' : saved==1;
+    if (!log_on && !enabled) return 0;
     if (!image || size<CLOCK+4 || !serial || strcmp(serial,"CUSA35521") || !version || strcmp(version,"01.00")) {
         puts("Light23 OFF, expected Show 23 01.00");
         return 0;
@@ -165,11 +253,26 @@ int light_spread_install(unsigned char *image, uint64_t size, const char *serial
         }
     }
     base=image;
-    origin=seconds();
+    spread=enabled;
+    logging=log_on;
+    online=in_match;
+    pass.manager=NULL;
     redirect(BATTER,0x1244b81,(uintptr_t)batter);
-    redirect(BEGIN,0x1244c11,(uintptr_t)begin_step);
-    redirect(KICK,0x1244bb1,(uintptr_t)kick);
-    redirect(SYNC,0x1244be1,(uintptr_t)wait_draw);
-    puts("Light23 log on");
-    return 1;
+    if (log_on) {
+        origin=seconds();
+        redirect(BEGIN,0x1244c11,(uintptr_t)begin_step);
+        redirect(KICK,0x1244bb1,(uintptr_t)kick);
+        redirect(SYNC,0x1244be1,(uintptr_t)wait_draw);
+    }
+    if (enabled) {
+        /* EndOfPlay already has aligned RSP, manager in RBX and hour in
+         * XMM0. mov rdi,rbx / call. No volatile register or flag is live
+         * into AFTER. Both comparison branches still skip these stores. */
+        const unsigned char call[]={0x48,0x89,0xdf,0xe8};
+        memset(base+PLAY,0x90,AFTER-PLAY);
+        memcpy(base+PLAY,call,sizeof(call));
+        redirect(PLAY+3,0x1244c41,(uintptr_t)end_play);
+    }
+    printf("Light23 log=%d spread=%d\n",log_on,enabled);
+    return log_on ? 1 : 2;
 }

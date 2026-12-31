@@ -334,6 +334,10 @@ extern "C" int show23_versus_finish_options(int local_requested, char* error, si
     return 0;
 }
 
+extern "C" int show23_match_running(void) {
+    return Show23::VersusActive() ? 1 : 0;
+}
+
 extern "C" int show23_versus_requested(void) {
     return requested.load() ? 1 : 0;
 }

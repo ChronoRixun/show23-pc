@@ -1795,7 +1795,8 @@ int main(int argc, char **argv) {
         memcpy(image + relocs[i].target, &value, 8);
     }
     if (patch_file) apply_patches(patch_file, segments, ns, relocs, nr);
-    if (gpu_enabled && light_spread_install(image,size,title_serial,title_version))
+    if (gpu_enabled && light_spread_install(image,size,title_serial,title_version,
+                                             bbgpu_light_spread(),show23_match_running)==1)
         bbgpu_light_log(light_spread_event);
     install_guest_hooks(segments, ns);
     {
