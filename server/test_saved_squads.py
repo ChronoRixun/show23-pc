@@ -37,7 +37,7 @@ class SavedSquads(unittest.TestCase):
         self.original = server.default_squad(self.cards)
         self.team = dict(server._cpu_team(server.DD_TEAM_ID, 'ABC', 'City', 'Home Club'),
                          home_uniform_id=5, logo='home')
-        server.save_state(dict(squad=self.original, arena_team=self.team, captains={'position': 1},
+        server.save_state(dict(squad=self.original, arena_team=self.team, captains={'position': 1}, bullpen_slots=1,
                                unrelated={'keep': True}))
         self.cache = {}
         self.sequence = 0
