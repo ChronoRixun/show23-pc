@@ -9,7 +9,7 @@ For help or a match, join [The Show PC Community](https://discord.gg/uJ729Q9TYJ)
 ## What you will need
 
 - Windows 10 or 11, 64-bit, and a graphics card with Vulkan 1.3 and current drivers.
-- Your own, legally obtained copy of MLB The Show 23 for PS4 (`CUSA35521`), version 1.00. The optional 1.21 update adds Storylines and special-card pictures. Beta also uses it for the original Showdown pictures.
+- Your own, legally obtained copy of MLB The Show 23 for PS4 (`CUSA35521`), version 1.00. The optional 1.21 update supplies the Storylines videos and special-card pictures. Beta also uses it for the original Showdown pictures.
 - If you're setting up from a package file, your own unpacker (`orbis-unpkg.exe` or `ps4-pkg-tool.exe`) and enough free disk space for the unpacked copy. An unpacked game folder is used in place.
 
 This repository contains **no game files**: no executables, art, audio, rosters, card data, keys or certificates. Everything the game needs is read from the copy you supply, on your machine. The release download contains no game files and no card art either.
@@ -42,7 +42,7 @@ See the [architecture notes](docs/architecture.md) for more detail.
 
 To update, open **Settings > Updates** for MLB The Show 23. Choose **Check for updates**, then **Download** and **Update engine and server**. Updates keep your saves, Diamond Dynasty progress, settings and imported cards.
 
-To add the optional 1.21 update later, run **Set up** again and choose your update. Play uses game version 1.00. For display options, press **Insert** or **L3 + R3** in the game and open **Display**.
+To add the optional 1.21 update later, open the game's **⋯** menu, choose **Set up again** and select the update folder separately from the base game. Play uses game version 1.00. For display options, press **Insert** or **L3 + R3** in the game and open **Display**.
 
 The older show23-pc launcher no longer gets these updates. If you still use a 0.1.x emulator release, start with a fresh install folder. Your saves and Diamond Dynasty progress start over.
 
@@ -53,7 +53,7 @@ The older show23-pc launcher no longer gets these updates. If you still use a 0.
 - **Authored content:** missions, programs, Moments, Conquest maps and Showdowns are data files in `server/content/CUSA35521/<revision>/`, checked when the server starts; the server refuses to start with a clear message if a file is invalid.
 - **Optional special-card import:** the launcher can fetch the card list and missing pictures from the publisher's public website on request.
 
-Storylines needs the optional 1.21 update. You can watch all eight Negro Leagues stories. The episodes aren't playable yet. The Community Market and buying Stubs are unavailable.
+The optional 1.21 update lets you watch all eight Negro Leagues stories. The episodes are videos only. The Community Market and buying Stubs are unavailable.
 
 ## What Beta adds
 
@@ -69,8 +69,8 @@ Online matches require Beta. Both players need the same game update.
 
 **How to play**
 
-1. Both players choose **Beta** under **Settings > Updates** for MLB The Show 23. Then choose **Check for updates**, **Download** and **Update engine and server**.
-2. Press **Play**. For MLB teams, choose **Play Now > Online Rated**, pick your team and confirm. For Diamond Dynasty, choose **Diamond Dynasty > Play > Online Modes**, then select **Casual > 1 vs 1**, **Ranked > 1 vs 1 (Solo)**, **Events** or **Battle Royale**. To play someone you know, see [Play vs. Friends](#play-vs-friends).
+1. Both players choose **Beta** under **Manage updates** for MLB The Show 23. Then choose **Check for updates**, **Download** and **Update engine and server**.
+2. Both players turn off **Offline mode** and all mods. On the Show 23 page in the launcher, switch on **Play online**, then press **Play**. If you also play March to October, read the [note about its Bonus XP](#known-issues) first. For MLB teams, choose **Play Now > Online Rated**, pick your team and confirm. For Diamond Dynasty, choose **Diamond Dynasty > Play > Online Modes**, then select **Casual > 1 vs 1**, **Ranked > 1 vs 1 (Solo)**, **Events** or **Battle Royale**. To play someone you know, see [Play vs. Friends](#play-vs-friends).
 3. When another player searches in the same mode, the game pairs you, shows the lineups and starts the match.
 
 **How it works.** A [pairing service](pvp-service/README.md) finds an opponent and relays match traffic. For Diamond Dynasty it also exchanges team details. You can play without forwarding ports.
